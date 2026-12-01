@@ -621,6 +621,8 @@ def run(argv: list[str]) -> int:
 
     keys = Keys(enabled=not args.no_keys)
     print()
+    if sess.evo is not None:
+        print("sonic-bin evolve — +: like   -: dislike   b: bookmark   0: back to bookmark   space: play/stop   p: panic   z/x: freeze/reset   esc/q: quit")
     print("sonic-bin — space: play/stop   p: panic   r: new seed   1-9: piece   arrows: section   a: auto-advance   z: freeze   x: reset   esc/q: quit")
     print(f"output: {sess.stream.device_name}  ({1000 * sess.stream.output_latency_samples / sess.sr:.1f} ms latency)")
     print(sess.osc_line())
