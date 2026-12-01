@@ -15,3 +15,4 @@ evo/*.tmp
 evo/inbox.jsonl
 evo/*.taking
 evo/reviews/last.json
+media/reference/
