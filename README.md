@@ -20,6 +20,17 @@ sonic-bin then:
 
 Lines marked `note` are information. Lines marked `FAIL` explain what was switched off so the show can still start.
 
+**Evolution mode:** `python3 run.py evolve` plays living *organisms* (evolved genomes) instead of the setlist. A breeder works quietly in the background, making and pre-listening offspring. Each organism plays for 32 bars, then the next is chosen. Your taste steers it:
+
+| Key | Action |
+|---|---|
+| **+** | like it (it also stays longer) |
+| **−** | dislike it (it leaves within two bars) |
+| **B** | bookmark it permanently |
+| **0** | go back to the last bookmark, or to the best proven organism |
+
+The window shows the generation, fitness, population size and each new birth. See `docs/fitness.md` and `JOURNAL.md`.
+
 Useful variations:
 
 | Command | What it does |

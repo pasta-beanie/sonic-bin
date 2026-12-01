@@ -6,3 +6,9 @@ logs/
 renders/*.wav
 ears/sessions/
 ears/compare/
+# evolution runtime state (founders are tracked; bookmarks can be committed on purpose)
+evo/genomes/
+evo/archive/
+evo/lineage.json
+evo/state.json
+evo/*.tmp

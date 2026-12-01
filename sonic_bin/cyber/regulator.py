@@ -241,6 +241,11 @@ class Cyber:
             if op == "freeze":
                 self.bank.freeze(not self.bank.frozen)
                 self._note(t, "freeze " + ("on" if self.bank.frozen else "off"))
+            elif op == "disturb":                 # forced, e.g. by a fitness pre-listen
+                if self.spec.disturbances:
+                    kind = self.spec.disturbances[int(self.rng.integers(len(self.spec.disturbances)))]
+                    self._forced = self._disturb(kind, t)
+                    self._note(t, "forced " + (self.log[-1][1] if self.log else kind))
             elif op == "reset":
                 self.bank.start_reset(4.0)
                 for r in self.regs:
@@ -287,7 +292,8 @@ class Cyber:
                     self._note(t, f"damped regulators of {name}: pinned at its limit for {self.spec.pin_limit:g} s")
         self.bank.step(self.dt)
         # 4. disturbances (seeded)
-        actions = []
+        actions = list(getattr(self, "_forced", []) or [])
+        self._forced = []
         rate = self.spec.disturbance_rate / 60.0
         if rate > 0 and self.rng.random() < rate * self.dt and self.spec.disturbances:
             kind = self.spec.disturbances[int(self.rng.integers(len(self.spec.disturbances)))]

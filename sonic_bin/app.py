@@ -117,6 +117,10 @@ class Session:
         perf = cfg["performance"]
         self.auto = bool(perf.get("auto_advance", False))
         self._auto_armed = True
+        self.evolve = piece == "evolve"
+        self.evo = None
+        if self.evolve:
+            piece = self.setlist.names[0]              # placeholder until the first organism arrives
         start = piece or perf.get("start_piece") or self.setlist.names[0]
         self.slot = self.setlist.names.index(start) if start in self.setlist.names else None
         self.piece_name = start
@@ -169,7 +173,12 @@ class Session:
         dev_sr = self.stream.device_samplerate
         if dev_sr and int(dev_sr) != self.sr:
             log.warning("output device runs at %g Hz; the system resamples sonic-bin's %d Hz output", dev_sr, self.sr)
-        if self.cfg["performance"]["autoplay"]:
+        if self.evolve:
+            from .evo.live import Evolution
+            self.evo = Evolution(self, self.cfg.get("evolution", {}))
+            self.evo.start()
+            self.reloader.path = None                  # organisms are not files to watch
+        elif self.cfg["performance"]["autoplay"]:
             self.engine.commands.push("play", self.inst)
 
     def _start_pump(self):
@@ -280,6 +289,9 @@ class Session:
 
     def switch_piece(self, index: int, reason: str = "key"):
         """Keys 1-9: switch to the n-th setlist entry on the next bar line."""
+        if self.evo is not None:
+            log.info("evolution mode: keys 1-9 are off (restart without 'evolve' to play the setlist)")
+            return
         names = self.pieces()
         if not 0 <= index < len(names):
             return
@@ -365,6 +377,12 @@ class Session:
             self.toggle_auto()
         elif op in ("freeze", "reset"):
             self.cyber_key(op)
+        elif op == "vote" and self.evo is not None:
+            self.evo.vote(int(cmd[1]))
+        elif op == "bookmark" and self.evo is not None:
+            self.evo.bookmark()
+        elif op == "back" and self.evo is not None:
+            self.evo.back()
         elif op == "quit":
             self.quit_requested = True
 
@@ -409,6 +427,7 @@ class Session:
                     if self.pump and self.pump.osc else "osc off"),
             "scope": e.bus.scope_tail(2048).tobytes(),
             "cyber": self.cyber_snapshot(),
+            "evo": self.evo.snapshot() if self.evo is not None else None,
             "sr": self.sr,
         }
 
@@ -520,6 +539,8 @@ class Session:
         return c.gui_state()
 
     def stop(self):
+        if self.evo is not None:
+            self.evo.stop()
         if self.osc_in is not None:
             self.osc_in.stop()
         if getattr(self, "ears", None) is not None:
@@ -572,7 +593,7 @@ def run(argv: list[str]) -> int:
     if args.no_cyber:
         cfg.setdefault("cyber", {})["enabled"] = False
     setup_logging()
-    if args.piece and args.piece not in list_pieces():
+    if args.piece and args.piece != "evolve" and args.piece not in list_pieces():
         print(f"sonic-bin: no piece called {args.piece!r}. Pieces: {', '.join(list_pieces())}")
         return 1
     from . import checks
@@ -623,10 +644,18 @@ def run(argv: list[str]) -> int:
                 sess.new_seed()
             elif k in ("left", "right"):
                 sess.section(-1 if k == "left" else 1)
-            elif k and k.isdigit() and k != "0":
+            elif k and k.isdigit() and k != "0" and sess.evo is None:
                 sess.switch_piece(int(k) - 1)
             elif k == "a":
                 sess.toggle_auto()
+            elif k in ("+", "=") and sess.evo is not None:
+                sess.evo.vote(+1)
+            elif k == "-" and sess.evo is not None:
+                sess.evo.vote(-1)
+            elif k == "b" and sess.evo is not None:
+                sess.evo.bookmark()
+            elif k == "0" and sess.evo is not None:
+                sess.evo.back()
             elif k == "z":
                 sess.cyber_key("freeze")
             elif k == "x":
@@ -639,6 +668,8 @@ def run(argv: list[str]) -> int:
                     gui_was_alive = False
                     log.warning("window closed or crashed; audio continues (terminal keys still work)")
             sess.poll_auto()
+            if sess.evo is not None:
+                sess.evo.poll()
             if now - last_freeze > 5.0:
                 # long-lived data (event logs, history) out of the garbage collector's
                 # reach, so its sweeps stay short (normal freeing is unaffected)

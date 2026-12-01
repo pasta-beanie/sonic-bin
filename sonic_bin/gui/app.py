@@ -200,6 +200,16 @@ class Renderer:
                 n = total[2] if total else 0
                 sec = f"   section {st.section[0] + 1}/{n}  {st.section[1]}"
             info = f"seed {st.seed}   {st.bpm:g} bpm{sec}"
+            evo = snap.get("evo")
+            if evo:
+                if evo.get("id"):
+                    info = (f"generation {evo['generation']}   fitness {evo['fitness']}   "
+                            f"population {evo['population']}   born {evo['births']}"
+                            + ("   bookmarked" if evo.get("bookmarked") else ""))
+                else:
+                    info = "evolution: pre-listening the founders..."
+                if evo.get("flash"):
+                    self.text(surf, evo["flash"][:120], W - m, y + fb * 0.35, fs, acc if self.accent else WHITE, "tr")
             self.text(surf, info, m, y + fb * 1.25, fs, gray(0.7))
         y += int(fb * 1.25 + fs * 2.6)
 
@@ -307,6 +317,10 @@ class Renderer:
             pieces = snap.get("pieces", [])
             x = m
             slot = snap.get("slot")
+            if snap.get("evo"):
+                ev = snap["evo"]
+                pieces = []
+                self.text(surf, ("evolving   " + (ev.get("event") or ""))[:100], m, fy, fs, gray(0.55), "bl")
             for i, p in enumerate(pieces[:9]):
                 current = (i == slot) if slot is not None else (p == st.piece)
                 col = WHITE if current else gray(0.45)
@@ -590,6 +604,14 @@ def main(to_gui, from_gui, cfg: dict, max_frames: int | None = None):
                     send(("panic",))
                 elif k == pygame.K_a:
                     send(("auto",))
+                elif k in (pygame.K_PLUS, pygame.K_EQUALS, pygame.K_KP_PLUS):
+                    send(("vote", 1))
+                elif k in (pygame.K_MINUS, pygame.K_KP_MINUS):
+                    send(("vote", -1))
+                elif k == pygame.K_b:
+                    send(("bookmark",))
+                elif k in (pygame.K_0, pygame.K_KP0):
+                    send(("back",))
                 elif k == pygame.K_z:
                     send(("freeze",))
                 elif k == pygame.K_x:

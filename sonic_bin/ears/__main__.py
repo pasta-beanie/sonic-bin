@@ -23,6 +23,7 @@ def main(argv=None):
     li.add_argument("--solo", help="offline: comma-separated layers to solo")
     li.add_argument("--mute", help="offline: comma-separated layers to mute")
     li.add_argument("--wav", help="analyse a WAV file instead")
+    li.add_argument("--genome", help="render an evolved genome (by id) instead of a piece")
     li.add_argument("--name", help="label for the session folder")
     li.add_argument("--no-images", action="store_true")
     co = sub.add_parser("compare", help="compare two sessions")
@@ -36,6 +37,17 @@ def main(argv=None):
         from . import capture, session
         if args.wav:
             cap = capture.from_wav(args.wav)
+        elif args.genome:
+            from ..config import defaults
+            from ..engine.piece import PieceInstance
+            from ..evo.live import Evolution
+            from ..evo.organism import build_module
+            g = Evolution._load(type("E", (), {"root": __import__("sonic_bin.evo.population", fromlist=["EVO"]).EVO})(), args.genome)
+            if g is None:
+                print(f"ears: no genome {args.genome!r}")
+                return 1
+            inst = PieceInstance(build_module(g), args.seed, 48000, defaults()["safety"])
+            cap = capture.from_offline(inst, args.seconds, skip=args.skip)
         elif args.offline:
             solo = args.solo.split(",") if args.solo else None
             mutes = args.mute.split(",") if args.mute else ()

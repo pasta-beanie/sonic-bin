@@ -124,6 +124,7 @@ def from_offline(piece: str, seconds: float, seed=None, solo=None, mutes=(), ski
     from ..ears.tap import engine_state
     from ..tools.offline import render
     r = render(piece, seconds + skip, seed=seed, solo=solo, mutes=mutes, capture_pre=False, preroll=0.1)
+    # (piece may be a name or a ready PieceInstance, e.g. an evolved genome)
     sr = r.sr
     start = int(round((0.1 + skip) * sr))
     audio = r.audio[start:]

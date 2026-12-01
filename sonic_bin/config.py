@@ -24,6 +24,8 @@ DEFAULTS: dict = {
     "osc": {"enabled": True, "host": "127.0.0.1", "port": 7000, "visual_offset_ms": 0.0,
             "level_rate_hz": 60.0, "state_resend_s": 2.0, "chop_mirror": True, "chop_port": 7002, "pulse_ms": 20.0},
     "cyber": {"enabled": True, "osc_in_enabled": False, "osc_in_port": 7001},
+    "evolution": {"population": 16, "lifetime_bars": 32, "duty": 0.25, "max_disk_mb": 300.0, "min_fitness": 0.3,
+                  "interval_s": 8.0, "crossover": 0.35, "seed": 1, "prelisten_s": 40.0, "xrun_limit": 3},
     "gui": {"enabled": True, "fullscreen": False, "width": 1280, "height": 720, "fps": 60, "accent": ""},
     "performance": {"start_piece": "", "autoplay": True, "auto_advance": False},
 }

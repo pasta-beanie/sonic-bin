@@ -1,0 +1,242 @@
+"""Phase 6.5: genomes, variation, fitness, population, live evolution and its guardrails.
+All tests use temporary folders: the real evo/ population is never touched."""
+import copy
+import shutil
+import tempfile
+import time
+import tomllib
+import types
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from sonic_bin.config import ROOT, defaults
+from sonic_bin.cyber.effectors import GLOBAL_LIMITS
+from sonic_bin.engine.piece import PieceInstance
+from sonic_bin.evo import genome as G
+from sonic_bin.evo.breeder import DEFAULTS, breed_one, disk_over, seed_population
+from sonic_bin.evo.fitness import evaluate
+from sonic_bin.evo.operators import crossover, mutate
+from sonic_bin.evo.organism import build_module
+from sonic_bin.evo.population import Population
+from sonic_bin.tools.offline import render
+
+SR = 48000
+FOUNDERS = sorted((ROOT / "evo" / "founders").glob("*.toml"))
+
+
+def founders():
+    return [G.validate(G.load(f))[0] for f in FOUNDERS]
+
+
+def play(g, secs=8.0, **kw):
+    return render(PieceInstance(build_module(g), None, SR, defaults()["safety"]), secs, capture_pre=False, **kw)
+
+
+class TestGenomes(unittest.TestCase):
+    def test_founders_are_valid_and_play_safely(self):
+        self.assertGreaterEqual(len(FOUNDERS), 6)
+        for g in founders():
+            r = play(g, 6.0)
+            self.assertTrue(np.isfinite(r.audio).all(), g["id"])
+            self.assertLessEqual(float(np.abs(r.audio).max()), 10 ** (-1 / 20) + 1e-6)
+            self.assertFalse(r.engine.bus.muted)
+
+    def test_validation_rejects_broken_genomes(self):
+        base = founders()[0]
+        for breakage in (lambda g: g["layer"][0].update(voice="laser"),
+                         lambda g: g["cyber"]["effectors"].update(warp=[1, 0, 2, 1]),
+                         lambda g: g["cyber"]["regulators"].append(["density", "nowhere", 1, 1, 0.1]),
+                         lambda g: g["cyber"]["targets"].update(happiness=[0.5, 0.1]),
+                         lambda g: g.update(layer=[])):
+            g = copy.deepcopy(base)
+            breakage(g)
+            with self.assertRaises(G.GenomeError):
+                G.validate(g)
+
+    def test_validation_clamps_into_the_permanent_limits(self):
+        g = copy.deepcopy(founders()[1])
+        g["bpm"] = 999
+        g["layer"][0]["level"] = 5.0
+        g["cyber"]["effectors"]["delay_feedback"] = [0.99, 0.0, 3.0, 50.0]
+        g["cyber"]["effectors"]["bpm"] = [120, 1, 9999, 999]
+        v, repairs = G.validate(g)
+        self.assertEqual(v["bpm"], 220.0)
+        self.assertEqual(v["layer"][0]["level"], 0.6)
+        self.assertLessEqual(v["cyber"]["effectors"]["delay_feedback"][2], GLOBAL_LIMITS["delay_feedback"][1])
+        self.assertLessEqual(v["cyber"]["effectors"]["bpm"][2], GLOBAL_LIMITS["bpm"][1])
+        self.assertTrue(repairs)
+
+    def test_same_genome_and_seed_same_sound(self):
+        g = founders()[3]
+        a, b = play(g), play(g)
+        self.assertTrue(np.array_equal(a.audio, b.audio))
+        self.assertEqual(a.events, b.events)
+
+    def test_any_genome_hot_swaps_on_a_bar_line(self):
+        fs = founders()
+        a = PieceInstance(build_module(fs[0]), None, SR, defaults()["safety"])
+        b = PieceInstance(build_module(fs[2]), None, SR, defaults()["safety"])
+        r = render(a, 6.0, preroll=0.0, capture_pre=False, commands=[(1.0, ("swap", b))])
+        swaps = [e for e in r.events if e[1] == "piece"]
+        self.assertEqual(swaps[1][2], fs[2]["id"])
+        bar = 48000 * 60 * 4 / fs[0]["bpm"]
+        x = swaps[1][0] / bar
+        self.assertLess(abs(x - round(x)) * bar, 1.0)       # within a sample of a bar line (bars are not whole samples)
+
+
+class TestVariation(unittest.TestCase):
+    def test_offspring_are_always_valid_and_playable(self):
+        fs = founders()
+        rng = np.random.default_rng(3)
+        for i in range(200):
+            if rng.random() < 0.4:
+                a, b = rng.choice(len(fs), 2, replace=False)
+                g, _ = crossover(fs[a], fs[b], rng)
+            else:
+                g, _ = mutate(fs[int(rng.integers(len(fs)))], rng)
+            g["id"] = f"t{i}"
+            v, _ = G.validate(tomllib.loads(G.dumps(g)))
+            build_module(v)
+            for name, (d, lo, hi, rate) in v["cyber"]["effectors"].items():
+                gl = GLOBAL_LIMITS.get(name)
+                if gl:
+                    self.assertTrue(gl[0] <= lo <= hi <= gl[1] and rate <= gl[2], name)
+
+    def test_an_offspring_still_sounds_safe(self):
+        rng = np.random.default_rng(9)
+        g, _ = mutate(founders()[4], rng, 3)
+        g["id"] = "child"
+        r = play(g, 6.0)
+        self.assertTrue(np.isfinite(r.audio).all())
+        self.assertLessEqual(float(np.abs(r.audio).max()), 10 ** (-1 / 20) + 1e-6)
+
+
+class TestFitness(unittest.TestCase):
+    def test_fitness_has_its_four_parts_and_a_gate(self):
+        F = evaluate(founders()[1], 25.0)
+        self.assertEqual(set(F["components"]), {"homeostasis", "novelty", "structure", "recovery"})
+        self.assertTrue(0 < F["total"] <= 1)
+        silent = copy.deepcopy(founders()[0])
+        for L in silent["layer"]:
+            L["level"] = 0.0
+        self.assertEqual(evaluate(silent, 12.0)["total"], 0.0)      # nothing to hear -> gated out
+
+
+class TestPopulation(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        shutil.copytree(ROOT / "evo" / "founders", cls.tmp / "founders")
+        cls.pop = Population(cls.tmp, pop_max=5)
+        seed_population(cls.pop, cls.tmp / "founders", seconds=12.0)
+        rng = np.random.default_rng(2)
+        cls.births = [breed_one(cls.pop, rng, dict(DEFAULTS, prelisten_s=12.0, min_fitness=0.2), set()) for _ in range(6)]
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_population_is_bounded_and_nothing_is_deleted(self):
+        p = self.pop
+        self.assertLessEqual(len(p.state["living"]), 5)
+        on_disk = {f.stem for d in ("genomes", "archive") for f in (self.tmp / d).glob("*.toml")}
+        self.assertEqual(set(p.lineage), on_disk)               # every genome ever made still has its file
+        for gid in p.state["living"]:
+            self.assertTrue((self.tmp / "genomes" / f"{gid}.toml").exists())
+
+    def test_lineage_records_parents_mutations_generation_fitness(self):
+        p = self.pop
+        for gid, fit, parents, notes, status in self.births:
+            L = p.lineage[gid]
+            self.assertEqual(L["parents"], parents)
+            self.assertTrue(L["mutations"])
+            self.assertEqual(L["generation"], 1 + max(p.lineage[x]["generation"] for x in parents))
+            self.assertEqual(L["fitness"][0]["kind"], "prelisten")
+            self.assertIn(L["status"], ("living", "archived", "rejected"))
+
+    def test_taste_and_health_change_fitness(self):
+        p = self.pop
+        gid = p.state["living"][0]
+        f0 = p.fitness(gid)
+        p.state["votes"][gid] = 1
+        self.assertAlmostEqual(p.fitness(gid), min(1.5, f0 + 0.15), places=6)
+        p.state["votes"][gid] = -1
+        self.assertAlmostEqual(p.fitness(gid), max(0.0, f0 - 0.25), places=6)
+        p.state["votes"][gid] = 0
+        p.state["unhealthy"].append(gid)
+        self.assertEqual(p.fitness(gid), 0.0)
+        p.state["unhealthy"].remove(gid)
+
+    def test_bookmarks_are_permanent_copies(self):
+        gid = self.pop.state["living"][-1]
+        self.pop.bookmark(gid)
+        self.assertTrue((self.tmp / "bookmarks" / f"{gid}.toml").exists())
+        self.assertIn(gid, self.pop.state["bookmarks"])
+
+    def test_disk_cap_pauses_breeding(self):
+        self.assertTrue(disk_over(self.pop, {"max_disk_mb": 0.001}))
+        self.assertFalse(disk_over(self.pop, {"max_disk_mb": 10_000}))
+
+
+class FakeStream:
+    xruns = 0
+
+
+class TestLiveEvolution(unittest.TestCase):
+    def setUp(self):
+        from sonic_bin.engine.audio import Engine
+        from sonic_bin.evo.live import Evolution
+        self.tmp = Path(tempfile.mkdtemp())
+        shutil.copytree(ROOT / "evo" / "founders", self.tmp / "founders")
+        pop = Population(self.tmp, pop_max=8)
+        for g in founders()[:3]:
+            pop.record(g, [], ["founder"], {"total": 0.5, "components": {}}, "living")
+            pop.add_living(g)
+        pop.state["bookmarks"] = [founders()[1]["id"]]
+        pop.save()
+        sess = types.SimpleNamespace(engine=Engine(SR, 4096, defaults()["safety"]), stream=FakeStream(), sr=SR,
+                                     cfg=defaults())
+        self.sess = sess
+        self.evo = Evolution(sess, {"lifetime_bars": 2}, root=self.tmp)
+        self.evo.ready = True
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def drain(self):
+        out = []
+        while True:
+            try:
+                out.append(self.evo.inq.get(timeout=0.2))
+            except Exception:
+                return out
+
+    def test_first_pick_is_the_bookmark_and_degradation_reverts(self):
+        e = self.sess.engine
+        self.evo.poll()
+        self.assertEqual(self.evo.current, founders()[1]["id"])           # starts from the last bookmark
+        for _ in range(40):
+            e.render(512)
+        self.evo.current = founders()[0]["id"]                             # pretend another one is playing ...
+        e.bus.muted, e.bus.mute_reason = True, "runaway level"             # ... and it ran away
+        self.evo.poll()
+        msgs = self.drain()
+        self.assertIn(("unhealthy", founders()[0]["id"], "safety mute: runaway level"), msgs)
+        self.assertEqual(self.evo.current, founders()[1]["id"])            # back on the bookmark
+        cmds = list(e.commands.drain())
+        self.assertIn(("reset_safety",), cmds)
+
+    def test_votes_reach_the_breeder(self):
+        self.evo.poll()
+        self.evo.vote(+1)
+        self.evo.vote(-1)
+        self.evo.bookmark()
+        msgs = [m for m in self.drain() if m[0] in ("vote", "bookmark")]
+        gid = self.evo.current
+        self.assertEqual(msgs, [("vote", gid, 1), ("vote", gid, -1), ("bookmark", gid)])
+
+
+if __name__ == "__main__":
+    unittest.main()

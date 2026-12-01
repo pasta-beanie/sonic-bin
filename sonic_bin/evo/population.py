@@ -1,0 +1,219 @@
+"""The population on disk (evo/), written ONLY by the breeder process.
+
+  evo/founders/<id>.toml   hand-written starting genomes (in git)
+  evo/genomes/<id>.toml    living genomes (at most POP_MAX)
+  evo/archive/<id>.toml    every genome that left the population, rejected or retired: never deleted
+  evo/bookmarks/<id>.toml  permanent copies of bookmarked genomes (B)
+  evo/lineage.json         every genome ever: parents, mutations, generation, fitness history, status
+  evo/state.json           counter, living, bookmarks, playing, votes, unhealthy
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import time
+from pathlib import Path
+
+from ..config import ROOT
+from . import genome as G
+
+EVO = ROOT / "evo"
+FOUNDERS = EVO / "founders"
+LIVING = EVO / "genomes"
+ARCHIVE = EVO / "archive"
+BOOKMARKS = EVO / "bookmarks"
+LINEAGE = EVO / "lineage.json"
+STATE = EVO / "state.json"
+
+
+def _write_json(path: Path, obj):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(obj, indent=1))
+    tmp.replace(path)
+
+
+def read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return default
+
+
+def disk_mb(root: Path = EVO) -> float:
+    total = 0
+    for dp, _, files in os.walk(root):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(dp, f))
+            except OSError:
+                pass
+    return total / 1e6
+
+
+class Population:
+    def __init__(self, root: Path = EVO, pop_max: int = 16):
+        self.root = Path(root)
+        self.living_dir = self.root / "genomes"
+        self.archive_dir = self.root / "archive"
+        self.bookmark_dir = self.root / "bookmarks"
+        self.lineage_path = self.root / "lineage.json"
+        self.state_path = self.root / "state.json"
+        self.pop_max = int(pop_max)
+        for d in (self.living_dir, self.archive_dir, self.bookmark_dir):
+            d.mkdir(parents=True, exist_ok=True)
+        self.lineage = read_json(self.lineage_path, {})
+        self.state = read_json(self.state_path, {"counter": 0, "living": [], "bookmarks": [], "playing": None,
+                                                 "votes": {}, "unhealthy": [], "births": 0, "rejected": 0})
+
+    # --- persistence --------------------------------------------------------------
+    def save(self):
+        _write_json(self.lineage_path, self.lineage)
+        _write_json(self.state_path, self.state)
+
+    def genome(self, gid: str) -> dict:
+        for d in (self.living_dir, self.bookmark_dir, self.archive_dir, self.root / "founders"):
+            p = d / f"{gid}.toml"
+            if p.exists():
+                return G.load(p)
+        raise KeyError(gid)
+
+    def next_id(self) -> str:
+        self.state["counter"] += 1
+        return f"g{self.state['counter']:05d}"
+
+    # --- membership ---------------------------------------------------------------------
+    def record(self, g: dict, parents, mutations, fitness: dict, status: str):
+        self.lineage[g["id"]] = {
+            "parents": list(parents), "mutations": list(mutations), "generation": int(g.get("generation", 0)),
+            "born": time.time(), "status": status, "describe": G.describe(g),
+            "fitness": [{"t": time.time(), "kind": "prelisten", "value": fitness.get("total", 0.0),
+                         "components": fitness.get("components", {}), "descriptors": fitness.get("descriptors", {}),
+                         "notes": fitness.get("notes", [])}],
+        }
+
+    def add_living(self, g: dict):
+        G.save(g, self.living_dir / f"{g['id']}.toml")
+        if g["id"] not in self.state["living"]:
+            self.state["living"].append(g["id"])
+        self.lineage[g["id"]]["status"] = "living"
+
+    def archive(self, gid: str, status: str = "archived"):
+        src = self.living_dir / f"{gid}.toml"
+        if src.exists():
+            shutil.move(str(src), str(self.archive_dir / f"{gid}.toml"))
+        if gid in self.state["living"]:
+            self.state["living"].remove(gid)
+        if gid in self.lineage:
+            self.lineage[gid]["status"] = status
+
+    def store_rejected(self, g: dict):
+        G.save(g, self.archive_dir / f"{g['id']}.toml")
+        self.lineage[g["id"]]["status"] = "rejected"
+        self.state["rejected"] = self.state.get("rejected", 0) + 1
+
+    # --- scores -------------------------------------------------------------------------------
+    def fitness(self, gid: str) -> float:
+        """Selection fitness: the pre-listen score, the live reports, and your votes."""
+        L = self.lineage.get(gid)
+        if not L:
+            return 0.0
+        pre = [f["value"] for f in L["fitness"] if f["kind"] == "prelisten"]
+        live = [f["value"] for f in L["fitness"] if f["kind"] == "live"]
+        base = pre[-1] if pre else 0.0
+        if live:
+            base = 0.6 * base + 0.4 * (sum(live) / len(live))
+        v = self.state["votes"].get(gid, 0)
+        taste = 0.15 * v if v > 0 else 0.25 * v          # a dislike weighs more than a like
+        if gid in self.state["unhealthy"]:
+            return 0.0
+        return max(0.0, min(1.5, base + taste))
+
+    # --- diversity (fitness sharing, journal experiment 2) -------------------------------------
+    SHARE_SIGMA = 0.35          # how alike two organisms must sound to share a niche (0 = identical)
+    sharing = True
+
+    def descriptor(self, gid: str):
+        """Where an organism sits in 'sound space', from its Ears pre-listen (each axis ~0-1)."""
+        import math
+        L = self.lineage.get(gid)
+        if not L:
+            return None
+        d = next((f.get("descriptors") for f in L["fitness"] if f["kind"] == "prelisten" and f.get("descriptors")), None)
+        if not d:
+            return None
+        lufs = d.get("lufs") or -60
+        cen = d.get("centroid") or 100
+        return [(lufs + 48) / 36, math.log2(max(cen, 50) / 50) / 8, min(1.0, (d.get("density") or 0) / 12),
+                d.get("silence") or 0, min(1.0, (d.get("flatness") or 0) * 3), min(1.0, (d.get("width") or 0) * 2),
+                d.get("repetition") or 0]
+
+    def shared_fitness(self, gid: str, among=None) -> float:
+        """Fitness divided by how crowded its niche is, so distinct-sounding organisms survive."""
+        f = self.fitness(gid)
+        if not self.sharing:
+            return f
+        a = self.descriptor(gid)
+        if a is None:
+            return f
+        crowd = 1.0
+        for other in (among if among is not None else self.state["living"]):
+            if other == gid:
+                continue
+            b = self.descriptor(other)
+            if b is None:
+                continue
+            dist = sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
+            crowd += max(0.0, 1 - dist / self.SHARE_SIGMA)
+        return f / crowd
+
+    def founder_roots(self, gid: str) -> set:
+        seen, stack, roots = set(), [gid], set()
+        while stack:
+            g = stack.pop()
+            if g in seen:
+                continue
+            seen.add(g)
+            ps = self.lineage.get(g, {}).get("parents", [])
+            if not ps:
+                roots.add(g)
+            stack += ps
+        return roots
+
+    def healthy_living(self) -> list[str]:
+        return [g for g in self.state["living"] if g not in self.state["unhealthy"]]
+
+    def stable(self) -> list[str]:
+        """Living or bookmarked genomes that have played live without trouble."""
+        out = []
+        for gid, L in self.lineage.items():
+            if gid in self.state["unhealthy"]:
+                continue
+            if any(f["kind"] == "live" and f.get("healthy", True) for f in L["fitness"]):
+                out.append(gid)
+        return out
+
+    def add_fitness(self, gid: str, kind: str, value: float, **extra):
+        L = self.lineage.get(gid)
+        if L is not None:
+            L["fitness"].append({"t": time.time(), "kind": kind, "value": value, **extra})
+
+    def bookmark(self, gid: str):
+        try:
+            g = self.genome(gid)
+        except KeyError:
+            return
+        G.save(g, self.bookmark_dir / f"{gid}.toml")
+        if gid not in self.state["bookmarks"]:
+            self.state["bookmarks"].append(gid)
+        if gid in self.lineage:
+            self.lineage[gid]["bookmarked"] = True
+
+    def cull(self, protect: set):
+        """Keep the population bounded: retire the weakest, never the protected."""
+        while len(self.state["living"]) > self.pop_max:
+            cands = [g for g in self.state["living"] if g not in protect]
+            if not cands:
+                return
+            worst = min(cands, key=self.shared_fitness)
+            self.archive(worst)

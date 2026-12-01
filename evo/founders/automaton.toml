@@ -1,0 +1,58 @@
+id = "automaton"
+seed = 30
+bpm = 116.0
+steps = 16
+
+[tuning]
+system = "equal"
+root_hz = 110.0
+ratios = [1.0, 1.189207, 1.498307, 1.781797]
+
+[structure]
+cut_per_bar = 0.0
+cut_steps = [16, 16]
+breath_bars = 0
+drift_cents = 0.0
+
+[cyber]
+targets = {novelty = [0.3, 0.1], density = [0.5, 0.07]}
+effectors = {activity = [1.0, 0.3, 1.5, 0.12], length = [1.0, 0.5, 2.5, 0.25]}
+regulators = [["density", "activity", 1, 1.5, 0.12], ["novelty", "length", 1, 0.8, 0.06]]
+ultrastable_after = 25.0
+disturbances_per_minute = 1.0
+disturbance_kinds = ["burst", "silence", "kick"]
+
+[[layer]]
+name = "cells"
+voice = "click"
+pattern = {kind = "ca", rule = 30, offset = 0}
+level = 0.4
+pan = "alternate"
+
+[[layer]]
+name = "grit"
+voice = "noise"
+pattern = {kind = "ca", rule = 30, offset = 5}
+level = 0.2
+length_ms = 4.0
+pan = "random"
+
+[[layer]]
+name = "tones"
+voice = "blip"
+pattern = {kind = "ca", rule = 90, offset = 3}
+level = 0.12
+length_ms = 25.0
+degrees = [0, 1, 2, 3]
+octave = 4
+pan = "spread"
+
+[[layer]]
+name = "sub"
+voice = "blip"
+pattern = {kind = "ca", rule = 30, offset = 11}
+level = 0.3
+length_ms = 110.0
+degrees = [0, 2]
+octave = -2
+pan = "centre"

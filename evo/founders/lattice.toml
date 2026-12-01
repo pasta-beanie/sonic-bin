@@ -1,0 +1,55 @@
+id = "lattice"
+seed = 11
+bpm = 126.0
+steps = 16
+
+[tuning]
+system = "just"
+root_hz = 330.0
+ratios = [1.0, 1.125, 1.25, 1.5, 1.666667]
+
+[structure]
+cut_per_bar = 0.04
+cut_steps = [1, 2]
+breath_bars = 0
+drift_cents = 0.0
+
+[cyber]
+targets = {density = [0.45, 0.06], brightness = [0.62, 0.06]}
+effectors = {activity = [1.0, 0.3, 1.4, 0.15], length = [1.0, 0.4, 3.0, 0.3], register = [0.0, -12.0, 12.0, 2.0]}
+regulators = [["density", "activity", 1, 1.6, 0.15], ["brightness", "length", -1, 1.2, 0.1]]
+ultrastable_after = 25.0
+disturbances_per_minute = 2.0
+disturbance_kinds = ["burst", "register", "silence", "kick"]
+
+[[layer]]
+name = "p3"
+voice = "click"
+pattern = {kind = "primes", of = [3]}
+level = 0.3
+pan = -1.0
+
+[[layer]]
+name = "p5"
+voice = "click"
+pattern = {kind = "primes", of = [5]}
+level = 0.3
+pan = 1.0
+
+[[layer]]
+name = "tick"
+voice = "noise"
+pattern = {kind = "euclid", k = 5, n = 16, rotate = 2}
+level = 0.2
+length_ms = 2.0
+pan = "random"
+
+[[layer]]
+name = "bell"
+voice = "blip"
+pattern = {kind = "primes", of = [7, 11]}
+level = 0.14
+length_ms = 40.0
+degrees = [0, 2, 3, 4]
+octave = 1
+pan = "spread"

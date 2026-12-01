@@ -1,0 +1,57 @@
+id = "breath"
+seed = 23
+bpm = 70.0
+steps = 16
+
+[tuning]
+system = "just"
+root_hz = 196.0
+ratios = [1.0, 1.25, 1.5, 1.875, 2.25]
+
+[structure]
+cut_per_bar = 0.0
+cut_steps = [2, 4]
+breath_bars = 2
+drift_cents = 5.0
+
+[cyber]
+targets = {loudness = [0.38, 0.06], silence = [0.3, 0.12], density = [0.28, 0.07]}
+effectors = {breath_rest = [0.35, 0.05, 0.75, 0.03], activity = [0.6, 0.1, 1.2, 0.05], delay_mix = [0.35, 0.1, 0.6, 0.03], delay_feedback = [0.45, 0.1, 0.8, 0.04], delay_time = [0.43, 0.2, 0.9, 0.01], voices = [3.0, 1.0, 5.0, 0.2], cutoff = [9000.0, 1500.0, 16000.0, 900.0]}
+regulators = [["silence", "breath_rest", 1, 1.0, 0.08], ["density", "activity", 1, 1.4, 0.12], ["loudness", "voices", 1, 1.2, 0.1]]
+ultrastable_after = 25.0
+disturbances_per_minute = 2.0
+disturbance_kinds = ["burst", "register", "silence", "kick"]
+smoothing = {loudness = 6.0, silence = 6.0, density = 3.0}
+
+[[layer]]
+name = "chord"
+voice = "drone"
+level = 0.035
+degrees = [0, 1, 2, 3, 4]
+octave = 0
+
+[[layer]]
+name = "grains"
+voice = "noise"
+pattern = {kind = "prob", p = 0.12}
+level = 0.16
+length_ms = 6.0
+band = [1500, 7000]
+pan = "random"
+
+[[layer]]
+name = "air"
+voice = "blip"
+pattern = {kind = "prob", p = 0.05}
+level = 0.05
+length_ms = 50.0
+degrees = [0, 2, 4]
+octave = 5
+pan = "random"
+
+[[layer]]
+name = "clicks"
+voice = "click"
+pattern = {kind = "prob", p = 0.08}
+level = 0.3
+pan = "alternate"

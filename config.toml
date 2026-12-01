@@ -34,6 +34,18 @@ enabled = true         # pieces with TARGETS listen to themselves and regulate (
 osc_in_enabled = false # Phase 7: receive /td/... values from TouchDesigner as sensors
 osc_in_port = 7001
 
+[evolution]            # python3 run.py evolve
+population = 16        # living genomes (older ones are archived, never deleted)
+lifetime_bars = 32     # how long each organism plays before the next is chosen
+duty = 0.25            # the breeder works at most this share of the time (low priority)
+max_disk_mb = 300      # breeding pauses (nothing is deleted) if evo/ grows past this
+min_fitness = 0.3      # offspring below this after their pre-listen are rejected
+interval_s = 8         # at least this long between offspring
+crossover = 0.35       # share of offspring with two parents
+seed = 1
+prelisten_s = 40       # length of each offspring's offline pre-listen
+xrun_limit = 3         # dropouts during one organism that count as unhealthy
+
 [gui]
 enabled = true
 fullscreen = false     # start fullscreen (F toggles)
