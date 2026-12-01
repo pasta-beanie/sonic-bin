@@ -178,6 +178,9 @@ class Evolution:
         self.xruns0 = self.sess.stream.xruns
         self.inq.put(("playing", gid))
         lin = self._lineage()
+        pump = getattr(self.sess, "pump", None)
+        if pump is not None:                        # TouchDesigner hears who is playing, with the sound
+            pump.announce_organism(gid, lin.get(gid, {}).get("generation", 0), self._fitness(gid, lin, self._state()))
         chain = self.ancestry(gid, lin)
         self.flash = (time.time(), f"{why}: {gid}  gen {lin.get(gid, {}).get('generation', 0)}  " + chain)
         log.info("evolution: %s -> %s (%s)", why, gid, G.describe(g))

@@ -140,6 +140,25 @@ class TestChopPort(unittest.TestCase):
         self.assertFalse(any(m[1].startswith("/sonicbin/chop/") for m in a.msgs))
         self.assertTrue(all(m[1].startswith("/sonicbin/chop/") for m in b.msgs))
 
+    def test_organism_is_announced_when_it_starts(self):
+        cfg = defaults()
+        a, b = Listener(), Listener()
+        oc = dict(cfg["osc"], port=a.port, chop_port=b.port)
+        eng = Engine(SR, 4096, cfg["safety"])
+        stream = NullStream(eng, cfg["audio"])
+        pump = EventPump(eng, stream, oc, OscOut(oc))
+        pump.announce_organism("test_pattern", 7, 0.81)      # any piece name works as an id
+        stream.start(); pump.start()
+        eng.commands.push("play", PieceInstance("test_pattern", None, SR, cfg["safety"]))
+        time.sleep(1.0)
+        stream.stop(); pump.stop(); a.close(); b.close()
+        evo = [list(m[2]) for m in a.msgs if m[1] == "/sonicbin/evo"]
+        self.assertTrue(evo and evo[0][:2] == ["test_pattern", 7] and abs(evo[0][2] - 0.81) < 1e-6)
+        got = {m[1]: list(m[2]) for m in b.msgs if m[1].startswith("/sonicbin/chop/evo/")}
+        self.assertEqual(got["/sonicbin/chop/evo/generation"], [7])
+        self.assertAlmostEqual(got["/sonicbin/chop/evo/fitness"][0], 0.81, places=5)
+        self.assertIn([1.0], [list(m[2]) for m in b.msgs if m[1] == "/sonicbin/chop/evo/new"])
+
 
 class TestLatencyCompensation(unittest.TestCase):
     def test_osc_waits_for_output_latency(self):

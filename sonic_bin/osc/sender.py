@@ -16,10 +16,13 @@ Messages (spec):
   /sonicbin/level    rmsL:float rmsR:float peak:float   (~60 Hz)
   /sonicbin/cut      on:int
   /sonicbin/piece    name:str seed:int bpm:float
+  /sonicbin/evo      id:str generation:int fitness:float   (evolution: when an organism starts)
 Optional single-value mirrors for an OSC In CHOP (config osc.chop_mirror), sent to
 a second port (osc.chop_port, default port + 1) so a DAT and a CHOP never share a port:
   /sonicbin/chop/onset<N>  velocity, then 0.0 after pulse_ms   (one pulse channel per layer)
   /sonicbin/chop/step, /bar, /cut, /rmsL, /rmsR, /peak, /section
+  /sonicbin/chop/evo/id (the id's number, g00217 -> 217), /evo/generation, /evo/fitness,
+  /sonicbin/chop/evo/new  1.0 then 0.0 after pulse_ms, when a new organism starts
 """
 from __future__ import annotations
 
@@ -76,7 +79,8 @@ class EventPump(threading.Thread):
         self._meter_since = 0
         self._last_freq: dict = {}
         self._last_bits = None
-        self.state = {"piece": None, "section": None, "bits": None}
+        self.state = {"piece": None, "section": None, "bits": None, "evo": None}
+        self.organisms: dict = {}          # id -> [id, generation, fitness], sent when it starts playing
         self.delivered = 0
         self.lateness_max = 0.0            # how late (s) the worst delivery was vs its due time
         self.tap: list | None = None       # tests: (due, event) for every drained engine event
@@ -95,6 +99,22 @@ class EventPump(threading.Thread):
 
     def due(self, sample: int) -> float:
         return self._t0 + (sample + self.engine.latency) / self.engine.sr + self.offset
+
+    def announce_organism(self, gid: str, generation: int, fitness: float):
+        """Evolution: describe an organism; it goes out with the sound, when that organism starts."""
+        self.organisms[gid] = [str(gid), int(generation), round(float(fitness), 4)]
+
+    def _send_evo(self, pulse: bool):
+        v = self.state["evo"]
+        self._send("/sonicbin/evo", v)
+        if self.osc is not None and self.osc.mirror:
+            digits = "".join(ch for ch in v[0] if ch.isdigit())
+            self._send("/sonicbin/chop/evo/id", [int(digits) if digits else 0])
+            self._send("/sonicbin/chop/evo/generation", [v[1]])
+            self._send("/sonicbin/chop/evo/fitness", [v[2]])
+            if pulse:
+                self._send("/sonicbin/chop/evo/new", [1.0])
+                self._push(time.perf_counter() + self.osc.pulse_s, ("raw", "/sonicbin/chop/evo/new", [0.0]))
 
     def _push(self, t, item):
         heapq.heappush(self._heap, (t, next(self._seq), item))
@@ -219,6 +239,9 @@ class EventPump(threading.Thread):
             self._last_freq.clear()
             self._last_bits = None
             self._send("/sonicbin/piece", self.state["piece"])
+            if str(ev[2]) in self.organisms:
+                self.state["evo"] = self.organisms.pop(str(ev[2]))
+                self._send_evo(pulse=True)
 
     def _resend_state(self, now):
         """Repeat piece / section / bits every few seconds so a TouchDesigner
@@ -227,3 +250,5 @@ class EventPump(threading.Thread):
             v = self.state[key]
             if v is not None:
                 self._push(now, ("raw", f"/sonicbin/{key}", v))
+        if self.state["evo"] is not None:
+            self._send_evo(pulse=False)

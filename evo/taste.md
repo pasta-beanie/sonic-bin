@@ -1,5 +1,5 @@
 # What sonic-bin thinks you like
 
-from 4 votes: the votes favour fuller, breathing, developing sound, more repetitive
+from 7 votes: the votes favour fuller, breathing, developing sound, less structure, wider stereo, more repetitive
 
-Needs at least 6 votes, both likes and dislikes, before it can be checked.
+Checked by leaving each vote out in turn: 43% predicted correctly (chance is about 50 %).

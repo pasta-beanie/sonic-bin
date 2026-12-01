@@ -123,6 +123,18 @@ Port **7001** is reserved for messages coming *back* from TouchDesigner (Phase 7
 
 ---
 
+### Evolution messages (the experiment)
+
+| Address | Arguments | When |
+|---|---|---|
+| `/sonicbin/evo` | id `str`, generation `int`, fitness `float` | when an organism starts, with its sound; repeated every few seconds |
+
+On port 7002: `/sonicbin/chop/evo/id` (the id's number: g00217 → 217), `/sonicbin/chop/evo/generation`, `/sonicbin/chop/evo/fitness`, and `/sonicbin/chop/evo/new` (a pulse when a new organism starts).
+
+### The monitor patch
+
+`touchdesigner/` holds the script and shader of the first visual: `script_sonic_callbacks.py` (Script CHOP after the OSC In CHOP on 7002; gathers the channels with safe defaults) and `glsl_monitor_pixel.glsl` (GLSL Multi TOP, 1280×720, uniforms uA–uD from the Script CHOP). The picture is a black-and-white field of thin vertical lines: denser with density, finer with brightness, brighter with level and hits, bent by tension, black on silence cuts, with a scanline sweep for each new organism, six sensor bars and the organism's id, generation and fitness.
+
 ## 4. Fine-tuning sync
 
 sonic-bin already waits for the audio output latency. TouchDesigner adds its own delay on top: a frame or two of rendering plus the display. To nudge everything, set `visual_offset_ms` in `config.toml`:
