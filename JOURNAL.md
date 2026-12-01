@@ -135,3 +135,22 @@ Open: g00217 is quiet (−28 LUFS) and very spiky, and balance can be earned wit
 `python -m sonic_bin.evo.review` summarises the experiment since the last review and has Ears listen to the two best and the worst living organisms; `... review judge ID +1|-1 "why"` records a verdict. Verdicts reach the breeder through evo/inbox.jsonl and become votes (`by: claude`), so the taste model learns Claude's judgment. Reports are kept in evo/reviews/.
 
 First review: 229 offspring so far, generation 12; offspring fitness rose from a median of 0.55 to 0.64 across the run. Verdicts: +1 g00209 (dense full-range bursts against sustained chords that climb each pass), +1 g00217 (four-part arc), −1 g00225 (relentless click wall, no space), −1 g00229 (loop in place). The taste model could not see sound quality, so its summary said "more repetitive"; with the sound score added as a taste feature it now says "fuller, breathing, developing sound" and predicts unseen organisms sensibly (g00122 0.76 liked, the loop g00095 0.31).
+
+## Experiment 8: trustworthy records, and the critic checked against listening (2026-12-01)
+
+Prompted by an outside review of the code and docs (shared by the user). All four of its implementation findings were confirmed and fixed:
+1. Descriptors and most taste inputs were read from an organism's *first* pre-listen, so a rescore did not reach selection. Now everything reads the latest pre-listen (`Population.latest_prelisten`).
+2. Live experience was not inherited (the claim in experiment 4 was wrong; corrected there). The live report now carries the controller's memory, and the breeder stores it in the genome after healthy runs.
+3. A rejected edit to a shared generator could still change the running piece (the module was reloaded before the practice run). Edits now load as candidate modules seen only by the practice run and are committed after it passes.
+4. The 6–8 s quick listen rejected on musical score (35 of 430 offspring). It now rejects only unhealthy output.
+
+**Reference set** (`evo/reference/`, `python -m sonic_bin.evo.reference`): 14 clips over five aesthetics (sparse clicks, sustained tones, dense noise, clear pulse, slow transformation), 6 hand-written pieces and 8 frozen organisms. Labelled by Claude from Ears summaries and spectrograms *before* any scores were seen: 7 likes, 3 dislikes, 4 valid-but-neither. Labels by the user outrank these.
+
+| Scoring version | Agreement (liked above disliked, 21 pairs) | Acceptable music by aesthetic |
+|---|---|---|
+| s1: spread + loudness range + first/last development | 67 % | sparse clicks **0.53** (lowest), dense noise 0.78 |
+| s2: timbral motion (brightness range, silence counts as dark) | **86 %** | sparse clicks 0.95, sustained tones **0.49** (lowest) |
+
+s1 punished exactly what the review predicted: *primes* (liked) scored lowest of all, 0.22; the click wall scored 0.59. No single Ears feature separated likes from dislikes cleanly, and with three dislikes a fitted rule would memorise them, so s2 is deliberately small: one style-neutral measure, weight lowered from 0.40 to 0.25. Every pre-listen now records its scoring version.
+
+**Auditions** (3 min each, after rescoring the living under s2): g00313 (0.79) develops over minutes. g00465 (0.74) is a striking 25 s four-part cycle repeated unchanged seven times. **Open:** s2 catches short loops but not long ones; the 40–90 s pre-listen hears only 2–3 cycles. Also open: fixed-timbre sustained tones score low under s2; the reference set is small, and its labels are Claude's until the user relabels them (WAVs: `python -m sonic_bin.evo.reference wav`).

@@ -1,0 +1,63 @@
+# Reference labels: +1 like, -1 dislike, 0 valid but neither.
+# Judged by listening (Ears summaries and images), before any critic scores were seen.
+# To overrule one, add a `user` table under it, e.g.
+#   [beating.user]
+#   label = 1
+#   why = "the stillness is the point"
+# A user label always outranks Claude's.
+
+[primes.claude]
+label = 1
+why = "steady sub pulse under a stepping high melody: clear rhythm and pitch line"
+
+[binary_text.claude]
+label = 1
+why = "sparse clicks phrased by regular full stops of silence"
+
+[g00122.claude]
+label = 0
+why = "four-part form of click bursts with bell tones: lively but scattered"
+
+[g00216.claude]
+label = 0
+why = "strong dense/near-silent contrast, but very bright and harsh, much energy above 14 kHz"
+
+[beating.claude]
+label = 0
+why = "three static sine-pair states: deliberate stillness, minimal by design"
+
+[g00095.claude]
+label = -1
+why = "an 18 s loop in place of two-note midrange chords"
+
+[g00229.claude]
+label = -1
+why = "the same 18 s loop as g00095: midrange chords cycling without going anywhere"
+
+[g00209.claude]
+label = 1
+why = "full-range bursts against sustained chords that climb each pass"
+
+[g00225.claude]
+label = -1
+why = "relentless buzzing click wall, one tone stepping between two notes, no space"
+
+[g00217.claude]
+label = 1
+why = "four-part arc: dense clicks and sweeps thin to near-silence, then return"
+
+[rule30.claude]
+label = 1
+why = "irregular, propulsive pulse from the automaton: kicks, clicks, noise and blips interlock"
+
+[g00205.claude]
+label = 0
+why = "dense rattle of thumps and noise: energetic but undifferentiated"
+
+[longform.claude]
+label = 1
+why = "a real composition: void, grid, trains, cluster, rupture, coda; strong contrast and arc"
+
+[homeostat.claude]
+label = 1
+why = "breathing chord pulses whose voicing slowly shifts, airy grains above"

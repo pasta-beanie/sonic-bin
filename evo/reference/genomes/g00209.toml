@@ -1,0 +1,104 @@
+id = "g00209"
+seed = 357
+bpm = 131.1
+steps = 16
+generation = 6
+parents = ["g00195", "g00181"]
+
+[tuning]
+system = "equal"
+root_hz = 146.83
+ratios = [1.0, 1.189207, 1.498307, 1.781797]
+stretch = 1.0
+
+[structure]
+cut_per_bar = 0.0
+cut_steps = [16, 16]
+breath_bars = 0
+drift_cents = 0.0
+
+[cyber]
+targets = {density = [0.5, 0.07], novelty = [0.3, 0.1]}
+effectors = {length = [1.0, 0.5, 2.0, 0.2], activity = [1.0, 0.3, 1.5, 0.12], register = [0.0, -12.0, 12.0, 0.5]}
+regulators = [["novelty", "register", 1.0, 1.0, 0.08], ["novelty", "length", 1.0, 0.8, 0.06], ["density", "activity", 1.0, 1.5, 0.12]]
+ultrastable_after = 25.0
+disturbances_per_minute = 2.0
+disturbance_kinds = ["burst", "register", "silence", "kick"]
+smoothing = {}
+memory = {}
+target_drift = 0.0
+target_drift_period = 60.0
+rupture = "none"
+rupture_strength = 0.6591
+
+[form]
+sections = [{name = "A", bars = 2, energy = 1.207, register = -7.0, rest = false, layers = [], targets = {brightness = -0.106}}, {name = "B", bars = 8, energy = 1.53, register = 5.0, rest = true, layers = ["pair"], targets = {brightness = 0.0}}]
+
+[[layer]]
+name = "grit"
+voice = "noise"
+pattern = {kind = "ca", rule = 30, offset = 5}
+level = 0.2
+length_ms = 4.0
+pan = "random"
+octave = 1
+degrees = [0]
+
+[[layer]]
+name = "buzz"
+voice = "train"
+pattern = {kind = "every", n = 6, offset = 3}
+level = 0.12
+length_ms = 83.92
+rate_hz = 70.0
+pan = "random"
+octave = 0
+degrees = [0]
+
+[[layer]]
+name = "sub"
+voice = "blip"
+pattern = {kind = "ca", rule = 30, offset = 11}
+level = 0.3
+length_ms = 110.0
+degrees = [0, 2]
+octave = -3
+pan = "centre"
+
+[[layer]]
+name = "l0"
+voice = "noise"
+pattern = {kind = "every", n = 6, offset = 2}
+level = 0.108
+length_ms = 5.59
+pan = "random"
+octave = 0
+degrees = [0]
+
+[[layer]]
+name = "pair"
+voice = "drone"
+level = 0.06
+degrees = [0, 1, 2, 3]
+octave = 0
+pan = 0.0
+length_ms = 20.0
+
+[[layer]]
+name = "chord"
+voice = "drone"
+level = 0.035
+degrees = [0, 1, 2, 3, 4]
+octave = 0
+pan = 0.0
+length_ms = 20.0
+
+[[layer]]
+name = "tones"
+voice = "blip"
+pattern = {kind = "ca", rule = 90, offset = 3}
+level = 0.12
+length_ms = 25.0
+degrees = [0, 1, 2, 3]
+octave = 4
+pan = "spread"

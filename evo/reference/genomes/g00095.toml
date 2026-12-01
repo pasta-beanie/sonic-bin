@@ -1,0 +1,73 @@
+id = "g00095"
+seed = 5
+bpm = 131.1
+steps = 16
+generation = 4
+parents = ["g00070", "g00048"]
+
+[tuning]
+system = "just"
+root_hz = 500.0
+ratios = [1.0, 1.006, 1.5, 1.509]
+stretch = 1.0
+
+[structure]
+cut_per_bar = 0.08
+cut_steps = [2, 4]
+breath_bars = 1
+drift_cents = 2.0
+
+[cyber]
+targets = {brightness = [0.5, 0.06]}
+effectors = {register = [0.0, -12.0, 12.0, 0.5]}
+regulators = [["brightness", "register", 1.0, 1.0, 0.08]]
+ultrastable_after = 30.0
+disturbances_per_minute = 1.5
+disturbance_kinds = ["register", "silence", "kick"]
+smoothing = {}
+memory = {}
+target_drift = 0.0
+target_drift_period = 60.0
+rupture = "none"
+rupture_strength = 0.5
+
+[form]
+sections = [{name = "A", bars = 2, energy = 1.207, register = -7.0, rest = false, layers = [], targets = {brightness = -0.106}}, {name = "B", bars = 8, energy = 1.53, register = 5.0, rest = false, layers = ["dust", "pair"], targets = {brightness = 0.0}}]
+
+[[layer]]
+name = "dust"
+voice = "noise"
+pattern = {kind = "primes", of = [13]}
+level = 0.08
+length_ms = 1.0
+pan = "spread"
+octave = 0
+degrees = [0]
+
+[[layer]]
+name = "dust1"
+voice = "noise"
+pattern = {kind = "euclid", k = 3, n = 16, rotate = 0}
+level = 0.08
+length_ms = 1.0
+pan = "random"
+octave = 0
+degrees = [0]
+
+[[layer]]
+name = "pair"
+voice = "drone"
+level = 0.06
+degrees = [0, 1, 2, 3]
+octave = 0
+pan = 0.0
+length_ms = 20.0
+
+[[layer]]
+name = "pair1"
+voice = "drone"
+level = 0.06
+degrees = [0, 1, 2, 3]
+octave = 0
+pan = 0.0
+length_ms = 20.0

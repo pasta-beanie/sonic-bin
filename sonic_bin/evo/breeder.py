@@ -246,7 +246,8 @@ def rescore_living(pop: Population, seconds: float = 40.0, workers: int = 3) -> 
     out = {}
     for gid, F in zip(ids, res):
         pop.add_fitness(gid, "prelisten", F["total"], components=F["components"],
-                        descriptors=F.get("descriptors", {}), notes=F.get("notes", []) + ["rescored"])
+                        descriptors=F.get("descriptors", {}), notes=F.get("notes", []) + ["rescored"],
+                        version=F.get("version"))
         out[gid] = F["total"]
     pop.save()
     return out

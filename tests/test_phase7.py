@@ -171,6 +171,25 @@ class TestCritic(unittest.TestCase):
         self.assertGreater(b, a + 0.3)
 
 
+class TestReference(unittest.TestCase):
+    def test_reference_set_is_complete_and_user_labels_win(self):
+        from sonic_bin.evo import reference as R
+        lab = R.labels()
+        for name, kind, ident, aesth in R.CLIPS:
+            self.assertIn(name, lab)
+            if kind == "genome":
+                self.assertTrue((R.REF / "genomes" / f"{ident}.toml").exists())
+        self.assertEqual(len({a for *_, a in R.CLIPS}), 5)                 # five aesthetics
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            (tmp / "labels.toml").write_text('[x.claude]\nlabel = -1\n[x.user]\nlabel = 1\nwhy = "mine"\n')
+            old, R.REF = R.REF, tmp
+            self.assertEqual(R.labels()["x"]["label"], 1)
+        finally:
+            R.REF = old
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 class TestLearning(unittest.TestCase):
     def test_memory_is_learned_inherited_and_helps(self):
         r1 = play(wrong_wiring({}), 240.0)

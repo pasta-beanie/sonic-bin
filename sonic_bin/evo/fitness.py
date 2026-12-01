@@ -6,8 +6,8 @@ See docs/fitness.md for the reasoning. Every component is 0-1:
   structure    self-similarity at several timescales (< 2 s, 2-8 s, > 8 s)
   recovery     after a disturbance (one is forced at 15 s) it finds its way back, quickly
   form         sections are audible, contrast, and return
-  sound        does it sound good: energy spread over the spectrum, loudness that breathes,
-               and development over the minute instead of a loop in place
+  sound        timbral motion: how far the brightness moves over the listen (s2, checked
+               against the reference set; see sound_score)
 A gate sets fitness to 0 for anything unhealthy (non-finite, safety mute, too quiet,
 too loud, almost all silence). total = gate * weighted sum (WEIGHTS).
 """
@@ -19,7 +19,8 @@ import numpy as np
 
 PRELISTEN_S = 40.0
 FORCED_DISTURBANCE_S = 15.0
-WEIGHTS = {"sound": 0.40, "homeostasis": 0.10, "novelty": 0.15, "structure": 0.15, "recovery": 0.05, "form": 0.15}
+SCORING_VERSION = "s2"          # bump on any change to the rules; recorded with every pre-listen
+WEIGHTS = {"sound": 0.25, "homeostasis": 0.15, "novelty": 0.15, "structure": 0.15, "recovery": 0.10, "form": 0.20}
 STRUCTURE_PROMINENCE = 0.2      # how much clearer than usual a repeat must be to count (journal exp. 1)
 SETTLED = 0.2                   # tension at or below this counts as recovered (journal exp. 1)
 
@@ -47,7 +48,7 @@ def evaluate(genome: dict, seconds: float = PRELISTEN_S) -> dict:
     r = render(inst, seconds, capture_pre=False, preroll=0.1, commands=cmds)
     start = int(0.1 * sr)
     audio = r.audio[start:]
-    out = {"seconds": seconds, "components": {}, "gate": 1.0, "notes": []}
+    out = {"seconds": seconds, "components": {}, "gate": 1.0, "notes": [], "version": SCORING_VERSION}
     # --- gate ---
     if not np.isfinite(audio).all() or r.engine.bus.muted:
         out.update(gate=0.0, total=0.0)
@@ -146,33 +147,20 @@ def evaluate(genome: dict, seconds: float = PRELISTEN_S) -> dict:
 
 
 def sound_score(F: dict) -> tuple[float, dict]:
-    """Does it sound good? Three plain measures, each 0-1, averaged:
-      balance      energy spread over sub/low/mid/high/ultra (all in one band = thin)
-      dynamics     short-term loudness range of the audible part: best ~8 dB (flat = dull, huge = erratic)
-      development  the last third sounds different from the first (loudness/brightness/density):
-                   it goes somewhere instead of looping in place"""
-    S, s = F["summary"], F["series"]
-    sh = np.array([v for v in (S["spectrum"].get("bands_share") or {}).values()], float)
-    sh = sh[sh > 0] / sh.sum() if sh.sum() > 0 else np.array([1.0])
-    ent = float(-(sh * np.log(sh)).sum() / math.log(5))
-    balance = _tri(ent, 0.7, 0.55)
-    ls = np.asarray(s["lufs_s"], float)
-    ls = ls[np.isfinite(ls) & (ls > -60)]
-    lra = float(np.percentile(ls, 90) - np.percentile(ls, 10)) if len(ls) > 10 else 0.0
-    dynamics = _tri(lra, 8.0, 12.0)
-    t = np.asarray(s["t"], float)
-    cols = [np.asarray(s["rms_db"], float) / 30.0,
-            np.log2(np.maximum(np.nan_to_num(np.asarray(s["centroid"], float), nan=100.0), 100.0) / 100.0) / 7.0,
-            np.asarray(s["density"], float) / 8.0]
-    spread = 0.0
-    if len(t) > 30:
-        third = t[-1] / 3
-        a, b = t < third, t >= 2 * third
-        spread = float(np.linalg.norm([np.nanmean(c[b]) - np.nanmean(c[a]) for c in cols]))
-    development = min(1.0, spread / 0.25)
-    score = (balance + dynamics + development) / 3
-    return score, {"balance": round(balance, 3), "band_entropy": round(ent, 3), "dynamics": round(dynamics, 3),
-                   "lra_db": round(lra, 1), "development": round(development, 3), "spread": round(spread, 3)}
+    """Does it sound alive? Version s2: timbral motion, the range of brightness over the
+    listen (spectral centroid, 10th to 90th percentile, in octaves; 5 octaves or more = 1).
+    Silent moments count as dark, so moving between sound and silence is motion too.
+
+    Chosen against the reference set (evo/reference, JOURNAL experiment 8): it separates the
+    liked clips from the disliked ones (loops in place, a click wall) better than s1 did, and
+    it does not care which band the music lives in, so sparse clicks and sub-heavy pulses are
+    no longer penalised. Known weakness: sustained tones whose timbre is fixed on purpose
+    score low, which is why this opinion carries a modest weight."""
+    s = F["series"]
+    cen = np.log2(np.maximum(np.nan_to_num(np.asarray(s["centroid"], float), nan=100.0), 50.0))
+    rng = float(np.percentile(cen, 90) - np.percentile(cen, 10)) if len(cen) > 10 else 0.0
+    motion = min(1.0, rng / 5.0)
+    return motion, {"timbral_motion": round(motion, 3), "brightness_range_oct": round(rng, 2)}
 
 
 def form_score(events: list, F: dict, seconds: float) -> tuple[float, dict]:

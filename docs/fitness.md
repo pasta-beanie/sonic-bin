@@ -31,15 +31,16 @@ Ears' self-similarity is checked at three timescales, under 2 s, 2–8 s, and fr
 
 For each disturbance (one forced, plus the genome's own): did tension fall to settled (≤ 0.2) within 25 s, and how fast? A disturbance that barely moves the organism scores a neutral 0.6. Pieces without self-regulation get 0.3.
 
-## Sound: "does it sound good?" (the biggest weight, 0.40)
+## Sound: "does it sound alive?" (weight 0.25, scoring version s2)
 
-Added after Phase 7, once sonic-bin became an autonomous experiment that should learn what sounds best. The other components reward how *alive* an organism behaves; this one asks how it *sounds*. Three plain measures, averaged:
+A fitness rule is a compositional opinion, so it is checked against listening before it counts. The reference set in `evo/reference/` holds 14 clips across five aesthetics (sparse clicks, sustained tones, dense noise, clear pulse, slow transformation), labelled like / dislike / neither by listening. `python -m sonic_bin.evo.reference score` reports how often liked clips outscore disliked ones, and whether any aesthetic is penalised as a whole.
 
-- **Balance:** energy spread over sub/low/mid/high/ultra. Everything in one band sounds thin.
-- **Dynamics:** the loudness range of the audible part. About 8 dB is best: flat is dull, huge is erratic.
-- **Development:** the last third sounds different from the first (loudness, brightness, density). The piece goes somewhere instead of looping in place.
+- **s1** (spectral spread, loudness range, first-vs-last development): 67 % agreement. It penalised sparse and sub-heavy music, scoring the liked *primes* lowest of all.
+- **s2** (now): **timbral motion**, how far the brightness moves over the listen (spectral centroid, 10th–90th percentile, in octaves; silence counts as dark). 86 % agreement, no penalty on sparse clicks. Known weakness: sustained tones with a deliberately fixed timbre score low, so this opinion carries only a modest weight.
 
-Weights now: sound 0.40, novelty 0.15, structure 0.15, form 0.15, homeostasis 0.10, recovery 0.05. When the rules change, `rescore_living` in `evo/breeder.py` pre-listens the living population again so old scores don't linger.
+Weights: form 0.20, sound 0.25, novelty 0.15, structure 0.15, homeostasis 0.15, recovery 0.10. Every pre-listen records its scoring version. After a rule change, `rescore_living` in `evo/breeder.py` pre-listens the living population again; selection always reads each organism's latest pre-listen.
+
+**The quick listen** (6–8 s) only rejects unhealthy output. Music is judged on the full listen, so slow openings get a fair hearing.
 
 ## Selection
 

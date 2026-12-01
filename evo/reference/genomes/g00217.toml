@@ -1,0 +1,75 @@
+id = "g00217"
+seed = 44899811
+bpm = 131.94
+steps = 16
+generation = 5
+parents = ["g00199"]
+
+[tuning]
+system = "equal"
+root_hz = 110.0
+ratios = [1.0, 1.189207, 1.498307, 1.781797]
+stretch = 1.0
+
+[structure]
+cut_per_bar = 0.0
+cut_steps = [16, 16]
+breath_bars = 0
+drift_cents = 0.1753
+
+[cyber]
+targets = {density = [0.5, 0.07]}
+effectors = {activity = [1.0, 0.3, 1.5, 0.12], length = [1.0, 0.5, 2.5, 0.25]}
+regulators = [["density", "activity", -1.0, 1.144, 0.106]]
+ultrastable_after = 25.0
+disturbances_per_minute = 1.0
+disturbance_kinds = ["burst", "silence", "kick"]
+smoothing = {}
+memory = {}
+target_drift = 0.0
+target_drift_period = 60.0
+rupture = "none"
+rupture_strength = 0.5
+
+[form]
+sections = [{name = "A", bars = 2, energy = 1.389, register = 7.0, rest = false, layers = [], targets = {density = -0.067}}, {name = "B", bars = 4, energy = 1.545, register = 5.0, rest = false, layers = [], targets = {density = 0.082}}, {name = "C", bars = 4, energy = 1.201, register = 0.0, rest = false, layers = ["chaos", "l0", "grit"], targets = {roughness = 0.146}}, {name = "D", bars = 4, energy = 1.473, register = 0.0, rest = true, layers = [], targets = {density = 0.132}}]
+
+[[layer]]
+name = "metal"
+voice = "blip"
+pattern = {kind = "every", n = 6, offset = 0}
+level = 0.1
+length_ms = 60.0
+degrees = [0, 1, 2, 3, 4, 5]
+octave = 2
+pan = "spread"
+
+[[layer]]
+name = "chaos"
+voice = "click"
+pattern = {kind = "logistic", r = 3.7, threshold = 0.75}
+level = 0.35
+pan = "alternate"
+length_ms = 20.0
+octave = 0
+degrees = [0]
+
+[[layer]]
+name = "grit"
+voice = "noise"
+pattern = {kind = "ca", rule = 30, offset = 5}
+level = 0.2
+length_ms = 4.0
+pan = "spread"
+octave = 0
+degrees = [0]
+
+[[layer]]
+name = "l0"
+voice = "noise"
+pattern = {kind = "every", n = 6, offset = 2}
+level = 0.108
+length_ms = 5.59
+pan = "random"
+octave = 0
+degrees = [0]
