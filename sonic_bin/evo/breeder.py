@@ -17,6 +17,7 @@ from . import genome as G
 from .fitness import evaluate
 from .operators import crossover, mutate
 from .population import Population
+from .review import take_inbox
 
 DEFAULTS = {"population": 16, "min_fitness": 0.3, "interval_s": 2.0, "duty": 0.5, "max_disk_mb": 300.0,
             "crossover": 0.35, "tournament": 3, "seed": 1, "prelisten_s": 40.0, "quick_s": 8.0, "workers": 2}
@@ -145,7 +146,7 @@ def _handle(pop: Population, m):
         pop.state["playing"] = m[1]
     elif op == "vote":
         pop.state["votes"][m[1]] = pop.state["votes"].get(m[1], 0) + int(m[2])
-        pop.add_fitness(m[1], "vote", float(m[2]))
+        pop.add_fitness(m[1], "vote", float(m[2]), **({"by": m[3], "why": m[4]} if len(m) > 4 else {}))
         from .taste import refresh
         refresh(pop)
     elif op == "bookmark":
@@ -190,6 +191,8 @@ def main(inq, outq, cfg: dict, root=None):
                     _handle(pop, m)
             except queue.Empty:
                 pass
+            for m in take_inbox(pop.root):              # Claude's verdicts (evo/review.py)
+                _handle(pop, m)
             # collect finished pre-listens
             for fut in [f for f in pending if f.done()]:
                 child, parents, notes = pending.pop(fut)

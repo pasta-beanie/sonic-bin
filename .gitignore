@@ -12,3 +12,6 @@ evo/archive/
 evo/lineage.json
 evo/state.json
 evo/*.tmp
+evo/inbox.jsonl
+evo/*.taking
+evo/reviews/last.json

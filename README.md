@@ -122,3 +122,7 @@ Describe what you hear in plain words: "sparser", "more high clicks", "the cut c
 - **Visuals ahead of the sound on Bluetooth headphones:** set `visual_offset_ms = 180` in `config.toml`, and adjust to taste.
 - **An edit to a piece didn't take:** the window shows the error. The previous version keeps playing.
 - **Anything else:** look at `logs/sonic-bin.log`, or tell Claude what you saw.
+
+## How the experiment is supervised
+
+Claude is the outer loop. After a run, Claude reads `python -m sonic_bin.evo.review` (what evolved, plus Ears listening to the best and worst), looks at the images, and records verdicts with `python -m sonic_bin.evo.review judge ID +1|-1 "why"`. Verdicts count as votes, so breeding learns from them, and every review is kept in `evo/reviews/`. Your own + / − votes count exactly the same way.

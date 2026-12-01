@@ -15,11 +15,12 @@ import math
 
 import numpy as np
 
-FEATURES = ["loud", "bright", "dense", "silent", "noisy", "wide", "repetitive", "formed", "structured"]
+FEATURES = ["loud", "bright", "dense", "silent", "noisy", "wide", "repetitive", "formed", "structured", "sounding"]
 WORDS = {"loud": ("louder", "quieter"), "bright": ("brighter", "darker"), "dense": ("denser", "sparser"),
          "silent": ("more silence", "less silence"), "noisy": ("noisier", "more tonal"),
          "wide": ("wider stereo", "narrower stereo"), "repetitive": ("more repetitive", "more varied"),
-         "formed": ("clearer sections and form", "less form"), "structured": ("more structure", "less structure")}
+         "formed": ("clearer sections and form", "less form"), "structured": ("more structure", "less structure"),
+         "sounding": ("fuller, breathing, developing sound", "thinner, static sound")}
 
 
 def features(pop, gid: str):
@@ -28,7 +29,9 @@ def features(pop, gid: str):
         return None
     L = pop.lineage.get(gid, {})
     comp = next((f.get("components", {}) for f in L.get("fitness", []) if f["kind"] == "prelisten"), {})
-    return list(d) + [float(comp.get("form", 0.2)), float(comp.get("structure", 0.5))]
+    pre = [f for f in L.get("fitness", []) if f["kind"] == "prelisten"]
+    snd = pre[-1].get("components", {}).get("sound", 0.5) if pre else 0.5      # latest rules
+    return list(d) + [float(comp.get("form", 0.2)), float(comp.get("structure", 0.5)), float(snd)]
 
 
 class TasteModel:
@@ -80,7 +83,7 @@ class TasteModel:
             likes.append(up if wt > 0 else down)
         if not likes:
             return f"{self.n} votes so far: no clear pattern yet"
-        return f"from {self.n} votes: you seem to like " + ", ".join(likes[:4])
+        return f"from {self.n} votes: the votes favour " + ", ".join(likes[:4])
 
 
 def votes(pop):

@@ -129,3 +129,9 @@ Change: a new `sound` component (balance across bands, loudness range near 8 dB,
 Check by listening (Ears + spectrograms): g00217 (sound 0.90) has a real four-part arc, from dense clicks and noise with rising sweeps, thinning to sparse hits and near-silence, then returning; g00229 (0.45) is the 18 s loop. The judgment agrees with listening. Living population rescored: loops fell (g00095 0.98 → 0.73, g00229 0.95 → 0.77), varied organisms rose (g00209 0.63 → 0.78, g00217 0.59 → 0.77).
 
 Open: g00217 is quiet (−28 LUFS) and very spiky, and balance can be earned with broadband clicks; watch for evolution gaming balance with noise.
+
+## Experiment 7: the review loop, first review (2026-12-01)
+
+`python -m sonic_bin.evo.review` summarises the experiment since the last review and has Ears listen to the two best and the worst living organisms; `... review judge ID +1|-1 "why"` records a verdict. Verdicts reach the breeder through evo/inbox.jsonl and become votes (`by: claude`), so the taste model learns Claude's judgment. Reports are kept in evo/reviews/.
+
+First review: 229 offspring so far, generation 12; offspring fitness rose from a median of 0.55 to 0.64 across the run. Verdicts: +1 g00209 (dense full-range bursts against sustained chords that climb each pass), +1 g00217 (four-part arc), −1 g00225 (relentless click wall, no space), −1 g00229 (loop in place). The taste model could not see sound quality, so its summary said "more repetitive"; with the sound score added as a taste feature it now says "fuller, breathing, developing sound" and predicts unseen organisms sensibly (g00122 0.76 liked, the loop g00095 0.31).

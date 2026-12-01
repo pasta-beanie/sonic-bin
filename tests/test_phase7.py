@@ -241,6 +241,30 @@ class TestTaste(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class TestReview(unittest.TestCase):
+    def test_claudes_verdicts_become_votes_the_taste_model_learns(self):
+        from sonic_bin.evo.breeder import _handle
+        from sonic_bin.evo.review import judge, take_inbox
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            shutil.copytree(FOUNDERS, tmp / "founders")
+            pop = Population(tmp, pop_max=10)
+            seed_population(pop, tmp / "founders", seconds=10.0)
+            ids = sorted(pop.state["living"])
+            judge(ids[0], +1, "goes somewhere", root=tmp)
+            judge(ids[1], -1, "a loop in place", root=tmp)
+            msgs = take_inbox(tmp)
+            self.assertEqual([m[:3] for m in msgs], [("vote", ids[0], 1), ("vote", ids[1], -1)])
+            self.assertEqual(take_inbox(tmp), [])                 # taken exactly once
+            for m in msgs:
+                _handle(pop, m)
+            v = [f for f in pop.lineage[ids[1]]["fitness"] if f["kind"] == "vote"][0]
+            self.assertEqual((v["by"], v["why"]), ("claude", "a loop in place"))
+            self.assertEqual(pop.state["taste"]["votes"], 2)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 class TestGuardrails(unittest.TestCase):
     def test_new_genes_are_bounded(self):
         g = founder("breath")
