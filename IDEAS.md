@@ -28,3 +28,4 @@ Suggestions and thoughts that come up mid-phase are logged here with where they 
 | 22 | test_pattern_cyber can touch the -1 dBFS ceiling (long tone + long noise + loud downbeat click together); the limiter catches it, but its levels could come down a little | Ears, phase 6 | test_pattern_cyber | open |
 | 23 | Novelty search: reward distance from the archive too (not only from the living), so niches move to genuinely new sounds | Journal exp. 2 | Phase 6.5+ | open |
 | 24 | Apply the periodic-window idea to cellular-automaton rules (class 2 vs class 3 vs Rule 110) | Journal exp. 3 | Phase 6.5+ | open |
+| 25 | Phase 7 TouchDesigner feedback loop (TD analysis -> sensors, coupling, fake_td, TD guide): POSTPONED by your choice; OSC out to TD unchanged | you, before phase 7 | later | postponed |
