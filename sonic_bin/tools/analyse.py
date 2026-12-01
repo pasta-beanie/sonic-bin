@@ -279,6 +279,9 @@ def report(piece="test_pattern", seconds=30.0, seed=None) -> bool:
     bm = benchmark(full)
     line(bm["ok"], f"render time per {bm['block_ms']:.1f} ms block: median {bm['median_pct']:.1f}%, "
                    f"99th pct {bm['p99_pct']:.1f}%, worst {bm['max_pct']:.1f}% (budget 50%)")
+    if getattr(full, "control_s", 0):
+        print(f"         self-regulation: {1000 * full.control_s / max(1, full.engine.cyber.k):.2f} ms per control tick "
+              f"(live this runs in its own process, not in the audio callback)")
 
     for layer in inst.layers:
         name = layer.name

@@ -199,6 +199,20 @@ def validate(genome: dict) -> tuple[dict, list[str]]:
                 pat["r"] = _clamp(pat.get("r", 3.7), 2.5, 4.0, f"{nm}.r", rep)
                 pat["threshold"] = _clamp(pat.get("threshold", 0.6), 0.05, 0.95, f"{nm}.threshold", rep)
             L["pattern"] = pat
+    form = g.get("form") or {}
+    secs = []
+    for j, sec in enumerate((form.get("sections") or [])[:8]):
+        sec = dict(sec)
+        sec["name"] = str(sec.get("name", f"s{j}"))[:12]
+        sec["bars"] = int(_clamp(sec.get("bars", 4), 1, 32, "form.bars", rep))
+        sec["energy"] = _clamp(sec.get("energy", 1.0), 0.0, 2.0, "form.energy", rep)
+        sec["register"] = _clamp(sec.get("register", 0.0), -12.0, 12.0, "form.register", rep)
+        sec["rest"] = bool(sec.get("rest", False))
+        sec["layers"] = [n for n in (sec.get("layers") or []) if n in names]
+        sec["targets"] = {k: _clamp(v, -0.3, 0.3, "form.target shift", rep)
+                          for k, v in (sec.get("targets") or {}).items() if k in SENSORS}
+        secs.append(sec)
+    g["form"] = {"sections": secs} if len(secs) >= 2 else {"sections": []}
     s = g.setdefault("structure", {})
     s["cut_per_bar"] = _clamp(s.get("cut_per_bar", 0.0), *LIMITS["cut_per_bar"], "structure.cut_per_bar", rep)
     cs = s.get("cut_steps") or [1, 4]
@@ -253,6 +267,19 @@ def validate(genome: dict) -> tuple[dict, list[str]]:
         if k in SENSORS:
             sm[k] = _clamp(v, 0.1, 20.0, f"smoothing {k}", rep)
     c["smoothing"] = sm
+    mem = {}
+    for k, v in list((c.get("memory") or {}).items())[:80]:
+        parts = str(k).split("|")
+        if len(parts) == 3 and parts[0] in valid_sensors and parts[2] in ("+1", "-1"):
+            s_, n_ = int(max(0, v[0])), int(max(0, v[1]))
+            mem[str(k)] = [min(s_, n_), min(n_, 400)]
+    c["memory"] = mem
+    c["target_drift"] = _clamp(c.get("target_drift", 0.0), 0.0, 0.15, "target_drift", rep)
+    c["target_drift_period"] = _clamp(c.get("target_drift_period", 60.0), 10.0, 600.0, "target_drift_period", rep)
+    if c.get("rupture", "none") not in ("none", "cut", "revoice", "throw"):
+        raise GenomeError(f"unknown rupture {c.get('rupture')!r}")
+    c["rupture"] = c.get("rupture", "none")
+    c["rupture_strength"] = _clamp(c.get("rupture_strength", 0.5), 0.0, 1.0, "rupture_strength", rep)
     return g, rep
 
 

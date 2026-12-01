@@ -47,6 +47,7 @@ def render(piece="test_pattern", seconds=30.0, seed=None, block=512, sr=None, so
                       [(int(round(t * sr)), c) for t, c in (commands or [])], key=lambda x: x[0])
     out = np.zeros((total, 2), np.float32)
     times = []
+    control = []
     i = 0
     ti = 0
     while i < total:
@@ -59,13 +60,19 @@ def render(piece="test_pattern", seconds=30.0, seed=None, block=512, sr=None, so
         if ti < len(timeline) and timeline[ti][0] < i + n:
             n = timeline[ti][0] - i
         t0 = time.perf_counter()
+        c0 = eng.inline_control_s
         buf = eng.render(n)
-        times.append(time.perf_counter() - t0)
+        took = time.perf_counter() - t0
+        ctl = eng.inline_control_s - c0
+        times.append(took - ctl)            # the audio callback's own work (live, control runs in its own process)
+        control.append(ctl)
         out[i:i + n] = buf
         i += n
     pre = np.concatenate(eng.pre_tap) if capture_pre else None
     eng.pre_tap = None
-    return Render(out, pre, list(eng.events.drain()), np.array(times), block, sr, eng.latency, eng)
+    r = Render(out, pre, list(eng.events.drain()), np.array(times), block, sr, eng.latency, eng)
+    r.control_s = float(np.sum(control))
+    return r
 
 
 def write_wav(path, r: Render):

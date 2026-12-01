@@ -18,8 +18,9 @@ from .fitness import evaluate
 from .operators import crossover, mutate
 from .population import Population
 
-DEFAULTS = {"population": 16, "min_fitness": 0.3, "interval_s": 8.0, "duty": 0.25, "max_disk_mb": 300.0,
-            "crossover": 0.35, "tournament": 3, "seed": 1, "prelisten_s": 40.0}
+DEFAULTS = {"population": 16, "min_fitness": 0.3, "interval_s": 2.0, "duty": 0.5, "max_disk_mb": 300.0,
+            "crossover": 0.35, "tournament": 3, "seed": 1, "prelisten_s": 40.0, "quick_s": 8.0, "workers": 2}
+FAST = {"workers": 3, "duty": 0.7, "interval_s": 1.0, "prelisten_s": 30.0, "quick_s": 6.0, "lifetime_bars": 16}
 
 
 def seed_population(pop: Population, founders_dir, out=None, seconds: float = 40.0):
@@ -42,10 +43,11 @@ def pick_parent(pop: Population, rng, k: int, exclude=()):
     if not alive:
         return None
     cand = [alive[int(i)] for i in rng.choice(len(alive), min(k, len(alive)), replace=False)]
-    return max(cand, key=pop.shared_fitness)
+    return max(cand, key=pop.selection)
 
 
-def breed_one(pop: Population, rng, cfg: dict, protect: set) -> tuple:
+def make_child(pop: Population, rng, cfg: dict):
+    """Selection and variation only (cheap). Returns (child, parents, notes) or None."""
     a = pick_parent(pop, rng, cfg["tournament"])
     if a is None:
         return None
@@ -63,7 +65,29 @@ def breed_one(pop: Population, rng, cfg: dict, protect: set) -> tuple:
     child["generation"] = 1 + max(pop.lineage.get(p, {}).get("generation", 0) for p in parents)
     child["parents"] = parents
     child, _ = G.validate(child)
-    F = evaluate(child, cfg["prelisten_s"])
+    return child, parents, notes
+
+
+def evaluate_staged(child: dict, quick_s: float, full_s: float, min_fitness: float, duty: float = 1.0) -> dict:
+    """Pre-listen in two stages: a quick listen rejects the unhealthy and the clearly weak
+    early; only promising offspring get the full listen. Runs in a helper process."""
+    t0 = time.time()
+    F = evaluate(child, quick_s)
+    if F.get("gate", 0) == 0 or F.get("total", 0) < 0.8 * min_fitness:
+        F["notes"] = F.get("notes", []) + [f"rejected at the {quick_s:g} s quick listen"]
+        F["stage"] = "quick"
+    else:
+        F = evaluate(child, full_s)
+        F["stage"] = "full"
+    took = time.time() - t0
+    if 0 < duty < 1:
+        time.sleep(took * (1 / duty - 1))        # duty cycle: busy at most `duty` of the time
+    return F
+
+
+def accept_child(pop: Population, child, parents, notes, F, cfg, protect: set):
+    if F.get("memory") is not None:                   # what it learned during its pre-listen is inherited
+        child.setdefault("cyber", {})["memory"] = F["memory"]
     if F.get("gate", 0) == 0 or F.get("total", 0) < cfg["min_fitness"]:
         pop.record(child, parents, notes, F, "rejected")
         pop.store_rejected(child)
@@ -74,16 +98,74 @@ def breed_one(pop: Population, rng, cfg: dict, protect: set) -> tuple:
         pop.cull(protect | {child["id"]})
         status = "living" if child["id"] in pop.state["living"] else "archived"
     pop.state["births"] = pop.state.get("births", 0) + 1
+    if (pop.state.get("taste") or {}).get("votes"):
+        from .taste import refresh
+        refresh(pop)                                  # predict the newcomer too
     pop.save()
     return child["id"], F.get("total", 0.0), parents, notes, status
 
 
-def main(inq, outq, cfg: dict, root=None):
-    from pathlib import Path
+def breed_one(pop: Population, rng, cfg: dict, protect: set) -> tuple:
+    """One offspring, start to finish, in this process (used by tests and experiments)."""
+    made = make_child(pop, rng, cfg)
+    if made is None:
+        return None
+    child, parents, notes = made
+    F = evaluate_staged(child, cfg.get("quick_s", 8.0), cfg["prelisten_s"], cfg["min_fitness"])
+    return accept_child(pop, child, parents, notes, F, cfg, protect)
+
+
+def _helper_init(parent: int | None = None):
+    """Low priority, and never outlive the breeder: a helper leaves as soon as it is gone
+    (an orphan would stop sonic-bin from exiting)."""
+    import threading
     try:
-        os.nice(15)                       # stay out of the way of everything else
+        os.nice(15)
     except (AttributeError, OSError):
         pass
+    parent = parent or os.getppid()
+
+    def watch():
+        while os.getppid() == parent:
+            time.sleep(0.5)
+        os._exit(0)
+    threading.Thread(target=watch, daemon=True).start()
+
+
+def _protected(pop: Population) -> set:
+    protect = {pop.state.get("playing")} | set(pop.state["bookmarks"])
+    if pop.state["living"]:
+        protect.add(max(pop.state["living"], key=pop.fitness))      # the elite stays
+    return {p for p in protect if p}
+
+
+def _handle(pop: Population, m):
+    op = m[0]
+    if op == "playing":
+        pop.state["playing"] = m[1]
+    elif op == "vote":
+        pop.state["votes"][m[1]] = pop.state["votes"].get(m[1], 0) + int(m[2])
+        pop.add_fitness(m[1], "vote", float(m[2]))
+        from .taste import refresh
+        refresh(pop)
+    elif op == "bookmark":
+        pop.bookmark(m[1])
+    elif op == "live":
+        pop.add_fitness(m[1], "live", float(m[2].get("score", 0.0)), healthy=bool(m[2].get("healthy", True)),
+                        metrics=m[2])
+    elif op == "unhealthy":
+        if m[1] not in pop.state["unhealthy"]:
+            pop.state["unhealthy"].append(m[1])
+        pop.add_fitness(m[1], "live", 0.0, healthy=False, why=m[2])
+    pop.save()
+
+
+def main(inq, outq, cfg: dict, root=None):
+    """Coordinator: the only writer of the population. Helpers only pre-listen."""
+    import multiprocessing as mp
+    from concurrent.futures import ProcessPoolExecutor
+    from pathlib import Path
+    _helper_init()
     c = {**DEFAULTS, **(cfg or {})}
     from .population import EVO
     pop = Population(Path(root) if root else EVO, c["population"])
@@ -91,59 +173,53 @@ def main(inq, outq, cfg: dict, root=None):
     seed_population(pop, pop.root / "founders", put, c["prelisten_s"])
     put(("ready",))
     rng = np.random.default_rng([int(c["seed"]), pop.state["counter"]])
+    workers = max(1, int(c.get("workers", 2)))
+    pool = ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn"), initializer=_helper_init,
+                               initargs=(os.getpid(),))
+    pending = {}
     next_t = time.time()
     paused_disk = False
-    while True:
-        try:
-            while True:
-                m = inq.get_nowait()
-                op = m[0]
-                if op == "quit":
-                    pop.save()
-                    return
-                if op == "playing":
-                    pop.state["playing"] = m[1]
-                elif op == "vote":
-                    pop.state["votes"][m[1]] = pop.state["votes"].get(m[1], 0) + int(m[2])
-                    pop.add_fitness(m[1], "vote", float(m[2]))
-                elif op == "bookmark":
-                    pop.bookmark(m[1])
-                elif op == "live":
-                    pop.add_fitness(m[1], "live", float(m[2].get("score", 0.0)), healthy=bool(m[2].get("healthy", True)),
-                                    metrics=m[2])
-                elif op == "unhealthy":
-                    if m[1] not in pop.state["unhealthy"]:
-                        pop.state["unhealthy"].append(m[1])
-                    pop.add_fitness(m[1], "live", 0.0, healthy=False, why=m[2])
-                pop.save()
-        except queue.Empty:
-            pass
-        now = time.time()
-        if now >= next_t:
-            if pop.state["counter"] % 5 == 0 and disk_over(pop, c):
-                if not paused_disk:
-                    put(("log", f"breeding paused: evo/ is over {c['max_disk_mb']:g} MB (nothing is deleted)"))
-                paused_disk = True
-                next_t = now + 60
-                continue
-            paused_disk = False
-            protect = {pop.state.get("playing")} | set(pop.state["bookmarks"])
-            if pop.state["living"]:
-                protect.add(max(pop.state["living"], key=pop.fitness))      # the elite stays
-            t0 = time.time()
+    try:
+        while True:
             try:
-                res = breed_one(pop, rng, c, {p for p in protect if p})
-            except Exception as ex:                                          # never let one child kill the breeder
-                put(("log", f"breeding error: {type(ex).__name__}: {ex}"))
-                res = None
-            took = time.time() - t0
-            if res:
-                put(("born",) + res)
-            # duty cycle: busy at most `duty` of the time
-            next_t = time.time() + max(c["interval_s"], took * (1 / c["duty"] - 1))
-        if os.name != "nt" and os.getppid() == 1:
-            return
-        time.sleep(0.2)
+                while True:
+                    m = inq.get_nowait()
+                    if m[0] == "quit":
+                        pop.save()
+                        os._exit(0)                  # at once: the helpers see us go and leave too
+                    _handle(pop, m)
+            except queue.Empty:
+                pass
+            # collect finished pre-listens
+            for fut in [f for f in pending if f.done()]:
+                child, parents, notes = pending.pop(fut)
+                try:
+                    F = fut.result()
+                    res = accept_child(pop, child, parents, notes, F, c, _protected(pop))
+                    put(("born",) + res)
+                except Exception as ex:                       # never let one child stop breeding
+                    put(("log", f"breeding error: {type(ex).__name__}: {ex}"))
+            now = time.time()
+            if len(pending) < workers and now >= next_t:
+                if pop.state["counter"] % 5 == 0 and disk_over(pop, c):
+                    if not paused_disk:
+                        put(("log", f"breeding paused: evo/ is over {c['max_disk_mb']:g} MB (nothing is deleted)"))
+                    paused_disk = True
+                    next_t = now + 60
+                else:
+                    paused_disk = False
+                    made = make_child(pop, rng, c)
+                    if made:
+                        fut = pool.submit(evaluate_staged, made[0], c.get("quick_s", 8.0), c["prelisten_s"],
+                                          c["min_fitness"], c["duty"])
+                        pending[fut] = made
+                        pop.save()                           # the id counter moved on
+                    next_t = now + c["interval_s"]
+            if os.name != "nt" and os.getppid() == 1:
+                return
+            time.sleep(0.1)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def disk_over(pop: Population, c) -> bool:

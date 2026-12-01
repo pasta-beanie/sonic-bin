@@ -55,3 +55,6 @@ voice = "click"
 pattern = {kind = "prob", p = 0.08}
 level = 0.3
 pan = "alternate"
+
+[form]
+sections = [{name = "A", bars = 6, energy = 1.0, register = 0.0, rest = false, layers = []}, {name = "B", bars = 4, energy = 0.4, register = -5.0, rest = true, layers = ["chord"], targets = {silence = 0.2}}, {name = "C", bars = 4, energy = 1.5, register = 7.0, rest = false, layers = ["chord", "grains", "air", "clicks"], targets = {density = 0.12}}, {name = "A2", bars = 6, energy = 1.1, register = 0.0, rest = false, layers = []}]

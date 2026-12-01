@@ -1,0 +1,254 @@
+"""Phase 7 (simplified): faster evolution, evolving form, self-correction that learns,
+learning taste. Temporary folders only: the real evo/ population is never touched."""
+import copy
+import json
+import multiprocessing as mp
+import shutil
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from sonic_bin.config import ROOT, defaults
+from sonic_bin.engine.piece import PieceInstance
+from sonic_bin.evo import genome as G
+from sonic_bin.evo.breeder import DEFAULTS, accept_child, evaluate_staged, make_child, seed_population
+from sonic_bin.evo.fitness import evaluate
+from sonic_bin.evo.operators import mutate, op_form
+from sonic_bin.evo.organism import build_module
+from sonic_bin.evo.population import Population
+from sonic_bin.evo.taste import FEATURES, TasteModel, factor, refresh
+from sonic_bin.tools.offline import render
+
+SR = 48000
+FOUNDERS = ROOT / "evo" / "founders"
+
+
+def founder(name):
+    return G.validate(G.load(FOUNDERS / f"{name}.toml"))[0]
+
+
+def play(g, secs, **kw):
+    return render(PieceInstance(build_module(g), None, SR, defaults()["safety"]), secs, capture_pre=False, **kw)
+
+
+class TestFaster(unittest.TestCase):
+    def test_quick_listen_rejects_early(self):
+        g = founder("beat")
+        for L in g["layer"]:
+            L["level"] = 0.0
+        t = time.time()
+        F = evaluate_staged(g, 4.0, 30.0, 0.3)
+        self.assertEqual(F["stage"], "quick")
+        self.assertLess(time.time() - t, 8.0)                 # never ran the full 30 s listen
+
+    def test_parallel_helpers_breed_continuously(self):
+        from sonic_bin.evo.breeder import main
+        tmp = Path(tempfile.mkdtemp())
+        shutil.copytree(FOUNDERS, tmp / "founders")
+        cfg = dict(DEFAULTS, workers=2, prelisten_s=10.0, quick_s=4.0, duty=1.0, interval_s=0.2, population=8)
+        ctx = mp.get_context("spawn")
+        inq, outq = ctx.Queue(), ctx.Queue()
+        p = ctx.Process(target=main, args=(inq, outq, cfg, str(tmp)))
+        p.start()
+        try:
+            while outq.get(timeout=120)[0] != "ready":
+                pass
+            t0, born = time.time(), 0
+            while time.time() - t0 < 25:
+                try:
+                    if outq.get(timeout=1)[0] == "born":
+                        born += 1
+                except Exception:
+                    pass
+            self.assertGreaterEqual(born, 5)
+            st = json.loads((tmp / "state.json").read_text())
+            self.assertLessEqual(len(st["living"]), 8)
+        finally:
+            inq.put(("quit",))
+            p.join(15)
+            if p.is_alive():
+                p.terminate()
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+    def test_live_session_breeder_actually_breeds(self):
+        """The live path (Evolution.start) must breed too: a daemon breeder cannot start helpers."""
+        import types
+        from sonic_bin.evo.live import Evolution
+        tmp = Path(tempfile.mkdtemp())
+        shutil.copytree(FOUNDERS, tmp / "founders")
+        evo = Evolution(types.SimpleNamespace(), dict(workers=2, prelisten_s=10.0, quick_s=4.0, duty=1.0,
+                                                      interval_s=0.2, population=8), root=tmp)
+        evo.start()
+        try:
+            born, logs, ready, t0 = 0, [], False, time.time()
+            while time.time() - t0 < 150 and born < 3:
+                try:
+                    m = evo.outq.get(timeout=1)
+                except Exception:
+                    continue
+                ready = ready or m[0] == "ready"
+                born += ready and m[0] == "born"          # offspring only, not the founders being set up
+                if m[0] == "log":
+                    logs.append(m[1])
+            self.assertGreaterEqual(born, 3, logs[-3:])
+            import os
+            import subprocess
+            helpers = [int(x) for x in subprocess.run(["pgrep", "-P", str(evo.proc.pid)], capture_output=True,
+                                                      text=True).stdout.split()]
+            self.assertTrue(helpers)                       # mid-listen right now
+        finally:
+            evo.stop()
+            shutil.rmtree(tmp, ignore_errors=True)
+        time.sleep(1.5)                                    # helpers leave once the breeder is gone
+        for h in helpers:
+            with self.assertRaises(ProcessLookupError):
+                os.kill(h, 0)
+
+
+class TestForm(unittest.TestCase):
+    def test_sections_play_in_order_and_retarget(self):
+        g = founder("breath")
+        names = [s["name"] for s in g["form"]["sections"]]
+        r = play(g, 70.0)
+        heard = [e[3] for e in r.events if e[1] == "section"]
+        self.assertEqual(heard[:len(names)], names)
+        tg = [e for e in r.events if e[1] == "target" and e[2] == "silence"]
+        self.assertTrue(any(abs(e[3] - (0.3 + 0.2)) < 1e-6 for e in tg))    # section B pursues more silence
+
+    def test_form_is_validated(self):
+        g = founder("lattice")
+        g["form"]["sections"][0].update(bars=999, energy=9, register=40, layers=["nope", "p3"])
+        v, rep = G.validate(g)
+        s0 = v["form"]["sections"][0]
+        self.assertEqual((s0["bars"], s0["energy"], s0["register"], s0["layers"]), (32, 2.0, 12.0, ["p3"]))
+
+    def test_form_scores_higher_than_no_form(self):
+        a = founder("lattice")
+        b = copy.deepcopy(a)
+        b["form"] = {"sections": []}
+        fa, fb = evaluate(a, 30.0), evaluate(b, 30.0)
+        self.assertGreater(fa["components"]["form"], fb["components"]["form"] + 0.3)
+
+    def test_form_mutation_creates_valid_forms(self):
+        rng = np.random.default_rng(4)
+        g = founder("beat")
+        for _ in range(30):
+            op_form(g, rng)
+            g, _ = G.validate(g)
+        self.assertGreaterEqual(len(g["form"]["sections"]), 2)
+        play(g, 5.0)
+
+
+def wrong_wiring(memory):
+    g = founder("lattice")
+    g["form"] = {"sections": []}
+    c = g["cyber"]
+    c["targets"] = {"density": [0.35, 0.05]}
+    c["regulators"] = [["density", "register", 1, 1.6, 0.15]]
+    c["ultrastable_after"] = 12.0
+    c["disturbances_per_minute"] = 3.0
+    c["memory"] = memory
+    return G.validate(g)[0]
+
+
+class TestLearning(unittest.TestCase):
+    def test_memory_is_learned_inherited_and_helps(self):
+        r1 = play(wrong_wiring({}), 240.0)
+        mem = r1.engine.cyber.memory
+        self.assertTrue(mem)
+        self.assertTrue(all(0 <= s <= n for s, n in mem.values()))
+        g2 = wrong_wiring(mem)
+        g2["seed"] = 99
+        r2 = play(g2, 240.0)
+        g3 = wrong_wiring({})
+        g3["seed"] = 99
+        r3 = play(g3, 240.0)
+        steps = lambda r: sum(x.step_changes for x in r.engine.cyber.regs)
+        self.assertLess(steps(r2), steps(r3))                 # inherited experience: fewer failures
+
+    def test_targets_drift_within_bounds(self):
+        g = founder("breath")
+        g["form"] = {"sections": []}
+        g["cyber"]["target_drift"] = 0.1
+        g["cyber"]["target_drift_period"] = 20.0
+        g = G.validate(g)[0]
+        r = play(g, 90.0)
+        tg = np.array([e[3] for e in r.events if e[1] == "target" and e[2] == "density"])
+        self.assertGreater(len(tg), 5)
+        self.assertLessEqual(np.abs(tg - 0.28).max(), 0.1 + 1e-6)
+        self.assertGreater(np.ptp(tg), 0.01)
+
+    def test_ruptures_are_audible_gestures(self):
+        g = wrong_wiring({})
+        g["cyber"]["rupture"] = "cut"
+        g["cyber"]["rupture_strength"] = 0.6
+        r = play(G.validate(g)[0], 60.0)
+        log = [t for _, t in r.engine.cyber.log]
+        self.assertTrue(any(t.startswith("rupture: cut") for t in log))
+        self.assertTrue(any(e[1] == "cut" for e in r.events))
+
+
+class TestTaste(unittest.TestCase):
+    def test_learns_a_synthetic_listener(self):
+        rng = np.random.default_rng(0)
+        X = rng.uniform(0, 1, (60, len(FEATURES)))
+        y = ((-2.5 * (X[:, 1] - 0.5) - 2.0 * (X[:, 2] - 0.5) + rng.normal(0, 0.5, 60)) > 0).astype(float)
+        m = TasteModel().fit(X[:30], y[:30])
+        acc = np.mean([(m.predict(x) >= 0.5) == (t >= 0.5) for x, t in zip(X[30:], y[30:])])
+        self.assertGreater(acc, 0.7)
+        self.assertIn("darker", m.explain())
+        self.assertIn("sparser", m.explain())
+
+    def test_no_votes_no_influence_and_votes_lean_selection(self):
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            shutil.copytree(FOUNDERS, tmp / "founders")
+            pop = Population(tmp, pop_max=10)
+            seed_population(pop, tmp / "founders", seconds=10.0)
+            refresh(pop)
+            self.assertTrue(all(abs(factor(pop, g) - 1.0) < 1e-9 for g in pop.state["living"]))
+            ids = sorted(pop.state["living"], key=lambda g: pop.descriptor(g)[1])     # by brightness
+            for g in ids[:2]:
+                pop.add_fitness(g, "vote", 1.0)          # likes the two darkest
+            for g in ids[-2:]:
+                pop.add_fitness(g, "vote", -1.0)         # dislikes the two brightest
+            info = refresh(pop)
+            self.assertEqual(info["votes"], 4)
+            self.assertGreater(factor(pop, ids[0]), 1.0)
+            self.assertLess(factor(pop, ids[-1]), 1.0)
+            self.assertTrue((tmp / "taste.md").exists())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class TestGuardrails(unittest.TestCase):
+    def test_new_genes_are_bounded(self):
+        g = founder("breath")
+        g["cyber"].update(target_drift=5.0, rupture_strength=9.0, target_drift_period=0.0,
+                          memory={"density|activity|+1": [999, 5], "junk": [1, 1]})
+        v, _ = G.validate(g)
+        c = v["cyber"]
+        self.assertEqual((c["target_drift"], c["rupture_strength"], c["target_drift_period"]), (0.15, 1.0, 10.0))
+        self.assertEqual(c["memory"], {"density|activity|+1": [5, 5]})
+        g["cyber"]["rupture"] = "explode"
+        with self.assertRaises(G.GenomeError):
+            G.validate(g)
+
+    def test_offspring_with_all_new_genes_still_sound_safe(self):
+        rng = np.random.default_rng(12)
+        g = founder("breath")
+        for _ in range(6):
+            g, _ = mutate(g, rng, 3)
+        g["id"] = "x"
+        r = play(g, 30.0)
+        self.assertTrue(np.isfinite(r.audio).all())
+        self.assertLessEqual(float(np.abs(r.audio).max()), 10 ** (-1 / 20) + 1e-6)
+        self.assertFalse(r.engine.bus.muted)
+
+
+if __name__ == "__main__":
+    unittest.main()

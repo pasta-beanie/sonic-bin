@@ -65,6 +65,7 @@ class Engine:
         self.layer_buf = np.zeros((16, max_block, 2))
         self.out_full = np.zeros((max_block, 2), np.float32)
         self.cyber_rings = None                 # live: shared-memory rings read by the control process
+        self.inline_control_s = 0.0             # offline: time spent computing control ticks inline
         self._cyber_gen = 0
         self.mix = np.zeros((max_block, 2))
         self.s1 = np.zeros(max_block)
@@ -129,8 +130,10 @@ class Engine:
         if cy is not None and cy is self.cyber:
             cy.write(out, self.layer_buf[:nl, :n].mean(axis=2), n)
             if self.cyber_inline:
+                t_c = time.perf_counter()
                 while cy.due():
                     cy.results.append(cy.compute_next())
+                self.inline_control_s += time.perf_counter() - t_c   # offline only: not audio-callback work live
         if self.panicking and self.bus.silent:
             self._clear()
             self.playing = False

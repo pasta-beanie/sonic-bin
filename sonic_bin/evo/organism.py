@@ -97,7 +97,15 @@ def build_module(genome: dict) -> types.ModuleType:
         m.DISTURBANCES_PER_MINUTE = c["disturbances_per_minute"]
         m.DISTURBANCE_KINDS = tuple(c["disturbance_kinds"])
         m.SENSOR_SMOOTHING_S = dict(c["smoothing"])
+        m.MEMORY = dict(c.get("memory", {}))
+        m.TARGET_DRIFT = float(c.get("target_drift", 0.0))
+        m.TARGET_DRIFT_PERIOD_S = float(c.get("target_drift_period", 60.0))
+        m.RUPTURE = str(c.get("rupture", "none"))
+        m.RUPTURE_STRENGTH = float(c.get("rupture_strength", 0.5))
     defaults = {k: v[0] for k, v in c["effectors"].items()}
+    form = (g.get("form") or {}).get("sections") or []
+    if len(form) >= 2:
+        m.SECTIONS = [(sec["name"], sec["bars"]) for sec in form]
     tuning = g["tuning"]
     st = g["structure"]
 
@@ -111,8 +119,12 @@ def build_module(genome: dict) -> types.ModuleType:
         p.state.cents = 0.0
         p.state.flags = ""
 
+    def section(p):
+        return form[p.section % len(form)] if form else None
+
     def pitch(p, L, extra_deg=0):
-        reg = fx(p, "register", 0.0) + p.disturbance.get("register", 0.0)
+        sec = section(p)
+        reg = fx(p, "register", 0.0) + p.disturbance.get("register", 0.0) + (sec["register"] if sec else 0.0)
         root = tuning["root_hz"] * 2 ** (p.state.cents / 1200)
         d = L["degrees"][extra_deg % len(L["degrees"])]
         hz = root * ratio_of(tuning, d) * 2 ** L["octave"] * 2 ** (reg / 12)
@@ -131,9 +143,15 @@ def build_module(genome: dict) -> types.ModuleType:
             return 0.0
         return float(pn)
 
+    def layer_on(p, L):
+        sec = section(p)
+        return not sec or not sec["layers"] or L["name"] in sec["layers"]
+
     def drones(p, i, L, breath: bool):
         nv = len(L["degrees"])
         n_on = max(1, min(nv, int(round(fx(p, "voices", nv)))))
+        sec = section(p)
+        quiet = 0.0 if not layer_on(p, L) else (0.3 if sec and sec["rest"] else 1.0)
         if breath:
             cycle = p.steps(g["steps"] * max(1, st["breath_bars"]))
             rest = fx(p, "breath_rest", 0.3)
@@ -143,7 +161,7 @@ def build_module(genome: dict) -> types.ModuleType:
             rise, fall, sound = p.ms(1500), 0, 0
         for v in range(nv):
             pan = -0.7 + 1.4 * v / max(1, nv - 1) if nv > 1 else 0.0
-            p.tone(L["name"], hz=pitch(p, L, v), amp=L["level"] if v < n_on else 0.0, pan=pan, voice=v, ramp=rise)
+            p.tone(L["name"], hz=pitch(p, L, v), amp=L["level"] * quiet if v < n_on else 0.0, pan=pan, voice=v, ramp=rise)
             if breath:
                 p.tone(L["name"], amp=0.0, voice=v, ramp=fall, delay=max(rise, sound - fall))
 
@@ -151,6 +169,14 @@ def build_module(genome: dict) -> types.ModuleType:
         i_bar, rng = p.step_in_bar, p.rng
         act = fx(p, "activity", 1.0)
         lenf = fx(p, "length", 1.0)
+        sec = section(p)
+        if sec:
+            act *= 0.12 if sec["rest"] else sec["energy"]
+            if i_bar == 0 and p.bar_in_section == 0:
+                p.retarget(sec["targets"])                  # this section pursues its own goals
+                for i, L in enumerate(layers):
+                    if L["voice"] == "drone" and st["breath_bars"] == 0:
+                        drones(p, i, L, False)
         if i_bar == 0:
             if st["drift_cents"] > 0:
                 p.state.cents += float(rng.normal(0, st["drift_cents"]))
@@ -175,6 +201,9 @@ def build_module(genome: dict) -> types.ModuleType:
         for i, L in enumerate(layers):
             pt = p.state.pats[i]
             if pt is None:
+                continue
+            if not layer_on(p, L):
+                pt.fires(p.step, i_bar, rng)                 # keep the pattern's own clock running
                 continue
             on = pt.fires(p.step, i_bar, rng)
             if on and act < 1.0 and rng.random() > act:

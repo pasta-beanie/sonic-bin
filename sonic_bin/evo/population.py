@@ -167,6 +167,11 @@ class Population:
             crowd += max(0.0, 1 - dist / self.SHARE_SIGMA)
         return f / crowd
 
+    def selection(self, gid: str) -> float:
+        """What breeding and culling use: shared fitness, leaned toward your predicted taste."""
+        from .taste import factor
+        return self.shared_fitness(gid) * factor(self, gid)
+
     def founder_roots(self, gid: str) -> set:
         seen, stack, roots = set(), [gid], set()
         while stack:
@@ -215,5 +220,5 @@ class Population:
             cands = [g for g in self.state["living"] if g not in protect]
             if not cands:
                 return
-            worst = min(cands, key=self.shared_fitness)
+            worst = min(cands, key=self.selection)
             self.archive(worst)

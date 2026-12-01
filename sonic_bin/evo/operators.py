@@ -135,6 +135,16 @@ def op_drift(g, rng):
             else:
                 s[key] = round(s.get(key, 0) + _r(rng, -0.03, 0.03) * (100 if key == "drift_cents" else 1), 4)
             what.append(f"structure.{key}")
+        elif roll < 0.82:
+            c = g["cyber"]
+            key = str(rng.choice(["rupture", "rupture_strength", "target_drift"]))
+            if key == "rupture":
+                c["rupture"] = str(rng.choice(["none", "cut", "revoice", "throw"]))
+            elif key == "rupture_strength":
+                c["rupture_strength"] = round(c.get("rupture_strength", 0.5) + _r(rng, -0.2, 0.2), 4)
+            else:
+                c["target_drift"] = round(c.get("target_drift", 0.0) + _r(rng, -0.03, 0.05), 4)
+            what.append(f"cyber.{key}")
         else:
             c = g["cyber"]
             if c["targets"] and rng.random() < 0.5:
@@ -230,8 +240,66 @@ def op_remove_target(g, rng):
     return f"remove target {s}"
 
 
-OPERATORS = [(op_drift, 0.40), (op_rewire, 0.15), (op_add_layer, 0.08), (op_remove_layer, 0.06), (op_pattern, 0.12),
-             (op_tuning, 0.07), (op_add_target, 0.06), (op_remove_target, 0.06)]
+def random_section(g, rng, name):
+    names = [L["name"] for L in g["layer"]]
+    k = int(rng.integers(1, len(names) + 1))
+    sec = {"name": name, "bars": int(rng.choice([2, 4, 4, 8])), "energy": round(_r(rng, 0.3, 1.6), 3),
+           "register": float(rng.choice([0, 0, -7, -5, 5, 7, 12])), "rest": bool(rng.random() < 0.15),
+           "layers": [names[int(i)] for i in rng.choice(len(names), k, replace=False)] if rng.random() < 0.6 else []}
+    if g["cyber"]["targets"] and rng.random() < 0.5:
+        s = str(rng.choice(sorted(g["cyber"]["targets"])))
+        sec["targets"] = {s: round(_r(rng, -0.15, 0.15), 3)}
+    return sec
+
+
+def op_form(g, rng):
+    """Create or reshape the organism's form: sections, energy, register, which layers, rests, goals."""
+    form = g.setdefault("form", {})
+    secs = form.get("sections") or []
+    if len(secs) < 2:
+        n = int(rng.integers(2, 5))
+        form["sections"] = [random_section(g, rng, "ABCDEFGH"[i]) for i in range(n)]
+        if rng.random() < 0.5:                                 # a return: A B A'
+            again = dict(form["sections"][0], name="A2")
+            again["energy"] = round(again["energy"] * _r(rng, 0.8, 1.3), 3)
+            form["sections"].append(again)
+        return f"new form ({len(form['sections'])} sections)"
+    roll = rng.random()
+    i = int(rng.integers(len(secs)))
+    if roll < 0.2 and len(secs) < 7:
+        if rng.random() < 0.5:
+            src = secs[int(rng.integers(len(secs)))]
+            secs.append(dict(src, name=src["name"] + "'"))
+            return f"form: return of {src['name']}"
+        secs.insert(i, random_section(g, rng, f"S{len(secs)}"))
+        return "form: new section"
+    if roll < 0.3 and len(secs) > 2:
+        secs.pop(i)
+        return "form: drop a section"
+    if roll < 0.4:
+        j = int(rng.integers(len(secs)))
+        secs[i], secs[j] = secs[j], secs[i]
+        return "form: reorder"
+    sec = secs[i]
+    key = str(rng.choice(["bars", "energy", "register", "layers", "rest"]))
+    if key == "bars":
+        sec["bars"] = int(max(1, sec["bars"] + rng.choice([-2, -1, 1, 2, 4])))
+    elif key == "energy":
+        sec["energy"] = round(sec["energy"] * _r(rng, 0.6, 1.6), 3)
+    elif key == "register":
+        sec["register"] = float(sec.get("register", 0) + rng.choice([-7, -5, 5, 7]))
+    elif key == "rest":
+        sec["rest"] = not sec.get("rest", False)
+    else:
+        names = [L["name"] for L in g["layer"]]
+        cur = set(sec.get("layers") or names)
+        cur ^= {str(rng.choice(names))}
+        sec["layers"] = sorted(cur) if cur and cur != set(names) else []
+    return f"form: {sec['name']}.{key}"
+
+
+OPERATORS = [(op_drift, 0.34), (op_rewire, 0.13), (op_add_layer, 0.07), (op_remove_layer, 0.05), (op_pattern, 0.10),
+             (op_tuning, 0.06), (op_add_target, 0.05), (op_remove_target, 0.05), (op_form, 0.15)]
 
 
 def mutate(parent: dict, rng, n_ops: int | None = None) -> tuple[dict, list[str]]:
@@ -257,8 +325,8 @@ def crossover(a: dict, b: dict, rng) -> tuple[dict, list[str]]:
     for _attempt in range(12):
         g = copy.deepcopy(a if rng.random() < 0.5 else b)
         other = b if g["id"] == a["id"] else a
-        for sec in ("tuning", "structure"):
-            if rng.random() < 0.5:
+        for sec in ("tuning", "structure", "form"):
+            if rng.random() < 0.5 and sec in other:
                 g[sec] = copy.deepcopy(other[sec])
         if rng.random() < 0.5:
             g["bpm"] = other["bpm"]

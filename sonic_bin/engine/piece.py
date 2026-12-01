@@ -257,6 +257,12 @@ class Context:
         """Current disturbance values, e.g. {'register': +12.0} semitones, decaying to 0."""
         return dict(self._engine.disturb)
 
+    def retarget(self, shifts: dict):
+        """Shift the self-regulation targets (from the piece's own) from now on: a section's goals."""
+        cy = self._engine.cyber
+        if cy is not None:
+            cy.cmds.append((self.now, ("retarget", dict(shifts or {}))))
+
     def sensor(self, name: str, default: float = 0.0) -> float:
         """Latest sensor value (0-1) as the controller last heard it."""
         cy = self._engine.cyber

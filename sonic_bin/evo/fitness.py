@@ -16,7 +16,7 @@ import numpy as np
 
 PRELISTEN_S = 40.0
 FORCED_DISTURBANCE_S = 15.0
-WEIGHTS = {"homeostasis": 0.30, "novelty": 0.25, "structure": 0.25, "recovery": 0.20}
+WEIGHTS = {"homeostasis": 0.25, "novelty": 0.20, "structure": 0.20, "recovery": 0.15, "form": 0.20}
 STRUCTURE_PROMINENCE = 0.2      # how much clearer than usual a repeat must be to count (journal exp. 1)
 SETTLED = 0.2                   # tension at or below this counts as recovered (journal exp. 1)
 
@@ -34,6 +34,10 @@ def evaluate(genome: dict, seconds: float = PRELISTEN_S) -> dict:
     from ..tools.offline import render
     from .organism import build_module
     sr = 48000
+    form = (genome.get("form") or {}).get("sections") or []
+    if len(form) >= 2 and seconds >= 20:             # the full listen hears the whole form once
+        bar_s = 60 * 4 / genome.get("bpm", 120)
+        seconds = min(90.0, max(seconds, sum(s_["bars"] for s_ in form) * bar_s + 4))
     inst = PieceInstance(build_module(genome), None, sr, defaults()["safety"])
     has_cyber = inst.cyber_spec is not None
     cmds = [(0.1 + FORCED_DISTURBANCE_S, ("cyber", "disturb"))] if has_cyber else []
@@ -123,8 +127,48 @@ def evaluate(genome: dict, seconds: float = PRELISTEN_S) -> dict:
             scores.append(0.0 if not len(ok) else 1.0 - 0.6 * min(1.0, (after[ok[0], 0] - td) / 25.0))
         rec = float(np.mean(scores)) if scores else 0.3
         out["disturbances_heard"] = len(scores)
-    comp = {"homeostasis": round(h, 4), "novelty": round(n, 4), "structure": round(st, 4), "recovery": round(rec, 4)}
+    fm, form_info = form_score(music, F, seconds)
+    out["form"] = form_info
+    comp = {"homeostasis": round(h, 4), "novelty": round(n, 4), "structure": round(st, 4), "recovery": round(rec, 4),
+            "form": round(fm, 4)}
     out["components"] = comp
     out["timescales"] = hits
+    if has_cyber and r.engine.cyber is not None and r.engine.cyber.memory is not None:
+        out["memory"] = dict(r.engine.cyber.memory)
+        out["step_changes"] = sum(x.step_changes for x in r.engine.cyber.regs)
     out["total"] = round(out["gate"] * sum(WEIGHTS[k] * v for k, v in comp.items()), 4)
     return out
+
+
+def form_score(events: list, F: dict, seconds: float) -> tuple[float, dict]:
+    """Form: are the sections audible (Ears hears a change within 1 s of each section
+    change), do they contrast (loudness, brightness, density differ), and does
+    anything return (a later section that sounds like an earlier, non-adjacent one)?"""
+    secs = sorted(e["t"] for e in events if e["kind"] == "section")
+    starts = [t for t in secs if t > 0.5]
+    if len(starts) < 1:
+        return 0.2, {"sections_heard": 1}
+    heard = F["summary"]["structure"]["boundaries"]
+    audible = float(np.mean([any(abs(b - t) <= 1.0 for b in heard) for t in starts]))
+    s = F["series"]
+    t = np.asarray(s["t"], float)
+    cols = [np.asarray(s["rms_db"], float) / 30.0,
+            np.log2(np.maximum(np.nan_to_num(np.asarray(s["centroid"], float), nan=100.0), 100.0) / 100.0) / 7.0,
+            np.asarray(s["density"], float) / 8.0]
+    bounds = [0.0] + starts + [seconds]
+    vecs = []
+    for a, b in zip(bounds, bounds[1:]):
+        m = (t >= a + 0.3) & (t < b - 0.1)
+        if m.sum() >= 3:
+            vecs.append(np.array([float(np.nanmean(c[m])) for c in cols]))
+    if len(vecs) < 2:
+        return 0.2 + 0.3 * audible, {"audible": audible}
+    adj = [float(np.linalg.norm(vecs[i + 1] - vecs[i])) for i in range(len(vecs) - 1)]
+    contrast = min(1.0, float(np.mean(adj)) / 0.4)
+    ret = 0.0
+    for i in range(len(vecs)):
+        for j in range(i + 2, len(vecs)):
+            if float(np.linalg.norm(vecs[j] - vecs[i])) < 0.5 * float(np.mean(adj)):
+                ret = 1.0
+    score = 0.4 * audible + 0.4 * contrast + 0.2 * ret
+    return score, {"audible": round(audible, 3), "contrast": round(contrast, 3), "return": ret, "sections": len(vecs)}

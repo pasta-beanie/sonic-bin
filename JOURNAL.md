@@ -68,3 +68,52 @@ The emergent design loop: hypothesis, then implement, render, listen with Ears, 
 **Change kept.** Half of all new logistic patterns now pick one of the map's periodic windows (periods 4, 8, 6, 5, 3). The other half stay free, so evolution can still find chaos where chaos pays.
 
 **Next.** The same idea applies to cellular-automaton rules: class-2 rules (periodic) against class-3 (chaotic), and Rule 110 (class 4).
+
+---
+
+## Experiment 4: can self-correction learn from its own failures? (2026-12-01, Phase 7)
+
+**Hypothesis.** Ashby's homeostat rewires at random. If each regulator remembers which rewirings brought its sensor back, prefers those, and passes that memory to its offspring, an organism should fail less often, and its descendants even less.
+
+**Experiment.** The lattice founder with a deliberately useless wiring: density steered by register. Target density 0.35, patience 12 s, 3 disturbances a minute, 5 minutes, 3 seeds per condition.
+
+| Condition | Rewirings per 5 min | Time density spent in band |
+|---|---|---|
+| No memory (pure random, as in Phase 6) | 23.7 | 0% |
+| Learning from scratch | 18.3 | 4% |
+| Inherited memory (starting with what the previous run learned) | **14.0** | **18%** |
+
+The memory learned the right lesson. For density, "+activity" worked 2 times in 4, while register wirings rarely worked.
+
+**Verdict.** Kept, and inherited. Every offspring stores what it learned during its pre-listen in its genome, and live runs add to it. A wiring that usually works gets re-tuned instead of replaced. 20% of rewirings stay purely random, so the memory can still be surprised.
+
+**Next.** Memory is per (sensor, effector, direction). Context, such as which section the organism is in, could make it sharper.
+
+---
+
+## Experiment 5: can it learn a listener's taste from a few votes? (2026-12-01, Phase 7)
+
+**Hypothesis.** A small, heavily regularised logistic regression on each organism's Ears description should learn a consistent listener's taste from about 30 votes, and do nothing at all with no votes. The description covers loudness, brightness, density, silence, noisiness, width, repetition, form and structure.
+
+**Experiment.** A simulated listener who likes dark and sparse sounds, with noisy judgements. 30 votes to train on, 30 held back.
+
+**Result.**
+- **Held-out accuracy:** 80% (leave-one-out on the training votes: 87%).
+- **Explanation:** "you seem to like darker, sparser, more varied, more tonal". The first two are right. The last two are weak, spurious effects of the noisy judgements.
+- **With no votes:** every prediction is exactly 0.5, so selection is unchanged.
+
+**Verdict.** Kept, weighted modestly. A predicted like multiplies an organism's selection score by up to ×1.4, and a predicted dislike by as little as ×0.6. Fitness still matters most. `evo/taste.md` always states the current picture of your taste, and how well it predicts your votes once there are 6 or more.
+
+**Watch.** Real votes are fewer and less consistent than a simulation. If the explanation ever sounds wrong to you, that's the signal to vote against it.
+
+---
+
+## Note: form (Phase 7)
+
+Organisms now carry sections (energy, register, which layers, rests, and section-specific targets). Ears scores whether section changes are audible, whether sections contrast, and whether material returns.
+
+The breath founder with an A–B–C–A′ form scores 0.80 for form: full contrast and a clear return, but only half its section changes are audible. That gives evolution room to make sections *heard*, not just present.
+
+## Phase 7 live soak (2026-12-01)
+
+5 min, `run.py evolve --fast` on BlackHole: 0 dropouts, audio-thread load median 5 %, worst 29 % (one 16.8 ms callback, absorbed by the buffer), 102 offspring born (~20/min), 10 organisms played, clean exit. Two bugs found on the way: the breeder could not start its helpers (it was launched as a daemon), and helpers could outlive the breeder and stop sonic-bin from exiting. Fix: helpers leave as soon as their breeder is gone.

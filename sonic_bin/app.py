@@ -571,6 +571,7 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--no-gui", action="store_true", help="no window (terminal only)")
     ap.add_argument("--auto", action="store_true", help="start with auto-advance on (lengths from setlist.toml)")
     ap.add_argument("--no-cyber", action="store_true", help="self-regulating pieces play on their defaults, not listening")
+    ap.add_argument("--fast", action="store_true", help="evolve: fast mode (more helpers, shorter listens and lifetimes)")
     args = ap.parse_args(argv)
 
     sys.setswitchinterval(0.001)     # let the audio thread get the interpreter quickly
@@ -590,6 +591,8 @@ def run(argv: list[str]) -> int:
         cfg["audio"]["device"] = args.device
     if args.auto:
         cfg["performance"]["auto_advance"] = True
+    if args.fast:
+        cfg.setdefault("evolution", {})["mode"] = "fast"
     if args.no_cyber:
         cfg.setdefault("cyber", {})["enabled"] = False
     setup_logging()

@@ -32,19 +32,31 @@ LIVE_DEFAULTS = {"lifetime_bars": 32, "xrun_limit": 3}
 
 
 def _breeder_entry(inq, outq, cfg, root):
+    import traceback
     from .breeder import main
-    main(inq, outq, cfg, root)
+    try:
+        main(inq, outq, cfg, root)
+    except BaseException as ex:                   # tell the live session instead of dying silently
+        outq.put(("log", f"breeder stopped: {type(ex).__name__}: {ex} | "
+                         + traceback.format_exc(limit=3).replace(chr(10), " ")))
+        raise
 
 
 class Evolution:
     def __init__(self, session, cfg: dict, root=None):
         self.sess = session
-        self.cfg = {**LIVE_DEFAULTS, **(cfg or {})}
+        cfg = dict(cfg or {})
+        if cfg.get("mode") == "fast":
+            from .breeder import FAST
+            cfg.update(FAST)
+        self.cfg = {**LIVE_DEFAULTS, **cfg}
         self.root = root or EVO
         ctx = mp.get_context("spawn")
         self.inq, self.outq = ctx.Queue(), ctx.Queue()
+        # not a daemon: the breeder starts helper processes of its own (daemons may not have
+        # children). stop() ends it explicitly, and it exits by itself if sonic-bin disappears.
         self.proc = ctx.Process(target=_breeder_entry, args=(self.inq, self.outq, self.cfg, str(self.root)),
-                                name="sonic-bin-breeder", daemon=True)
+                                name="sonic-bin-breeder", daemon=False)
         self.rng = np.random.default_rng()
         self.current = None              # genome id playing (or pending)
         self.started_bar = 0
@@ -119,6 +131,7 @@ class Evolution:
             pass
         if self.proc.is_alive():
             self.proc.terminate()
+            self.proc.join(timeout=3)
 
     def choose(self, exclude=None) -> str | None:
         lin, st = self._lineage(), self._state()
@@ -128,7 +141,9 @@ class Evolution:
         fresh = [g for g in living if g not in self.played]
         if fresh and self.rng.random() < 0.5:
             return max(fresh, key=lambda g: lin.get(g, {}).get("born", 0))      # newest offspring gets a turn
-        w = np.array([self._fitness(g, lin, st) ** 2 + 1e-6 for g in living])
+        pred = (st.get("taste") or {}).get("pred", {})
+        tw = (st.get("taste") or {}).get("weight", 0.8)
+        w = np.array([(self._fitness(g, lin, st) * (1 + tw * (pred.get(g, 0.5) - 0.5))) ** 2 + 1e-6 for g in living])
         return living[int(self.rng.choice(len(living), p=w / w.sum()))]
 
     def fallback(self) -> str | None:
@@ -284,4 +299,6 @@ class Evolution:
             "flash": self.flash[1] if self.flash and time.time() - self.flash[0] < 6 else "",
             "event": self.last_event, "ready": self.ready,
             "max_generation": max((lin.get(g, {}).get("generation", 0) for g in living), default=0),
+            "taste": (st.get("taste") or {}).get("summary", ""),
+            "taste_pred": (st.get("taste") or {}).get("pred", {}).get(self.current),
         }

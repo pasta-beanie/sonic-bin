@@ -53,3 +53,6 @@ length_ms = 40.0
 degrees = [0, 2, 3, 4]
 octave = 1
 pan = "spread"
+
+[form]
+sections = [{name = "A", bars = 4, energy = 0.6, register = 0.0, rest = false, layers = ["p3", "p5"]}, {name = "B", bars = 4, energy = 1.2, register = 0.0, rest = false, layers = []}, {name = "C", bars = 2, energy = 0.2, register = -12.0, rest = true, layers = ["bell"]}, {name = "A2", bars = 4, energy = 0.7, register = 7.0, rest = false, layers = ["p3", "p5", "tick"]}]

@@ -320,7 +320,10 @@ class Renderer:
             if snap.get("evo"):
                 ev = snap["evo"]
                 pieces = []
-                self.text(surf, ("evolving   " + (ev.get("event") or ""))[:100], m, fy, fs, gray(0.55), "bl")
+                line = ev.get("event") or ""
+                if ev.get("taste") and ev.get("taste_pred") is not None and not ev["taste"].startswith("no votes"):
+                    line = f"taste: {ev['taste']}   (this one: {ev['taste_pred']:.0%})"
+                self.text(surf, ("evolving   " + line)[:120], m, fy, fs, gray(0.55), "bl")
             for i, p in enumerate(pieces[:9]):
                 current = (i == slot) if slot is not None else (p == st.piece)
                 col = WHITE if current else gray(0.45)

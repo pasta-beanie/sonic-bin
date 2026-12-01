@@ -46,6 +46,11 @@ class CyberSpec:
     layer_sensors: bool = True
     pin_limit: float = 30.0             # s at an effector limit before damping
     oscillation_crossings: int = 6      # band crossings within 20 s before damping
+    memory: dict | None = None          # learned: "sensor|effector|+1" -> [successes, trials]; None = no learning
+    target_drift: float = 0.0           # adaptive targets: how far set points may wander (+/-)
+    target_drift_period: float = 60.0   # ... and how slowly (s)
+    rupture: str = "none"               # audible gesture at each step change: none / cut / revoice / throw
+    rupture_strength: float = 0.5
 
     @classmethod
     def from_module(cls, m) -> "CyberSpec | None":
@@ -65,6 +70,11 @@ class CyberSpec:
             tau=dict(getattr(m, "SENSOR_SMOOTHING_S", {})),
             layer_sensors=bool(getattr(m, "LAYER_SENSORS", True)),
             pin_limit=float(getattr(m, "PIN_LIMIT_S", 30.0)),
+            memory=dict(m.MEMORY) if hasattr(m, "MEMORY") else None,
+            target_drift=float(getattr(m, "TARGET_DRIFT", 0.0)),
+            target_drift_period=float(getattr(m, "TARGET_DRIFT_PERIOD_S", 60.0)),
+            rupture=str(getattr(m, "RUPTURE", "none")),
+            rupture_strength=float(getattr(m, "RUPTURE_STRENGTH", 0.5)),
         )
 
 
@@ -172,6 +182,10 @@ class Cyber:
             tgt, tol = spec.targets.get(rs.sensor, (0.5, 0.1))
             self.regs.append(Regulator(rs, tgt, tol, f"{rs.sensor}->{rs.effector}#{i}"))
         self.targets = dict(spec.targets)
+        self.section_shift: dict = {}
+        self.drift: dict = {}
+        self.memory = {k: list(v) for k, v in spec.memory.items()} if spec.memory is not None else None
+        self.trials: dict = {}                 # regulator name -> (wiring key, start time)
         self.tension = 0.0
         self.disturb = {"register": 0.0}
         self._register_decay = 0.0
@@ -238,6 +252,10 @@ class Cyber:
         t = end / self.sr
         while self.cmds and self.cmds[0][0] <= T:
             _, op = self.cmds.popleft()
+            if isinstance(op, tuple) and op[0] == "retarget":
+                self.section_shift = dict(op[1])
+                self._apply_targets(T)
+                continue
             if op == "freeze":
                 self.bank.freeze(not self.bank.frozen)
                 self._note(t, "freeze " + ("on" if self.bank.frozen else "off"))
@@ -274,7 +292,19 @@ class Cyber:
             for name, c in contrib.items():
                 s = self.bank.specs[name]
                 self.bank.request(name, s.default + c * (s.hi - s.lo))
-        # 3. ultrastability and runaway checks
+        # 3. learning, adaptive targets, ultrastability and runaway checks
+        self._learn(t)
+        if self.spec.target_drift > 0 and not frozen:
+            sd = self.spec.target_drift * math.sqrt(self.dt / max(1.0, self.spec.target_drift_period))
+            changed = False
+            for name in self.spec.targets:
+                d = self.drift.get(name, 0.0) + float(self.rng.normal(0, sd))
+                d = max(-self.spec.target_drift, min(self.spec.target_drift, d))
+                if abs(d - self.drift.get(name, 0.0)) > 0:
+                    self.drift[name] = d
+                    changed = True
+            if changed and self.k % 25 == 0:          # retarget once a second
+                self._apply_targets(self.start + end)
         if not frozen:
             for r in self.regs:
                 if r.out_of_band >= self.spec.ultrastable_after:
@@ -316,11 +346,84 @@ class Cyber:
         self.k += 1
         return res
 
+    def _apply_targets(self, T: int):
+        """targets = the piece's own + the current section's shift + slow adaptive drift (clamped 0-1)."""
+        for name, (tgt, tol) in self.spec.targets.items():
+            v = tgt + self.section_shift.get(name, 0.0) + self.drift.get(name, 0.0)
+            v = min(1.0, max(0.0, v))
+            if abs(v - self.targets.get(name, (tgt, tol))[0]) > 1e-9:
+                self.targets[name] = (v, tol)
+                for r in self.regs:
+                    if r.sensor == name:
+                        r.target = v
+                if self.events is not None:
+                    self.events.emit((T, "target", name, round(v, 4)))
+
+    @staticmethod
+    def _key(sensor, effector, direction) -> str:
+        return f"{sensor}|{effector}|{'+' if direction >= 0 else '-'}1"
+
+    def _learn(self, t: float):
+        """Did the last rewiring work? In band again within the patience window = success."""
+        if self.memory is None:
+            return
+        for r in self.regs:
+            tr = self.trials.get(r.name)
+            if tr is None:
+                continue
+            key, t0 = tr
+            inside = abs(self.bus.get(r.sensor, -1.0) - r.target) <= r.tol
+            if inside or t - t0 >= self.spec.ultrastable_after:
+                s, n = self.memory.get(key, [0, 0])
+                self.memory[key] = [s + (1 if inside else 0), n + 1]
+                if n + 1 > 200:                       # keep it adaptive: old evidence fades
+                    self.memory[key] = [self.memory[key][0] // 2, self.memory[key][1] // 2]
+                del self.trials[r.name]
+
+    def _choose_wiring(self, r: Regulator, cands: list):
+        """Learned rewiring: prefer wirings that brought this sensor back before (Beta mean of
+        successes), keep 20 % pure exploration so the memory can still be surprised."""
+        options = [(e, d) for e in cands for d in (1.0, -1.0) if (e, d) != (r.effector, r.direction)]
+        if not options:
+            return r.effector, -r.direction
+        if self.rng.random() < 0.2:
+            return options[int(self.rng.integers(len(options)))]
+        w = np.array([(self.memory.get(self._key(r.sensor, e, d), [0, 0])[0] + 1) /
+                      (self.memory.get(self._key(r.sensor, e, d), [0, 0])[1] + 2) for e, d in options]) ** 2
+        return options[int(self.rng.choice(len(options), p=w / w.sum()))]
+
+    def _rupture(self, t: float):
+        """Make the moment of rewiring audible (genome gene)."""
+        k, s = self.spec.rupture, self.spec.rupture_strength
+        if k == "cut":
+            self._forced = list(getattr(self, "_forced", []) or []) + [("silence", 150 + 900 * s)]
+        elif k == "revoice":
+            self.disturb["register"] = float(self.rng.choice([-7.0, -5.0, 5.0, 7.0])) * (0.5 + s)
+        elif k == "throw":
+            self._forced = list(getattr(self, "_forced", []) or []) + [("burst", 80 + 300 * s, 0.12 + 0.2 * s,
+                                                                         float(self.rng.choice([-1.0, 1.0])))]
+        if k != "none":
+            self._note(t, f"rupture: {k} (strength {s:.2f})")
+
     def _step_change(self, r: Regulator, t: float):
-        """Ashby's ultrastability: the regulator failed, so change its wiring at random."""
+        """Ashby's ultrastability: the regulator failed, so change its wiring."""
         cands = [e for e in self.spec.candidates.get(r.sensor, list(self.bank.specs)) if e in self.bank.specs]
-        roll = self.rng.random()
         old = f"{r.effector} dir {r.direction:+g} kp {r.kp:.2f}"
+        if self.memory is not None:
+            cur = self.memory.get(self._key(r.sensor, r.effector, r.direction), [0, 0])
+            if cur[1] >= 3 and (cur[0] + 1) / (cur[1] + 2) >= 0.6 and self.rng.random() < 0.5:
+                f = float(self.rng.choice([0.5, 0.7, 1.4, 2.0]))         # this wiring works: tune it instead
+                r.kp, r.ki = min(8.0, r.kp * f), min(2.0, r.ki * f)
+                what = "re-weighted (memory: this wiring usually works)"
+            else:
+                r.effector, r.direction = self._choose_wiring(r, cands)
+                m_ = self.memory.get(self._key(r.sensor, r.effector, r.direction), [0, 0])
+                what = f"rewired from memory ({m_[0]}/{m_[1]} worked before)"
+            self.trials[r.name] = (self._key(r.sensor, r.effector, r.direction), t)
+            self._finish_step(r, t, old, what)
+            self._rupture(t)
+            return
+        roll = self.rng.random()
         if roll < 0.4 and len(cands) > 1:
             r.effector = cands[int(self.rng.integers(len(cands)))] if len(cands) > 1 else r.effector
             r.direction = 1.0 if self.rng.random() < 0.5 else -1.0
@@ -333,6 +436,9 @@ class Cyber:
         else:
             r.direction = -r.direction
             what = "reversed"
+        self._finish_step(r, t, old, what)
+
+    def _finish_step(self, r, t, old, what):
         r.integ = r.u = 0.0
         r.out_of_band = 0.0
         r.active = False
@@ -423,4 +529,5 @@ class Cyber:
                 "regulators": [r.state() for r in self.regs], "tension": round(self.tension, 4),
                 "frozen": self.bank.frozen, "resetting": self.bank.resetting, "late_ticks": self.late,
                 "ticks": self.k, "step_changes": sum(r.step_changes for r in self.regs),
+                "memory": self.memory, "drift": {k: round(v, 4) for k, v in self.drift.items()},
                 "disturb": dict(self.disturb), "log": list(self.log)[-20:]}
