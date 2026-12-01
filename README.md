@@ -1,6 +1,6 @@
 # sonic-bin
 
-A live instrument that makes minimal, precise electronic music entirely from maths: pure sine tones, single-sample clicks, gated noise, binary patterns and silence. It plays the sound, drives TouchDesigner visuals over OSC, and shows a stark black-and-white presentation window.
+A cybernetic experiment: a population of sound organisms that evolves on its own. It makes minimal, precise electronic music entirely from maths (pure sine tones, single-sample clicks, gated noise, binary patterns and silence). Ears listens to every offspring and judges it, the organisms regulate themselves, and Claude reviews the runs and corrects the system. It plays the sound, drives TouchDesigner visuals over OSC, and shows a stark black-and-white window.
 
 ## Start
 
@@ -16,11 +16,11 @@ On Windows: `python run.py`. The very first run takes about a minute to set itse
 sonic-bin then:
 1. prints a short **startup checklist**: Python, the audio device and its sample rate, whether TouchDesigner is listening, whether every piece loads
 2. opens the window
-3. starts playing the first piece of your setlist
+3. starts the evolving experiment: living *organisms* play one after another while new ones are bred in the background
 
 Lines marked `note` are information. Lines marked `FAIL` explain what was switched off so the show can still start.
 
-**Evolution mode:** `python3 run.py evolve` plays living *organisms* (evolved genomes) instead of the setlist. A breeder works quietly in the background, making and pre-listening offspring. Each organism plays for 32 bars, then the next is chosen. Your taste steers it:
+**The experiment** (the default; `python3 run.py --fast` hears many generations quickly). A breeder works quietly in the background, making and pre-listening offspring. Each organism plays for 32 bars, then the next is chosen. To play the hand-written pieces instead: `python3 run.py setlist`, or one piece by name, e.g. `python3 run.py primes`. You can steer it (optional):
 
 | Key | Action |
 |---|---|

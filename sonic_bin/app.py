@@ -563,7 +563,8 @@ class Session:
 def run(argv: list[str]) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="run.py", description="sonic-bin live engine")
-    ap.add_argument("piece", nargs="?", help=f"piece to start with ({', '.join(list_pieces())})")
+    ap.add_argument("piece", nargs="?", default="evolve",
+                    help=f"default: the evolving experiment. Or play one piece: {', '.join(list_pieces())}, or 'setlist'")
     ap.add_argument("--seed", type=int)
     ap.add_argument("--device", help="output device (part of its name), or 'none' for silent (OSC only)")
     ap.add_argument("--seconds", type=float, help="quit automatically after this many seconds")
@@ -596,6 +597,8 @@ def run(argv: list[str]) -> int:
     if args.no_cyber:
         cfg.setdefault("cyber", {})["enabled"] = False
     setup_logging()
+    if args.piece == "setlist":
+        args.piece = None                         # the hand-written pieces, in setlist order
     if args.piece and args.piece != "evolve" and args.piece not in list_pieces():
         print(f"sonic-bin: no piece called {args.piece!r}. Pieces: {', '.join(list_pieces())}")
         return 1
@@ -626,7 +629,8 @@ def run(argv: list[str]) -> int:
     print()
     if sess.evo is not None:
         print("sonic-bin evolve — +: like   -: dislike   b: bookmark   0: back to bookmark   space: play/stop   p: panic   z/x: freeze/reset   esc/q: quit")
-    print("sonic-bin — space: play/stop   p: panic   r: new seed   1-9: piece   arrows: section   a: auto-advance   z: freeze   x: reset   esc/q: quit")
+    else:
+        print("sonic-bin — space: play/stop   p: panic   r: new seed   1-9: piece   arrows: section   a: auto-advance   z: freeze   x: reset   esc/q: quit")
     print(f"output: {sess.stream.device_name}  ({1000 * sess.stream.output_latency_samples / sess.sr:.1f} ms latency)")
     print(sess.osc_line())
     if sess.warning:
