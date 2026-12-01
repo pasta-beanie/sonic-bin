@@ -117,3 +117,15 @@ The breath founder with an A–B–C–A′ form scores 0.80 for form: full cont
 ## Phase 7 live soak (2026-12-01)
 
 5 min, `run.py evolve --fast` on BlackHole: 0 dropouts, audio-thread load median 5 %, worst 29 % (one 16.8 ms callback, absorbed by the buffer), 102 offspring born (~20/min), 10 organisms played, clean exit. Two bugs found on the way: the breeder could not start its helpers (it was launched as a daemon), and helpers could outlive the breeder and stop sonic-bin from exiting. Fix: helpers leave as soon as their breeder is gone.
+
+## Experiment 6: a critic for "sounds best" (2026-12-01)
+
+Direction set by the user: sonic-bin is an autonomous cybernetic experiment that learns what sounds best via Ears, with Claude monitoring and correcting it.
+
+Finding: fitness rewarded behaviour, not sound, so evolution converged on tidy midrange loops (g00095, g00229: an A–B cycle of two-note chords every 18 s, 95–100 % of energy in one band) at fitness 0.95–0.98.
+
+Change: a new `sound` component (balance across bands, loudness range near 8 dB, development first-third vs last-third), weight 0.40. A first version of development (spread across 10 s windows) gave g00095 a full 1.0 because A and B windows differ; comparing first and last third caught it (0.28).
+
+Check by listening (Ears + spectrograms): g00217 (sound 0.90) has a real four-part arc, from dense clicks and noise with rising sweeps, thinning to sparse hits and near-silence, then returning; g00229 (0.45) is the 18 s loop. The judgment agrees with listening. Living population rescored: loops fell (g00095 0.98 → 0.73, g00229 0.95 → 0.77), varied organisms rose (g00209 0.63 → 0.78, g00217 0.59 → 0.77).
+
+Open: g00217 is quiet (−28 LUFS) and very spiky, and balance can be earned with broadband clicks; watch for evolution gaming balance with noise.

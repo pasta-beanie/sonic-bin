@@ -155,6 +155,22 @@ def wrong_wiring(memory):
     return G.validate(g)[0]
 
 
+class TestCritic(unittest.TestCase):
+    def test_sound_prefers_rich_developing_sound_over_a_static_tone(self):
+        from sonic_bin.ears.features import analyse
+        from sonic_bin.evo.fitness import sound_score
+        t = np.arange(SR * 40) / SR
+        static = 0.1 * np.sin(2 * np.pi * 440 * t)                       # one pure tone, unchanging
+        swell = 0.5 + 0.5 * np.sin(2 * np.pi * t / 7)                    # breathes every 7 s
+        grow = t / t[-1]                                                 # and goes somewhere
+        rich = swell * (0.08 * np.sin(2 * np.pi * 80 * t) + 0.05 * np.sin(2 * np.pi * 440 * t)
+                        + 0.03 * grow * np.sin(2 * np.pi * 5000 * t))
+        a = sound_score(analyse(np.stack([static] * 2, 1).astype(np.float32), SR, []))[0]
+        b = sound_score(analyse(np.stack([rich] * 2, 1).astype(np.float32), SR, []))[0]
+        self.assertLess(a, 0.3)
+        self.assertGreater(b, a + 0.3)
+
+
 class TestLearning(unittest.TestCase):
     def test_memory_is_learned_inherited_and_helps(self):
         r1 = play(wrong_wiring({}), 240.0)

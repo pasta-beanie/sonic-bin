@@ -225,3 +225,21 @@ def main(inq, outq, cfg: dict, root=None):
 def disk_over(pop: Population, c) -> bool:
     from .population import disk_mb
     return disk_mb(pop.root) > c["max_disk_mb"]
+
+
+def rescore_living(pop: Population, seconds: float = 40.0, workers: int = 3) -> dict:
+    """Pre-listen every living organism again under the current fitness rules (after the
+    critic changes). Adds a new pre-listen entry; the old ones stay in the lineage."""
+    from concurrent.futures import ProcessPoolExecutor
+    import multiprocessing as mp
+    ids = list(pop.state["living"])
+    gs = [pop.genome(g) for g in ids]
+    with ProcessPoolExecutor(workers, mp_context=mp.get_context("spawn")) as ex:
+        res = list(ex.map(evaluate, gs, [seconds] * len(gs)))
+    out = {}
+    for gid, F in zip(ids, res):
+        pop.add_fitness(gid, "prelisten", F["total"], components=F["components"],
+                        descriptors=F.get("descriptors", {}), notes=F.get("notes", []) + ["rescored"])
+        out[gid] = F["total"]
+    pop.save()
+    return out

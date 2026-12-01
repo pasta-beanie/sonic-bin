@@ -31,6 +31,16 @@ Ears' self-similarity is checked at three timescales, under 2 s, 2–8 s, and fr
 
 For each disturbance (one forced, plus the genome's own): did tension fall to settled (≤ 0.2) within 25 s, and how fast? A disturbance that barely moves the organism scores a neutral 0.6. Pieces without self-regulation get 0.3.
 
+## Sound: "does it sound good?" (the biggest weight, 0.40)
+
+Added after Phase 7, once sonic-bin became an autonomous experiment that should learn what sounds best. The other components reward how *alive* an organism behaves; this one asks how it *sounds*. Three plain measures, averaged:
+
+- **Balance:** energy spread over sub/low/mid/high/ultra. Everything in one band sounds thin.
+- **Dynamics:** the loudness range of the audible part. About 8 dB is best: flat is dull, huge is erratic.
+- **Development:** the last third sounds different from the first (loudness, brightness, density). The piece goes somewhere instead of looping in place.
+
+Weights now: sound 0.40, novelty 0.15, structure 0.15, form 0.15, homeostasis 0.10, recovery 0.05. When the rules change, `rescore_living` in `evo/breeder.py` pre-listens the living population again so old scores don't linger.
+
 ## Selection
 
 These shape which organisms breed, which survive, and which you hear:

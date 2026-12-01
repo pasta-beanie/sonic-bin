@@ -114,9 +114,12 @@ class TestVariation(unittest.TestCase):
 
 
 class TestFitness(unittest.TestCase):
-    def test_fitness_has_its_five_parts_and_a_gate(self):
+    def test_fitness_has_its_six_parts_and_a_gate(self):
+        from sonic_bin.evo.fitness import WEIGHTS
         F = evaluate(founders()[1], 25.0)
-        self.assertEqual(set(F["components"]), {"homeostasis", "novelty", "structure", "recovery", "form"})
+        self.assertEqual(set(F["components"]), {"sound", "homeostasis", "novelty", "structure", "recovery", "form"})
+        self.assertEqual(set(WEIGHTS), set(F["components"]))
+        self.assertAlmostEqual(sum(WEIGHTS.values()), 1.0)
         self.assertTrue(0 < F["total"] <= 1)
         silent = copy.deepcopy(founders()[0])
         for L in silent["layer"]:
