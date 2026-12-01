@@ -35,7 +35,7 @@ Pieces with a `TARGETS` block (now **homeostat** and **test_pattern_cyber**) lis
 
 ## Timing and determinism
 
-The loop runs on the music's own clock. Tick *k* hears the sound up to sample T, and its corrections take effect exactly 200 ms of music time later. Live, ticks are computed in their own thread, long before they are needed; offline they run inline. So the same piece and seed behave identically live and offline. A live tick that arrives late is counted and logged; none have so far.
+The loop runs on the music's own clock. Tick *k* hears the sound up to sample T, and its corrections take effect exactly 200 ms of music time later. Live, ticks are computed in a separate control program, with its own Python, so it can never hold up the audio thread. It reads the sound from shared memory and works long before each result is needed. Offline, the same code runs inline. Audio blocks are split on the tick grid, and sustained tones compute their phase from absolute sample positions. So the same piece and seed behave identically live and offline, and at any audio block size. A live tick that arrives late is counted and logged. In two 10-minute live soaks, none were late.
 
 ## Keys
 
