@@ -1,0 +1,207 @@
+"""OSC out, latency-compensated.
+
+EventPump (its own thread) drains the engine's event log. Every event is
+stamped with the engine sample it plays at, and the stream keeps an anchor
+saying when a given sample reaches the speakers (perf_counter time). The pump
+holds each event until that moment and then delivers it: to OSC, and to any
+other listener (the GUI in phase 3). Visuals therefore land with the sound,
+not ~10-20 ms ahead of it.
+
+Messages (spec):
+  /sonicbin/onset    layer:int velocity:float
+  /sonicbin/freq     layer:int hz:float          (only when a layer's frequency changes)
+  /sonicbin/step     step:int bar:int
+  /sonicbin/section  index:int name:str
+  /sonicbin/bits     bits:str                    (only when the pattern changes)
+  /sonicbin/level    rmsL:float rmsR:float peak:float   (~60 Hz)
+  /sonicbin/cut      on:int
+  /sonicbin/piece    name:str seed:int bpm:float
+Optional single-value mirrors for an OSC In CHOP (config osc.chop_mirror), sent to
+a second port (osc.chop_port, default port + 1) so a DAT and a CHOP never share a port:
+  /sonicbin/chop/onset<N>  velocity, then 0.0 after pulse_ms   (one pulse channel per layer)
+  /sonicbin/chop/step, /bar, /cut, /rmsL, /rmsR, /peak, /section
+"""
+from __future__ import annotations
+
+import heapq
+import itertools
+import logging
+import threading
+import time
+
+log = logging.getLogger("sonic-bin")
+
+
+class OscOut:
+    def __init__(self, cfg: dict):
+        from pythonosc.udp_client import SimpleUDPClient
+        self.host, self.port = cfg["host"], int(cfg["port"])
+        self.client = SimpleUDPClient(self.host, self.port)
+        self.mirror = bool(cfg.get("chop_mirror", True))
+        self.mirror_port = int(cfg.get("chop_port", self.port + 1))
+        self.client2 = (SimpleUDPClient(self.host, self.mirror_port)
+                        if self.mirror and self.mirror_port != self.port else self.client)
+        self.pulse_s = float(cfg.get("pulse_ms", 20.0)) / 1000.0
+        self.sent = 0
+        self.errors = 0
+        self.last_error = ""
+
+    def send(self, addr: str, args):
+        try:
+            c = self.client2 if addr.startswith("/sonicbin/chop/") else self.client
+            c.send_message(addr, args)
+            self.sent += 1
+        except OSError as ex:       # network down, host unreachable... never crash the pump
+            self.errors += 1
+            if self.errors in (1, 10, 100) or self.errors % 1000 == 0:
+                self.last_error = str(ex)
+                log.warning("OSC send to %s:%d failed (%d so far): %s", self.host, self.port, self.errors, ex)
+
+
+class EventPump(threading.Thread):
+    def __init__(self, engine, stream, osc_cfg: dict, osc: OscOut | None = None):
+        super().__init__(name="event-pump", daemon=True)
+        self.engine = engine
+        self.stream = stream
+        self.cfg = osc_cfg
+        self.osc = osc
+        self.offset = float(osc_cfg.get("visual_offset_ms", 0.0)) / 1000.0
+        self.level_period = 1.0 / float(osc_cfg.get("level_rate_hz", 60.0))
+        self.resend_period = float(osc_cfg.get("state_resend_s", 2.0))
+        self.listeners: list = []          # callables (address, args) for in-process consumers
+        self._heap: list = []
+        self._seq = itertools.count()
+        self._run = True
+        self._t0 = None                    # smoothed perf_counter time of engine sample 0 at the speaker
+        self._meter_since = 0
+        self._last_freq: dict = {}
+        self._last_bits = None
+        self.state = {"piece": None, "section": None, "bits": None}
+        self.delivered = 0
+        self.lateness_max = 0.0            # how late (s) the worst delivery was vs its due time
+        self.tap: list | None = None       # tests: (due, event) for every drained engine event
+
+    # --- timing ---------------------------------------------------------------------
+    def _update_clock(self):
+        s, heard = self.stream.anchor
+        if heard <= 0:
+            return
+        raw = heard - s / self.engine.sr
+        if self._t0 is None or abs(raw - self._t0) > 0.02:
+            self._t0 = raw                  # first anchor, or the clock jumped (device restart)
+        else:
+            self._t0 += 0.02 * (raw - self._t0)
+
+    def due(self, sample: int) -> float:
+        return self._t0 + (sample + self.engine.latency) / self.engine.sr + self.offset
+
+    def _push(self, t, item):
+        heapq.heappush(self._heap, (t, next(self._seq), item))
+
+    # --- main loop ----------------------------------------------------------------------
+    def run(self):
+        next_level = time.perf_counter()
+        next_resend = time.perf_counter() + self.resend_period
+        while self._run:
+            self._update_clock()
+            if self._t0 is not None:
+                for ev in self.engine.events.drain():
+                    d = self.due(ev[0])
+                    if self.tap is not None:
+                        self.tap.append((d, ev))
+                    self._push(d, ("ev", ev))
+            now = time.perf_counter()
+            if now >= next_level and self._t0 is not None:
+                m = self.engine.bus.read_meters(self._meter_since)
+                if m is not None:
+                    rl, rr, pk, s, self._meter_since = m
+                    self._push(self.due(s), ("raw", "/sonicbin/level", [rl, rr, pk]))
+                    if self.osc and self.osc.mirror:
+                        t = self.due(s)
+                        self._push(t, ("raw", "/sonicbin/chop/rmsL", [rl]))
+                        self._push(t, ("raw", "/sonicbin/chop/rmsR", [rr]))
+                        self._push(t, ("raw", "/sonicbin/chop/peak", [pk]))
+                next_level += self.level_period
+                if next_level < now:
+                    next_level = now + self.level_period
+            if self.resend_period > 0 and now >= next_resend:
+                self._resend_state(now)
+                next_resend = now + self.resend_period
+            heap = self._heap
+            while heap and heap[0][0] <= now:
+                t, _, item = heapq.heappop(heap)
+                late = now - t
+                if late > self.lateness_max:
+                    self.lateness_max = late
+                self._deliver(item)
+            wait = 0.002
+            if heap:
+                wait = min(wait, max(0.0, heap[0][0] - time.perf_counter()))
+            time.sleep(wait)
+
+    def stop(self):
+        self._run = False
+        self.join(timeout=1.0)
+
+    # --- delivery -----------------------------------------------------------------------
+    def _send(self, addr, args):
+        self.delivered += 1
+        if self.osc:
+            self.osc.send(addr, args)
+        for fn in self.listeners:
+            try:
+                fn(addr, args)
+            except Exception:
+                log.exception("event listener failed")
+
+    def _deliver(self, item):
+        if item[0] == "raw":
+            self._send(item[1], item[2])
+            return
+        ev = item[1]
+        kind = ev[1]
+        mirror = self.osc is not None and self.osc.mirror
+        if kind == "onset":
+            layer, vel = int(ev[2]), float(ev[3])
+            self._send("/sonicbin/onset", [layer, vel])
+            if mirror:
+                self._send(f"/sonicbin/chop/onset{layer}", [vel])
+                self._push(time.perf_counter() + self.osc.pulse_s, ("raw", f"/sonicbin/chop/onset{layer}", [0.0]))
+        elif kind == "freq":
+            layer, hz = int(ev[2]), float(ev[3])
+            if self._last_freq.get(layer) != hz:
+                self._last_freq[layer] = hz
+                self._send("/sonicbin/freq", [layer, hz])
+        elif kind == "step":
+            self._send("/sonicbin/step", [int(ev[2]), int(ev[3])])
+            if mirror:
+                self._send("/sonicbin/chop/step", [int(ev[2])])
+                self._send("/sonicbin/chop/bar", [int(ev[3])])
+        elif kind == "section":
+            self.state["section"] = [int(ev[2]), str(ev[3])]
+            self._send("/sonicbin/section", self.state["section"])
+            if mirror:
+                self._send("/sonicbin/chop/section", [int(ev[2])])
+        elif kind == "bits":
+            b = str(ev[2])
+            if b != self._last_bits:
+                self._last_bits = b
+                self.state["bits"] = [b]
+                self._send("/sonicbin/bits", [b])
+        elif kind == "cut":
+            self._send("/sonicbin/cut", [int(ev[2])])
+            if mirror:
+                self._send("/sonicbin/chop/cut", [int(ev[2])])
+        elif kind == "piece":
+            self.state["piece"] = [str(ev[2]), int(ev[3]), float(ev[4])]
+            self._last_freq.clear()
+            self._last_bits = None
+            self._send("/sonicbin/piece", self.state["piece"])
+
+    def _resend_state(self, now):
+        """Repeat piece / section / bits every few seconds so a TouchDesigner
+        patch opened mid-performance picks up the current state."""
+        for key in ("piece", "section", "bits"):
+            v = self.state[key]
+            if v is not None:
+                self._push(now, ("raw", f"/sonicbin/{key}", v))

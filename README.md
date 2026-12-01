@@ -1,0 +1,106 @@
+# sonic-bin
+
+A live instrument that makes minimal, precise electronic music entirely from maths: pure sine tones, single-sample clicks, gated noise, binary patterns and silence. It plays the sound, drives TouchDesigner visuals over OSC, and shows a stark black-and-white presentation window.
+
+## Start
+
+Open a terminal and run:
+
+```
+cd ~/Documents/python-music
+python3 run.py
+```
+
+On Windows: `python run.py`. The very first run takes about a minute to set itself up.
+
+sonic-bin then:
+1. prints a short **startup checklist**: Python, the audio device and its sample rate, whether TouchDesigner is listening, whether every piece loads
+2. opens the window
+3. starts playing the first piece of your setlist
+
+Lines marked `note` are information. Lines marked `FAIL` explain what was switched off so the show can still start.
+
+Useful variations:
+
+| Command | What it does |
+|---|---|
+| `python3 run.py --auto` | start with auto-advance on (the whole set plays by itself) |
+| `python3 run.py longform` | start with a specific piece |
+| `python3 run.py --device none` | silent: visuals and OSC only, for building a TouchDesigner patch |
+| `python3 run.py --device "MacBook"` | play through a particular output, matched by part of its name |
+
+## Keys (in the window)
+
+| Key | Action |
+|---|---|
+| **Space** | play / stop |
+| **1–9** | switch to that setlist piece on the next bar line |
+| **← / →** | previous / next section, on the next bar line (pieces with sections, e.g. longform) |
+| **R** | new seed: the same piece with different choices |
+| **A** | auto-advance on / off |
+| **M** | mute menu: 1–9 toggle layers, M or Esc closes |
+| **P** | **panic**: fades everything to silence in 20 ms (Space starts again) |
+| **F** | fullscreen on / off |
+| **H** | hide all text, leaving only the visuals |
+| **Esc** | quit |
+
+The terminal accepts the same keys (except M, F and H) as a backup.
+
+## The window
+
+- **Top:** play state, bar and step. With auto-advance on, how many bars are left of the current piece. Before a switch, which piece comes on the next bar line.
+- **Piece name**, seed, tempo, and section (for pieces that have sections).
+- **Step grid:** one row per layer. A cell lights up when that layer sounds on that step; brighter means louder. Dim cells are last bar's hits that the playhead hasn't reached again yet.
+- **bits:** the binary pattern the piece is reading right now.
+- **L / R:** thin level meters, in dBFS.
+- **Scope** (the last 21 ms of sound) and **spectrum** (20 Hz to 24 kHz).
+- **Bottom:** the setlist, with the current piece in white, and where OSC is going. Notes and errors appear just above it.
+- During a **silence cut** the screen goes dark too.
+
+## The pieces
+
+| Key | Piece | In one line |
+|---|---|---|
+| 1 | primes | six sounds repeating every 2, 3, 5, 7, 11, 13 steps, drifting; a silence when 2·3·5·7 align |
+| 2 | rule30 | a cellular automaton read as a score; every step position has its own sound |
+| 3 | binary_text | a sentence played as its ASCII bits; each bit position has its own sound |
+| 4 | beating | sustained sine pairs a few hertz apart, pulsing; flips between split ears and mono |
+| 5 | longform | six sections (void, grid, trains, cluster, rupture, coda) joined by hard silence cuts |
+| 6 | test_pattern | the calibration loop: tones on the beats, alternating clicks, 1–8 ms noise bursts |
+
+## The files you might touch
+
+- **`setlist.toml`**: the running order (which piece is on which number key), optional seeds, and how many bars each piece plays under auto-advance. Changes are picked up while sonic-bin runs.
+- **`config.toml`**: settings:
+  - audio device and buffer size
+  - OSC target (the TouchDesigner computer's address and ports)
+  - `visual_offset_ms`, to nudge visuals earlier or later
+  - an optional accent colour for the window
+  - starting fullscreen
+
+  Restart sonic-bin after changing it.
+- **`sonic_bin/pieces/*.py`**: the pieces. Each starts with a block of plainly named settings (levels, frequencies, patterns). Claude edits these from your feedback; saved changes swap in on the next bar line, while the music plays.
+- **`docs/touchdesigner.md`**: setting up TouchDesigner to receive the OSC.
+- **`IDEAS.md`**: the backlog of ideas and suggestions, with where each fits.
+- **`renders/`**: recordings of each piece.
+- **`logs/sonic-bin.log`**: what happened, for when something goes wrong.
+
+## Giving feedback
+
+Describe what you hear in plain words: "sparser", "more high clicks", "the cut comes too early", "the low thump is too loud in primes", "longform should slow down in the coda". Claude maps that onto the settings at the top of the piece and edits it while you listen.
+
+## Safety
+
+- The master output can never go above −1 dBFS.
+- It fades in at startup.
+- Tones above 16 kHz or below 30 Hz play 12 dB quieter.
+- If anything produces invalid numbers or runaway levels, the output mutes and the window says why; Space restarts.
+- **P** is the panic key.
+
+## If something goes wrong
+
+- **No sound:** check the checklist's audio line. Try `python3 run.py --device "MacBook"`. If the output device is lost mid-set (headphones unplugged, Bluetooth dropping), sonic-bin reopens the audio by itself, falling back to the system default.
+- **Clicks sound soft or smeared:** the device probably runs at 44.1 kHz (the checklist says so). Set it to 48 kHz in **Audio MIDI Setup** (macOS) or Sound settings (Windows).
+- **Visuals ahead of the sound on Bluetooth headphones:** set `visual_offset_ms = 180` in `config.toml`, and adjust to taste.
+- **An edit to a piece didn't take:** the window shows the error. The previous version keeps playing.
+- **Anything else:** look at `logs/sonic-bin.log`, or tell Claude what you saw.

@@ -1,0 +1,46 @@
+"""Load config.toml with defaults, so a missing or partial file still works."""
+from __future__ import annotations
+
+import copy
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CONFIG_PATH = ROOT / "config.toml"
+
+DEFAULTS: dict = {
+    "audio": {"device": "", "samplerate": 48000, "blocksize": 512, "latency": "low"},
+    "safety": {
+        "limiter_ceiling_db": -1.0,
+        "limiter_lookahead_ms": 1.0,
+        "limiter_release_ms": 50.0,
+        "extreme_freq_gain_db": -12.0,
+        "high_freq_limit": 16000.0,
+        "low_freq_limit": 30.0,
+        "runaway_peak": 4.0,
+        "startup_fade_ms": 50.0,
+        "panic_fade_ms": 20.0,
+    },
+    "osc": {"enabled": True, "host": "127.0.0.1", "port": 7000, "visual_offset_ms": 0.0,
+            "level_rate_hz": 60.0, "state_resend_s": 2.0, "chop_mirror": True, "chop_port": 7001, "pulse_ms": 20.0},
+    "gui": {"enabled": True, "fullscreen": False, "width": 1280, "height": 720, "fps": 60, "accent": ""},
+    "performance": {"start_piece": "", "autoplay": True, "auto_advance": False},
+}
+
+
+def load(path: Path | None = None) -> dict:
+    cfg = copy.deepcopy(DEFAULTS)
+    p = path or CONFIG_PATH
+    if p.exists():
+        with open(p, "rb") as f:
+            user = tomllib.load(f)
+        for section, values in user.items():
+            if isinstance(values, dict):
+                cfg.setdefault(section, {}).update(values)
+            else:
+                cfg[section] = values
+    return cfg
+
+
+def defaults() -> dict:
+    return copy.deepcopy(DEFAULTS)

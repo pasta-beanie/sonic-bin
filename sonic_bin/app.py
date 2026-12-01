@@ -1,0 +1,586 @@
+"""Live session: audio stream + control loop (terminal keys + status line + logging).
+
+The audio callback never waits on anything here: this thread only pushes
+commands into the lock-free queue and reads plain numbers back for display.
+"""
+from __future__ import annotations
+
+import gc
+import logging
+import os
+import random
+import sys
+import time
+
+from . import config as config_mod
+from .engine.audio import AudioStream, Engine, NullStream
+from .engine.piece import PieceInstance, list_pieces
+from .engine.reload import Reloader
+from . import setlist as setlist_mod
+
+log = logging.getLogger("sonic-bin")
+
+
+def setup_logging():
+    d = config_mod.ROOT / "logs"
+    d.mkdir(exist_ok=True)
+    from logging.handlers import RotatingFileHandler
+    h = RotatingFileHandler(str(d / "sonic-bin.log"), maxBytes=1_000_000, backupCount=3, encoding="utf-8")
+    h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    root.addHandler(h)
+
+
+# --- terminal keys (macOS/Linux termios, Windows msvcrt) -----------------------
+class Keys:
+    def __init__(self, enabled=True):
+        self.enabled = enabled and sys.stdin.isatty()
+        self._old = None
+        if self.enabled and os.name != "nt":
+            import termios
+            import tty
+            self._old = termios.tcgetattr(sys.stdin)
+            tty.setcbreak(sys.stdin.fileno())
+
+    def restore(self):
+        if self._old is not None:
+            import termios
+            termios.tcsetattr(sys.stdin, termios.TCSADRAIN, self._old)
+            self._old = None
+
+    def read(self, timeout: float) -> str | None:
+        """Return 'space', 'esc', 'left', 'right', a lowercase letter/digit, or None."""
+        if not self.enabled:
+            time.sleep(timeout)
+            return None
+        if os.name == "nt":
+            import msvcrt
+            end = time.time() + timeout
+            while time.time() < end:
+                if msvcrt.kbhit():
+                    c = msvcrt.getwch()
+                    if c in ("\x00", "\xe0"):
+                        c2 = msvcrt.getwch()
+                        return {"K": "left", "M": "right"}.get(c2)
+                    return self._name(c)
+                time.sleep(0.01)
+            return None
+        import select
+        r, _, _ = select.select([sys.stdin], [], [], timeout)
+        if not r:
+            return None
+        c = os.read(sys.stdin.fileno(), 1).decode(errors="ignore")
+        if c == "\x1b":
+            r, _, _ = select.select([sys.stdin], [], [], 0.03)
+            if not r:
+                return "esc"
+            seq = os.read(sys.stdin.fileno(), 2).decode(errors="ignore")
+            return {"[D": "left", "[C": "right"}.get(seq)
+        return self._name(c)
+
+    @staticmethod
+    def _name(c: str) -> str | None:
+        if c == " ":
+            return "space"
+        if c == "\x1b":
+            return "esc"
+        return c.lower() if c else None
+
+
+def meter(x: float, width=10) -> str:
+    import math
+    db = 20 * math.log10(max(x, 1e-9))
+    n = int(round(max(0.0, min(1.0, (db + 60) / 60)) * width))
+    return "█" * n + "·" * (width - n)
+
+
+class Session:
+    def __init__(self, cfg: dict, piece: str | None = None, seed: int | None = None):
+        self.cfg = cfg
+        a = cfg["audio"]
+        self.sr = a["samplerate"]
+        self.engine = Engine(sr=self.sr, max_block=max(4096, a["blocksize"] * 2), safety=cfg["safety"])
+        silent = str(a.get("device", "")).strip().lower() == "none"
+        self.stream = NullStream(self.engine, a) if silent else AudioStream(self.engine, a)
+        self.pump = None
+        self.reloader = Reloader(self.sr, cfg["safety"])
+        self.setlist = setlist_mod.load()
+        self._setlist_mtime = setlist_mod.mtime()
+        self._setlist_t = time.time()
+        perf = cfg["performance"]
+        self.auto = bool(perf.get("auto_advance", False))
+        self._auto_armed = True
+        start = piece or perf.get("start_piece") or self.setlist.names[0]
+        self.slot = self.setlist.names.index(start) if start in self.setlist.names else None
+        self.piece_name = start
+        if seed is None and self.slot is not None:
+            seed = self.setlist.entries[self.slot].seed
+        self.seed = seed
+        self.inst = None
+        self._seen_error = None
+        self._seen_mute = 0
+        self._seen_xruns = 0
+        self._seen_cb_error = None
+        self.warning = ""
+        self.gui = None
+        self.quit_requested = False
+        self.startup_notes: list[str] = []
+        self.t_wall_start = time.time()
+
+    def build(self, name: str, seed: int | None) -> PieceInstance:
+        inst = PieceInstance(name, seed, self.sr, self.cfg["safety"])
+        gc.freeze()     # keep long-lived objects out of future garbage-collector sweeps
+        return inst
+
+    @staticmethod
+    def calm_gc():
+        """Python's garbage collector pauses every thread (audio included) while it
+        sweeps. Sweep once now, before audio starts, then freeze everything that
+        exists so later sweeps only look at new, short-lived objects."""
+        gc.collect()
+        gc.freeze()
+
+    def start(self):
+        self.inst = self.build(self.piece_name, self.seed)
+        self.seed = self.inst.seed
+        self.reloader.watch(self.piece_name)
+        # warm up every piece once (imports, cached tables) before the audio starts
+        for name in self.pieces():
+            try:
+                PieceInstance(name, None, self.sr, self.cfg["safety"])
+            except BaseException:
+                log.exception("piece %s fails to load", name)
+        self.calm_gc()
+        self.stream.start()
+        self.t_audio_start = time.perf_counter()
+        self._start_pump()
+        log.info("audio started on %r, %d Hz, block %d, output latency %.1f ms",
+                 self.stream.device_name, self.sr, self.cfg["audio"]["blocksize"],
+                 1000 * self.stream.output_latency_samples / self.sr)
+        dev_sr = self.stream.device_samplerate
+        if dev_sr and int(dev_sr) != self.sr:
+            log.warning("output device runs at %g Hz; the system resamples sonic-bin's %d Hz output", dev_sr, self.sr)
+        if self.cfg["performance"]["autoplay"]:
+            self.engine.commands.push("play", self.inst)
+
+    def _start_pump(self):
+        from .osc.sender import EventPump, OscOut
+        oc = self.cfg["osc"]
+        osc = None
+        if oc.get("enabled", True):
+            try:
+                osc = OscOut(oc)
+            except Exception as ex:
+                log.error("OSC disabled: %s", ex)
+                self.warning = (self.warning + "\n" if self.warning else "") + f"OSC disabled: {ex}"
+        self.pump = EventPump(self.engine, self.stream, oc, osc)
+        self.pump.start()
+
+    def poll_reload(self):
+        inst = self.reloader.poll(self.engine, self.seed)
+        if inst is not None:
+            self.inst = inst
+            self.engine.commands.push("reload", inst)
+
+    # --- actions ---------------------------------------------------------------
+    def toggle_play(self):
+        e = self.engine
+        if e.playing and not e.panicking:
+            e.commands.push("stop")
+        else:
+            self.inst = self.build(self.piece_name, self.seed)     # fresh run, same seed
+            e.commands.push("play", self.inst)
+
+    def new_seed(self):
+        self.seed = random.randrange(1, 100000)
+        self.inst = self.build(self.piece_name, self.seed)
+        self.engine.commands.push("swap", self.inst)
+        log.info("new seed %d", self.seed)
+
+    def panic(self):
+        self.engine.commands.push("panic")
+        log.info("panic")
+
+    def pieces(self) -> list[str]:
+        """The setlist order (keys 1-9). setlist.toml edits are picked up live."""
+        if time.time() - self._setlist_t > 1.0:
+            self._setlist_t = time.time()
+            m = setlist_mod.mtime()
+            if m != self._setlist_mtime:
+                self._setlist_mtime = m
+                cur = self.setlist.names[self.slot] if self.slot is not None else None
+                self.setlist = setlist_mod.load()
+                for err in self.setlist.errors:
+                    log.warning(err)
+                self.slot = self.setlist.names.index(cur) if cur in self.setlist.names else None
+                log.info("setlist reloaded: %s", ", ".join(self.setlist.names))
+        return self.setlist.names
+
+    def switch_piece(self, index: int, reason: str = "key"):
+        """Keys 1-9: switch to the n-th setlist entry on the next bar line."""
+        names = self.pieces()
+        if not 0 <= index < len(names):
+            return
+        entry = self.setlist.entries[index]
+        name = entry.name
+        try:
+            inst = self.build(name, entry.seed)
+        except BaseException as ex:
+            from .engine.reload import short_error
+            self.reloader.error = f"{name}: {short_error(ex)} — not switched"
+            log.exception("could not load %s", name)
+            return
+        self.piece_name, self.seed, self.inst = name, inst.seed, inst
+        self.slot = index
+        self._auto_armed = True
+        self.reloader.watch(name)
+        self.engine.commands.push("swap", inst)
+        if not self.engine.playing:
+            self.engine.commands.push("play", inst)
+        log.info("switching to %s at the next bar (%s)", name, reason)
+
+    def toggle_auto(self):
+        self.auto = not self.auto
+        self._auto_armed = True
+        log.info("auto-advance %s", "on" if self.auto else "off")
+
+    def current_entry(self):
+        if self.slot is None or self.slot >= len(self.setlist.entries):
+            return None
+        return self.setlist.entries[self.slot]
+
+    def poll_auto(self):
+        """Auto-advance: during the last bar of a piece's `bars`, queue the next one,
+        so it starts exactly on the following bar line."""
+        e = self.engine
+        entry = self.current_entry()
+        if not (self.auto and self._auto_armed and entry and entry.bars > 0 and e.playing and not e.panicking):
+            return
+        if e.pending is not None or e.piece is None or e.piece.name != entry.name:
+            return
+        if e.cur_bar >= entry.bars - 1:
+            self._auto_armed = False
+            nxt = self.slot + 1
+            if nxt < len(self.setlist.entries):
+                self.switch_piece(nxt, "auto-advance")
+            elif self.setlist.loop:
+                self.switch_piece(0, "auto-advance, setlist loops")
+            else:
+                e.commands.push("stop_at_bar")
+                log.info("end of setlist: stopping at the next bar")
+
+    def bars_left(self) -> int | None:
+        entry = self.current_entry()
+        if not (self.auto and entry and entry.bars > 0):
+            return None
+        return max(0, entry.bars - self.engine.cur_bar)
+
+    def section(self, d: int):
+        self.engine.commands.push("section", d)
+        log.info("section %+d at the next bar", d)
+
+    def set_mute(self, layer: str, on: bool):
+        self.engine.commands.push("mute", layer, bool(on))
+        log.info("%s layer %s", "mute" if on else "unmute", layer)
+
+    def handle(self, cmd: tuple):
+        """Commands from the GUI process."""
+        op = cmd[0]
+        log.info("window key: %s (+%.2f s)", cmd, time.perf_counter() - self.t_audio_start)
+        if op == "play_toggle":
+            self.toggle_play()
+        elif op == "panic":
+            self.panic()
+        elif op == "seed":
+            self.new_seed()
+        elif op == "piece":
+            self.switch_piece(int(cmd[1]))
+        elif op == "section":
+            self.section(int(cmd[1]))
+        elif op == "mute":
+            self.set_mute(cmd[1], cmd[2])
+        elif op == "auto":
+            self.toggle_auto()
+        elif op == "quit":
+            self.quit_requested = True
+
+    # --- GUI ---------------------------------------------------------------------
+    def start_gui(self):
+        from .gui.bridge import GuiBridge
+        self.gui = GuiBridge(self.cfg["gui"])
+        self.gui.start()
+        self.pump.listeners.append(self.gui.on_event)
+
+    def snapshot(self, warn: list[str]) -> dict:
+        e = self.engine
+        p = e.piece
+        med, _ = self.stream.load_stats()
+        sec = None
+        if p is not None and p.sections:
+            sec = (e.sec_idx, p.sections[e.sec_idx][0], len(p.sections))
+        return {
+            "piece": p.name if p else self.piece_name,
+            "seed": p.seed if p else self.seed,
+            "bpm": e.transport.bpm if e.transport else 0.0,
+            "playing": e.playing and not e.panicking,
+            "panicking": e.panicking,
+            "steps_per_bar": p.steps_per_bar if p else 16,
+            "layers": [l.name for l in p.layers] if p else [],
+            "mutes": sorted(e.mutes),
+            "section": sec,
+            "pending": e.pending.name if e.pending is not None and e.pending.name != (p.name if p else None)
+                       else None,
+            "pieces": self.pieces(),
+            "slot": self.slot,
+            "auto": self.auto,
+            "bars_left": self.bars_left(),
+            "hold": (e.bus.hold_l, e.bus.hold_r),
+            "rms": (e.bus.rms_l, e.bus.rms_r),
+            "warn": warn,
+            "xruns": self.stream.xruns,
+            "cpu": med,
+            "device": self.stream.device_name,
+            "osc": (f"osc {self.cfg['osc']['host']}:{self.cfg['osc']['port']}"
+                    + (f" / {self.pump.osc.mirror_port}" if self.pump and self.pump.osc and self.pump.osc.mirror else "")
+                    if self.pump and self.pump.osc else "osc off"),
+            "scope": e.bus.scope_tail(2048).tobytes(),
+            "sr": self.sr,
+        }
+
+    # --- audio watchdog ----------------------------------------------------------
+    def watchdog(self):
+        """If the sound card stops asking for audio (device unplugged, Bluetooth
+        dropped, driver hiccup), reopen the stream: on the configured device if it
+        is back, otherwise on the system default. The engine carries on from
+        exactly where it was."""
+        st = self.stream
+        if isinstance(st, NullStream):
+            return
+        now = time.time()
+        if not hasattr(self, "_wd"):
+            self._wd = {"ti": st.ti, "t": now, "retry": 0.0, "restarts": 0}
+        w = self._wd
+        if st.ti != w["ti"]:
+            w["ti"], w["t"] = st.ti, now
+            return
+        alive = st.stream is not None and st.stream.active
+        if alive and now - w["t"] < 1.0:
+            return
+        if now < w["retry"]:
+            return
+        log.error("audio stopped (device lost?) — reopening the audio output")
+        try:
+            st.stop()
+        except Exception:
+            st.stream = None
+        try:
+            import sounddevice as sd
+            sd._terminate()
+            sd._initialize()          # refresh the device list (unplug / replug)
+        except Exception:
+            pass
+        for device in (self.cfg["audio"].get("device", ""), ""):
+            try:
+                st.cfg = dict(self.cfg["audio"], device=device)
+                st.start()
+                w["restarts"] += 1
+                w["ti"], w["t"] = st.ti, time.time()
+                self.reloader.notice = f"audio reopened on {st.device_name}"
+                self.reloader.notice_t = time.time()
+                log.warning("audio reopened on %r", st.device_name)
+                return
+            except Exception as ex:
+                log.error("could not open audio on %r: %s", device or "system default", ex)
+        w["retry"] = time.time() + 2.0
+
+    # --- monitoring --------------------------------------------------------------
+    def check(self) -> list[str]:
+        """Log anything new; return short warnings for the status line."""
+        e, s = self.engine, self.stream
+        warn = []
+        if e.bus.mute_count != self._seen_mute:
+            self._seen_mute = e.bus.mute_count
+            log.error("SAFETY MUTE: %s", e.bus.mute_reason)
+        if e.bus.muted:
+            warn.append(f"MUTED: {e.bus.mute_reason} (space to restart)")
+        if e.piece_error and e.piece_error != self._seen_error:
+            self._seen_error = e.piece_error
+            log.error("piece crashed while playing; previous version takes over at the next bar: %s", e.piece_error)
+            self.reloader.error = ("piece crashed: " + e.piece_error.strip().splitlines()[-1] +
+                                   " — previous version resumes on the next bar")
+        if self.startup_notes and time.time() - self.t_wall_start < 10:
+            warn.extend(self.startup_notes)
+        if self.reloader.error:
+            warn.append(self.reloader.error)
+        elif self.reloader.notice and time.time() - self.reloader.notice_t < 6:
+            warn.append(self.reloader.notice)
+        if s.xruns != self._seen_xruns:
+            log.warning("audio dropouts: %d total", s.xruns)
+            self._seen_xruns = s.xruns
+        if s.callback_error and s.callback_error != self._seen_cb_error:
+            self._seen_cb_error = s.callback_error
+            log.error("audio callback error: %s", s.callback_error)
+        return warn
+
+    def status(self) -> str:
+        e = self.engine
+        name = e.piece.name if e.piece else self.piece_name
+        seed = e.piece.seed if e.piece else self.seed
+        bpm = e.transport.bpm if e.transport else 0
+        state = "PANIC" if e.panicking else ("play" if e.playing else "stop")
+        med, mx = self.stream.load_stats()
+        return (f"sonic-bin  {name}  seed {seed}  {bpm:g} bpm  {state}  "
+                f"bar {e.cur_bar:4d} step {e.cur_step:2d}  "
+                f"L {meter(e.bus.hold_l)} R {meter(e.bus.hold_r)}  "
+                f"cpu {100 * med:3.0f}%  xruns {self.stream.xruns}")
+
+    def osc_line(self) -> str:
+        oc = self.cfg["osc"]
+        if self.pump is None or self.pump.osc is None:
+            return "OSC off"
+        ports = f"{oc['port']}" + (f" / {self.pump.osc.mirror_port}" if self.pump.osc.mirror else "")
+        return f"OSC -> {oc['host']}:{ports}  (timed to the sound; output latency {self.total_latency_ms():.1f} ms)"
+
+    def total_latency_ms(self) -> float:
+        return 1000 * (self.stream.output_latency_samples + self.engine.latency) / self.sr
+
+    def stop(self):
+        if self.gui is not None:
+            self.gui.stop()
+        if self.pump is not None:
+            self.pump.stop()
+        # fade out cleanly before closing the device
+        self.engine.commands.push("panic")
+        t = time.time()
+        while not self.engine.bus.silent and time.time() - t < 0.3:
+            time.sleep(0.01)
+        time.sleep(0.05)
+        self.stream.stop()
+
+
+def run(argv: list[str]) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(prog="run.py", description="sonic-bin live engine")
+    ap.add_argument("piece", nargs="?", help=f"piece to start with ({', '.join(list_pieces())})")
+    ap.add_argument("--seed", type=int)
+    ap.add_argument("--device", help="output device (part of its name), or 'none' for silent (OSC only)")
+    ap.add_argument("--seconds", type=float, help="quit automatically after this many seconds")
+    ap.add_argument("--no-keys", action="store_true", help="ignore terminal keys")
+    ap.add_argument("--no-gui", action="store_true", help="no window (terminal only)")
+    ap.add_argument("--auto", action="store_true", help="start with auto-advance on (lengths from setlist.toml)")
+    args = ap.parse_args(argv)
+
+    sys.setswitchinterval(0.001)     # let the audio thread get the interpreter quickly
+    cfg = config_mod.load()
+    if args.device is not None:
+        cfg["audio"]["device"] = args.device
+    if args.auto:
+        cfg["performance"]["auto_advance"] = True
+    setup_logging()
+    if args.piece and args.piece not in list_pieces():
+        print(f"sonic-bin: no piece called {args.piece!r}. Pieces: {', '.join(list_pieces())}")
+        return 1
+    from . import checks
+    print("sonic-bin — startup checks")
+    results = checks.run_all(cfg, setlist_mod.load())
+    for c in results:
+        print(c.line())
+        (log.info if c.status == "ok" else log.warning)("check: %s", c.text)
+    if any(c.status == "fail" and c.text.startswith("Python") for c in results):
+        return 1
+    sess = Session(cfg, args.piece, args.seed)
+    sess.startup_notes = [c.text for c in results if c.status != "ok" and not c.text.startswith("osc: nothing")]
+    try:
+        sess.start()
+    except Exception as ex:
+        print(f"sonic-bin: could not start audio: {ex}")
+        log.exception("startup failed")
+        return 1
+    if not args.no_gui and cfg["gui"].get("enabled", True):
+        try:
+            sess.start_gui()
+        except Exception as ex:
+            print(f"sonic-bin: window could not start ({ex}); continuing in the terminal")
+            log.exception("gui failed to start")
+
+    keys = Keys(enabled=not args.no_keys)
+    print()
+    print("sonic-bin — space: play/stop   p: panic   r: new seed   1-9: piece   arrows: section   a: auto-advance   esc/q: quit")
+    print(f"output: {sess.stream.device_name}  ({1000 * sess.stream.output_latency_samples / sess.sr:.1f} ms latency)")
+    print(sess.osc_line())
+    if sess.warning:
+        print(sess.warning)
+    t_start = time.time()
+    last_line = last_poll = last_snap = 0.0
+    live_line = sys.stdout.isatty()
+    last_state = None
+    gui_was_alive = sess.gui is not None
+    try:
+        while not sess.quit_requested:
+            k = keys.read(0.01)
+            if k in ("esc", "q"):
+                break
+            elif k == "space":
+                sess.toggle_play()
+            elif k == "p":
+                sess.panic()
+            elif k == "r":
+                sess.new_seed()
+            elif k in ("left", "right"):
+                sess.section(-1 if k == "left" else 1)
+            elif k and k.isdigit() and k != "0":
+                sess.switch_piece(int(k) - 1)
+            elif k == "a":
+                sess.toggle_auto()
+            now = time.time()
+            if sess.gui is not None:
+                for cmd in sess.gui.commands():
+                    sess.handle(cmd)
+                if gui_was_alive and not sess.gui.alive:
+                    gui_was_alive = False
+                    log.warning("window closed or crashed; audio continues (terminal keys still work)")
+            sess.poll_auto()
+            if now - last_poll > 0.25:
+                sess.poll_reload()
+                sess.watchdog()
+                last_poll = now
+            warn = sess.check()
+            if sess.gui is not None and gui_was_alive and now - last_snap > 1 / 30:
+                sess.gui.send(("snap", sess.snapshot(warn)))
+                last_snap = now
+            if now - last_line > 0.1:
+                if live_line:
+                    # a real terminal: one status line, redrawn in place
+                    line = sess.status()
+                    if warn:
+                        line += "  ! " + "; ".join(warn)
+                    import shutil
+                    width = max(20, shutil.get_terminal_size((160, 20)).columns - 1)
+                    sys.stdout.write("\r" + line[:width].ljust(width))
+                    sys.stdout.flush()
+                else:
+                    # output panel / log: one plain line whenever something changes
+                    e = sess.engine
+                    sec = e.piece.sections[e.sec_idx][0] if e.piece and e.piece.sections else ""
+                    state = (e.piece.name if e.piece else "", e.piece.seed if e.piece else 0,
+                             "play" if e.playing else "stop", sec, tuple(warn))
+                    if state != last_state:
+                        last_state = state
+                        msg = f"{state[0]}  seed {state[1]}  {state[2]}" + (f"  section {sec}" if sec else "")
+                        print(msg + ("  ! " + "; ".join(warn) if warn else ""), flush=True)
+                last_line = now
+            if args.seconds and now - t_start > args.seconds:
+                break
+    except KeyboardInterrupt:
+        pass
+    finally:
+        keys.restore()
+        sess.stop()
+        print()
+        med, mx = sess.stream.load_stats()
+        log.info("stopped. xruns %d, callback load median %.1f%% max %.1f%%; slowest callback %.1f ms at +%.2f s",
+                 sess.stream.xruns, 100 * med, 100 * mx, 1000 * sess.stream.worst,
+                 sess.stream.worst_at - sess.t_audio_start)
+        print(f"stopped. dropouts: {sess.stream.xruns}   audio thread load: median {100 * med:.1f}%, worst {100 * mx:.1f}%")
+    return 0

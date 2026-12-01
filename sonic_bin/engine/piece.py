@@ -1,0 +1,251 @@
+"""Pieces: loading, instances, and the context API that piece code calls.
+
+A piece is a plain .py file in sonic_bin/pieces/ with tweakable constants at
+the top and a `step(p)` function called on every step of the main grid. See
+pieces/test_pattern.py for the template.
+
+Optional module attributes:
+    NAME, BPM, STEPS_PER_BAR, BEATS_PER_BAR, SEED, LAYERS (list of names)
+    GRIDS = {"five": 5}          extra grids (ticks per bar) -> on_<name>(p)
+    SECTIONS = [("name", bars)]   section structure
+    NOISE_BANDS = [(lo, hi)]      band-passed noise tables to precompute
+    setup(p)                      called once when the instance is built
+"""
+from __future__ import annotations
+
+import importlib.util
+import itertools
+import math
+import types
+from pathlib import Path
+
+import numpy as np
+
+from ..dsp.impulses import Click, Train
+from ..dsp.noise import NoiseBurst, NoiseTables
+from ..dsp.oscillators import Blip, Tone, pan_gains
+
+PIECES_DIR = Path(__file__).resolve().parent.parent / "pieces"
+_load_counter = itertools.count()
+
+
+class Layer:
+    __slots__ = ("index", "name", "gain", "muted", "soloed")
+
+    def __init__(self, index: int, name: str):
+        self.index, self.name = index, name
+        self.gain = 1.0
+        self.muted = False
+        self.soloed = True     # engine sets False for non-solo layers when a solo is active
+
+    @property
+    def eff(self) -> float:
+        return 0.0 if (self.muted or not self.soloed) else self.gain
+
+
+def list_pieces() -> list[str]:
+    return sorted(p.stem for p in PIECES_DIR.glob("*.py") if not p.stem.startswith("_"))
+
+
+def load_module(name_or_path) -> types.ModuleType:
+    """Load a piece file fresh (never cached), so edits are always picked up."""
+    if isinstance(name_or_path, types.ModuleType):
+        return name_or_path
+    p = Path(name_or_path)
+    if p.suffix != ".py":
+        p = PIECES_DIR / f"{name_or_path}.py"
+    spec = importlib.util.spec_from_file_location(f"sonic_bin_piece_{p.stem}_{next(_load_counter)}", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.__piece_path__ = str(p)
+    return mod
+
+
+class PieceInstance:
+    """One playable run of a piece with a given seed. Built off the audio thread."""
+
+    def __init__(self, module, seed: int | None, sr: int, safety: dict):
+        m = load_module(module)
+        self.module = m
+        self.name = getattr(m, "NAME", Path(getattr(m, "__piece_path__", "piece.py")).stem)
+        self.seed = int(seed if seed is not None else getattr(m, "SEED", 0))
+        self.sr = sr
+        self.bpm = float(getattr(m, "BPM", 120))
+        self.steps_per_bar = int(getattr(m, "STEPS_PER_BAR", 16))
+        self.beats_per_bar = int(getattr(m, "BEATS_PER_BAR", 4))
+        self.grids = dict(getattr(m, "GRIDS", {}))
+        self.sections = list(getattr(m, "SECTIONS", []))
+        names = list(getattr(m, "LAYERS", []))
+        self.layers = [Layer(i, n) for i, n in enumerate(names)]
+        self.layer_by_name = {l.name: l for l in self.layers}
+        self.rng = np.random.default_rng(self.seed)
+        self.noise = NoiseTables(self.seed, sr)
+        for band in getattr(m, "NOISE_BANDS", []):
+            self.noise.get(band)
+        hi = safety["high_freq_limit"]
+        lo = safety["low_freq_limit"]
+        self.freq_limits = (lo, hi)
+        self.extreme_gain = 10.0 ** (safety["extreme_freq_gain_db"] / 20.0)
+        self.handlers = {"step": getattr(m, "step", None)}
+        for g in self.grids:
+            self.handlers[g] = getattr(m, f"on_{g}", None)
+        self.ctx = Context(self)
+        setup = getattr(m, "setup", None)
+        if setup:
+            setup(self.ctx)
+
+    def layer(self, name) -> Layer:
+        if isinstance(name, Layer):
+            return name
+        if isinstance(name, int):
+            return self.layers[name]
+        l = self.layer_by_name.get(name)
+        if l is None:   # auto-declare unknown layers so typos don't crash a live set
+            l = Layer(len(self.layers), name)
+            self.layers.append(l)
+            self.layer_by_name[name] = l
+        return l
+
+    def level_for(self, hz: float, amp: float) -> float:
+        lo, hi = self.freq_limits
+        if hz > hi or hz < lo:
+            return amp * self.extreme_gain
+        return amp
+
+
+class Context:
+    """The object a piece receives as `p`. Times default to 'now' = the current
+    tick; `delay` is extra samples after that (use p.ms() to convert)."""
+
+    def __init__(self, inst: PieceInstance):
+        self._inst = inst
+        self._engine = None
+        self.state = types.SimpleNamespace()   # free storage for the piece
+        self.rng = inst.rng
+        self.seed = inst.seed
+        self.sr = inst.sr
+        self.now = 0           # engine sample of the current tick
+        self.step = 0          # absolute step index since the piece started
+        self.bar = 0
+        self.step_in_bar = 0
+        self.tick = 0          # tick index of the grid being handled
+        self.grid = "step"
+        self.section = 0
+        self.section_name = ""
+        self.bar_in_section = 0
+
+    # --- helpers -------------------------------------------------------------
+    def ms(self, x: float) -> int:
+        return int(round(x * self.sr / 1000.0))
+
+    @property
+    def step_samples(self) -> float:
+        return self._engine.transport.step_len
+
+    def steps(self, k: float) -> int:
+        return int(round(k * self._engine.transport.step_len))
+
+    def _dur(self, ms, samples, steps, default_ms):
+        if samples is not None:
+            return max(1, int(samples))
+        if steps is not None:
+            return max(1, self.steps(steps))
+        return max(1, self.ms(default_ms if ms is None else ms))
+
+    @staticmethod
+    def _offsets(offset: int):
+        o = int(offset)
+        return (0, o) if o >= 0 else (-o, 0)
+
+    def _add(self, v, velocity):
+        e = self._engine
+        e.voices.append(v)
+        if v.layer.eff != 0.0:      # muted layers stay silent on OSC too
+            # the sound is heard when its first audible channel starts (channel offsets)
+            offs = [o for o, g in ((v.off_l, v.gl), (v.off_r, v.gr)) if g] or [0]
+            e.events.emit((v.start + min(offs), "onset", v.layer.index, float(velocity), v.layer.name, v.kind,
+                           v.length))
+
+    # --- sound events ----------------------------------------------------------
+    def click(self, layer, amp=1.0, pan=0.0, delay=0, offset=0):
+        """Single-sample impulse. offset = samples the right channel lags the left (negative: left lags)."""
+        L = self._inst.layer(layer)
+        gl, gr = pan_gains(pan)
+        ol, orr = self._offsets(offset)
+        self._add(Click(self.now + int(delay), L, gl, gr, ol, orr, float(amp)), amp)
+
+    def train(self, layer, hz, ms=None, samples=None, steps=None, amp=0.5, pan=0.0, delay=0, offset=0):
+        """Impulse train at `hz` impulses per second, lasting the given duration."""
+        L = self._inst.layer(layer)
+        gl, gr = pan_gains(pan)
+        ol, orr = self._offsets(offset)
+        n = self._dur(ms, samples, steps, 50)
+        self._add(Train(self.now + int(delay), n, L, gl, gr, ol, orr, hz, self.sr, float(amp)), amp)
+
+    def noise(self, layer, ms=None, samples=None, steps=None, amp=0.3, pan=0.0, delay=0, offset=0,
+              band=None, ramp=0):
+        """Gated noise burst of an exact length. band=(lo_hz, hi_hz) for band-passed noise."""
+        L = self._inst.layer(layer)
+        gl, gr = pan_gains(pan)
+        ol, orr = self._offsets(offset)
+        n = self._dur(ms, samples, steps, 4)
+        table = self._inst.noise.get(band)
+        v = NoiseBurst(self.now + int(delay), n, L, gl, gr, ol, orr, float(amp), float(ramp),
+                       table, self._inst.noise.offset())
+        self._add(v, amp)
+
+    def blip(self, layer, hz, ms=None, samples=None, steps=None, amp=0.3, pan=0.0, delay=0, offset=0,
+             ramp=24, wave="sine", duty=0.5):
+        """Gated tone of exact length. ramp = edge length in samples (0 = hard cut)."""
+        L = self._inst.layer(layer)
+        gl, gr = pan_gains(pan)
+        ol, orr = self._offsets(offset)
+        n = self._dur(ms, samples, steps, 30)
+        a = self._inst.level_for(hz, float(amp))
+        v = Blip(self.now + int(delay), n, L, gl, gr, ol, orr, float(hz), self.sr, a, float(ramp), wave, duty)
+        self._add(v, amp)
+        self._engine.events.emit((v.start, "freq", L.index, float(hz)))
+
+    def tone(self, layer, hz=None, amp=None, pan=None, ramp=96, delay=0, voice=0, phase_r=None,
+             wave="sine", duty=0.5):
+        """Set a persistent, phase-continuous tone. Anything left as None keeps its value.
+        ramp = samples to slide the level (frequency always changes instantly, phase-continuously)."""
+        e = self._engine
+        L = self._inst.layer(layer)
+        key = (L.index, voice)
+        t = e.tones.get(key)
+        if t is None:
+            t = Tone(L, self.sr, wave, duty)
+            e.tones[key] = t
+        at = self.now + int(delay)
+        # remember the requested (pre-safety) values so the high/low level rule
+        # always follows the tone's current frequency
+        if hz is not None:
+            t.req_hz = float(hz)
+        if amp is not None:
+            t.req_amp = float(amp)
+        if hz is not None or amp is not None:
+            amp = self._inst.level_for(t.req_hz, t.req_amp)
+        t.schedule(at, hz, amp, pan, ramp, phase_r)
+        if hz is not None:
+            e.events.emit((at, "freq", L.index, float(hz)))
+        if amp is not None and amp > 0 and L.eff != 0.0:
+            e.events.emit((at, "onset", L.index, float(amp), L.name, "tone", 0))
+
+    def cut(self, ms=None, samples=None, steps=None, delay=0):
+        """Full-mix silence: everything is hard-gated to digital zero for the duration."""
+        e = self._engine
+        n = self._dur(ms, samples, steps, 125)
+        a = self.now + int(delay)
+        e.bus.add_cut(a, a + n)
+        e.events.emit((a, "cut", 1))
+        e.events.emit((a + n, "cut", 0))
+
+    def bits(self, s: str):
+        """Publish the current binary pattern (shown in the GUI, sent over OSC)."""
+        self._engine.bits = str(s)
+        self._engine.events.emit((self.now, "bits", str(s)))
+
+    def set_bpm(self, bpm: float):
+        """Change tempo; takes effect exactly on the next bar line."""
+        self._engine.pending_bpm = float(bpm)

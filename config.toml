@@ -1,0 +1,42 @@
+# sonic-bin configuration. Edit freely; restart to apply.
+
+[audio]
+device = ""            # "" = system default output, or part of a device name, e.g. "MacBook Air Speakers"
+samplerate = 48000
+blocksize = 512        # samples per callback block (512 = 10.7 ms)
+latency = "low"        # "low", "high", or seconds as a number
+
+[safety]
+limiter_ceiling_db = -1.0      # hard ceiling on the master bus
+limiter_lookahead_ms = 1.0
+limiter_release_ms = 50.0
+extreme_freq_gain_db = -12.0   # tones above high_freq_limit or below low_freq_limit are reduced by this
+high_freq_limit = 16000.0
+low_freq_limit = 30.0
+runaway_peak = 4.0             # pre-limiter peak (linear, 4.0 = +12 dBFS) that triggers an emergency mute
+startup_fade_ms = 50.0
+panic_fade_ms = 20.0
+
+[osc]
+enabled = true
+host = "127.0.0.1"     # TouchDesigner machine; use its LAN IP if it runs on another computer
+port = 7000
+visual_offset_ms = 0.0 # shift all OSC later (+) or earlier (-) to fine-tune sync with your visuals
+level_rate_hz = 60.0
+state_resend_s = 2.0   # repeat piece/section/bits this often so a late-opened patch catches up (0 = off)
+chop_mirror = true     # also send one-value-per-address mirrors under /sonicbin/chop/ (easy in an OSC In CHOP)
+chop_port = 7001       # ...to this port, so the OSC In DAT (port above) and OSC In CHOP each get their own
+pulse_ms = 20.0        # length of the onset pulses on the CHOP mirror channels
+
+[gui]
+enabled = true
+fullscreen = false     # start fullscreen (F toggles)
+width = 1280
+height = 720
+fps = 60
+accent = ""            # one optional accent colour, e.g. "#ff2a2a"; "" = pure black and white
+
+[performance]
+start_piece = ""       # "" = the first piece in setlist.toml
+autoplay = true        # start playing as soon as sonic-bin opens
+auto_advance = false   # start with auto-advance on (press A to toggle); lengths are in setlist.toml
