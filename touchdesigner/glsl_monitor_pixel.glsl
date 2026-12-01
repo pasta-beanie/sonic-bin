@@ -52,7 +52,7 @@ void main()
 		float on = step(mix(0.8, 0.35, uA.y), Hash(seed));
 		float inLine = step(fract(lx * cols), mix(0.45, 0.1, uA.z));
 		v = on * inLine * (0.15 + 0.3 * uD.x);
-		float burst = (1.0 - step(0.45 * h, depth)) * inLine * step(0.25, Hash(seed + 0.7));
+		float burst = (1.0 - step(0.38 * h, depth)) * inLine * step(0.25, Hash(seed + 0.7));
 		v = max(v, burst * (0.55 + 0.45 * h)) * edge;
 		v *= 1.0 - step(0.5, uC.x);                                         // silence cut: black
 	}
@@ -73,13 +73,13 @@ void main()
 	}
 
 	// --- sensor bars and text, bottom left, on a black panel ---
-	float panelW = 0.20;
-	vec2 p0 = vec2(32.0 * px, 64.0 * py);
-	if (uv.x < p0.x + panelW + 16.0 * px && uv.y > 14.0 * py && uv.y < p0.y + 58.0 * py)
+	float panelW = 0.16;                                   // labels (text_labels) sit left of the bars
+	vec2 p0 = vec2(120.0 * px, 64.0 * py);
+	if (uv.x < p0.x + panelW + 16.0 * px && uv.y > 14.0 * py && uv.y < p0.y + 82.0 * py)
 		v = 0.0;
 	float sens[6] = float[6](uA.x, uA.y, uA.z, uA.w, uB.x, uB.y);
 	for (int i = 0; i < 6; i++) {
-		float y0 = p0.y + float(5 - i) * 10.0 * py;
+		float y0 = p0.y + float(5 - i) * 14.0 * py;
 		if (abs(uv.y - y0) < 1.5 * py && uv.x > p0.x) {
 			float len = uv.x - p0.x;
 			v = max(v, len < sens[i] * panelW ? 1.0 : (len < panelW ? 0.15 : 0.0));
