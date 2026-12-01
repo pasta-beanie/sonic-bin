@@ -133,7 +133,7 @@ On port 7002: `/sonicbin/chop/evo/id` (the id's number: g00217 → 217), `/sonic
 
 ### The monitor patch
 
-`touchdesigner/` holds the script and shader of the first visual: `script_sonic_callbacks.py` (Script CHOP after the OSC In CHOP on 7002; gathers the channels with safe defaults) and `glsl_monitor_pixel.glsl` (GLSL Multi TOP, 1280×720, uniforms uA–uD from the Script CHOP). The picture is a black-and-white field of thin vertical lines: denser with density, finer with brightness, brighter with level and hits, bent by tension, black on silence cuts, with a scanline sweep for each new organism, six sensor bars and the organism's id, generation and fitness.
+`touchdesigner/` holds the script and shaders of the monitor visual. Top two-thirds: `glsl_history_pixel.glsl` (constant → feedback → GLSL Multi → null_history, 1280×480), the organism's life as a waterfall scrolling down 20 px/s: 8 lanes that light up when their layer hits, black rows for silence cuts, a white row when a new organism starts. Bottom third, the present: `script_sonic_callbacks.py` (Script CHOP after the OSC In CHOP on 7002; gathers the channels with safe defaults) and `glsl_monitor_pixel.glsl` (GLSL Multi TOP, 1280×720, uniforms uA–uD from the Script CHOP). The picture is a black-and-white field of thin vertical lines: denser with density, finer with brightness, brighter with level and hits, bent by tension, black on silence cuts, with a scanline sweep for each new organism, six sensor bars and the organism's id, generation and fitness.
 
 ## 4. Fine-tuning sync
 

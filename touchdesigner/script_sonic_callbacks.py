@@ -8,6 +8,8 @@
 #   new        1 when a new organism starts, decaying (~1 s)
 #   id gen fit the organism playing (number of its id, generation, fitness)
 #   t          seconds, wraps at 1000 (for motion)
+#   shift      pixels the history should move this frame (20 px/s in whole pixels)
+#   l0..l7     each layer's hits (layer index mod 8), decaying
 import math
 
 P = 'sonicbin/chop/'
@@ -34,10 +36,22 @@ def onCook(scriptOp):
 
 	st = scriptOp.storage
 	hit = 0.0
+	lanes = [0.0] * 8
 	if src is not None:
 		for c in src.chans(P + 'onset*'):
-			hit = max(hit, float(c.eval()))
+			v = float(c.eval())
+			hit = max(hit, v)
+			try:
+				k = int(c.name.rsplit('onset', 1)[1]) % 8
+				lanes[k] = max(lanes[k], v)
+			except ValueError:
+				pass
 	st['hit'] = max(min(1.0, hit), st.get('hit', 0.0) * 0.88)
+	prev = st.get('lanes', [0.0] * 8)
+	st['lanes'] = [max(min(1.0, a), b * 0.85) for a, b in zip(lanes, prev)]
+	st['scroll'] = st.get('scroll', 0.0) + absTime.stepSeconds * 20.0   # history moves 20 px/s
+	shift = int(st['scroll'])
+	st['scroll'] -= shift
 	st['new'] = max(get('evo/new'), st.get('new', 0.0) * 0.95)
 	st['t'] = (st.get('t', 0.0) + absTime.stepSeconds) % 1000.0
 	rms = max(get('rmsL'), get('rmsR'))
@@ -48,6 +62,8 @@ def onCook(scriptOp):
 	scriptOp.numSamples = 1
 	for k, n in NAMES.items():
 		scriptOp.appendChan(k)[0] = get(n)
-	for k, v in (('level', level), ('hit', st['hit']), ('new', st['new']), ('t', st['t'])):
+	for k, v in (('level', level), ('hit', st['hit']), ('new', st['new']), ('t', st['t']), ('shift', shift)):
 		scriptOp.appendChan(k)[0] = v
+	for i, v in enumerate(st['lanes']):
+		scriptOp.appendChan('l%d' % i)[0] = v
 	return

@@ -1,5 +1,6 @@
 // glsl_monitor: sonic-bin organism monitor. Black and white only.
-// Field of thin vertical lines: how many follows density, the pattern reseeds every step
+// Top two-thirds: the organism's history (glsl_history via input 0), scrolling down.
+// Bottom third, the present: a field of thin vertical lines: how many follows density, the pattern reseeds every step
 // and section, line width follows brightness (brighter sound, finer lines), intensity
 // follows level and hits. Tension makes rows jitter. A silence cut blacks it out.
 // A new organism sends one scanline sweeping down the screen.
@@ -36,6 +37,13 @@ void main()
 	float extra = step(1.0 - 0.25 * uB.w, Hash(seed + 0.5)) * uB.w;    // hits light extra lines
 	float v = clamp(max(on * inten, extra) * inLine, 0.0, 1.0);
 	v *= 1.0 - step(0.5, uC.x);                                          // silence cut: black
+
+	// --- top two-thirds: the history waterfall (input 0), a hairline above the present ---
+	const float SPLIT = 1.0 / 3.0;
+	if (uv.y > SPLIT) {
+		v = texture(sTD2DInputs[0], vec2(uv.x, (uv.y - SPLIT) / (1.0 - SPLIT))).r;
+		v = max(v, 0.5 * (1.0 - step(py, abs(uv.y - SPLIT - py))));
+	}
 
 	// --- new organism: one scanline sweeping down ---
 	float scan = uD.y;
