@@ -1,5 +1,5 @@
 // glsl_history: the organism's life as a waterfall (input 0: last frame, via feedback).
-// The image moves down uShift pixels; the top row is the present:
+// The image moves up uShift pixels; the bottom row (next to the present) is now:
 //   the line pattern (as in the monitor), dim, so the texture of steps and sections shows,
 //   8 lanes across the width that light up when their layer hits (rhythm becomes visible),
 //   black for a silence cut, a full white row when a new organism starts.
@@ -20,8 +20,8 @@ void main()
 {
 	vec2 uv = vUV.st;
 	float py = 1.0 / uTDOutputInfo.res.w;
-	float isTop = step(1.0 - max(uShift, 1.0) * py, uv.y);
-	vec4 prev = texture(sTD2DInputs[0], uv + vec2(0.0, uShift * py));
+	float isTop = 1.0 - step(max(uShift, 1.0) * py, uv.y);         // the newest row is at the bottom
+	vec4 prev = texture(sTD2DInputs[0], uv - vec2(0.0, uShift * py)); // everything moves up
 	if (isTop < 0.5) {
 		fragColor = prev;
 		return;

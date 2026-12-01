@@ -10,6 +10,7 @@
 #   t          seconds, wraps at 1000 (for motion)
 #   shift      pixels the history should move this frame (20 px/s in whole pixels)
 #   l0..l7     each layer's hits (layer index mod 8), decaying
+#   steps      steps per bar of the organism playing (learned from the step counter)
 import math
 
 P = 'sonicbin/chop/'
@@ -62,7 +63,10 @@ def onCook(scriptOp):
 	scriptOp.numSamples = 1
 	for k, n in NAMES.items():
 		scriptOp.appendChan(k)[0] = get(n)
-	for k, v in (('level', level), ('hit', st['hit']), ('new', st['new']), ('t', st['t']), ('shift', shift)):
+	step_now = get('step')
+	st['steps'] = 0 if st['new'] > 0.9 else max(st.get('steps', 0), int(step_now) + 1)   # steps per bar, relearned per organism
+	for k, v in (('level', level), ('hit', st['hit']), ('new', st['new']), ('t', st['t']), ('shift', shift),
+	             ('steps', st['steps'])):
 		scriptOp.appendChan(k)[0] = v
 	for i, v in enumerate(st['lanes']):
 		scriptOp.appendChan('l%d' % i)[0] = v
