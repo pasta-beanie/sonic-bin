@@ -1,10 +1,15 @@
 """Hot reload: watch the playing piece's file; when it changes, load it, give it
 a silent practice run from the current bar, and only if that is clean, send it
 to the engine to swap in on the next bar line. On any failure the previous
-version keeps playing and the error is reported."""
+version keeps playing and the error is reported.
+
+Changed shared generators are loaded as separate candidate modules that only the
+candidate piece sees. The running piece keeps the old ones until the practice run
+passes; a rejected edit never touches what is playing."""
 from __future__ import annotations
 
-import importlib
+import contextlib
+import importlib.util
 import logging
 import os
 import sys
@@ -18,6 +23,44 @@ log = logging.getLogger("sonic-bin")
 
 PRACTICE_BARS = 2
 GENERATORS_DIR = PIECES_DIR.parent / "generators"
+GEN_PKG = "sonic_bin.generators"
+
+
+def _load_candidate(name: str):
+    spec = importlib.util.spec_from_file_location(f"{GEN_PKG}.{name}", GENERATORS_DIR / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@contextlib.contextmanager
+def _trying(cands: dict):
+    """While the candidate piece is built and practised, imports of the changed generators
+    get the candidates. Everything already running keeps the modules it holds."""
+    pkg = importlib.import_module(GEN_PKG)
+    saved = {n: (sys.modules.get(f"{GEN_PKG}.{n}"), getattr(pkg, n, None)) for n in cands}
+    try:
+        for n, m in cands.items():
+            sys.modules[f"{GEN_PKG}.{n}"] = m
+            setattr(pkg, n, m)
+        yield
+    finally:
+        for n, (m, a) in saved.items():
+            if m is not None:
+                sys.modules[f"{GEN_PKG}.{n}"] = m
+            else:
+                sys.modules.pop(f"{GEN_PKG}.{n}", None)
+            if a is not None:
+                setattr(pkg, n, a)
+
+
+def _commit(cands: dict):
+    """The practice run passed: the old generator modules take the new definitions, so
+    everything holding them (other pieces, organisms) plays the new code from now on."""
+    for n, cand in cands.items():
+        old = sys.modules.get(f"{GEN_PKG}.{n}")
+        if old is not None and old is not cand:
+            old.__dict__.update({k: v for k, v in cand.__dict__.items() if not (k.startswith("__") and k.endswith("__"))})
 
 
 def short_error(exc: BaseException) -> str:
@@ -76,15 +119,10 @@ class Reloader:
                 pass
         return out
 
-    def _reload_generators(self) -> list[str]:
-        """Re-import any generator module whose file changed; returns their names."""
+    def _changed_generators(self) -> list[str]:
         now = self._gen_stats()
         changed = [k for k, v in now.items() if self.gen_mtimes.get(k) != v and k != "__init__"]
         self.gen_mtimes = now
-        for name in changed:
-            mod = sys.modules.get(f"sonic_bin.generators.{name}")
-            if mod is not None:
-                importlib.reload(mod)        # pieces holding the module see the new functions
         return changed
 
     def _stat(self) -> float:
@@ -98,23 +136,21 @@ class Reloader:
         if self.path is None:
             return None
         m = self._stat()
-        try:
-            gens = self._reload_generators()
-        except BaseException as ex:
-            self.error = f"generators: {short_error(ex)} — still playing the previous version"
-            log.error("generator reload failed:\n%s", "".join(traceback.format_exception(ex)))
-            return None
+        gens = self._changed_generators()
         if (m == self.mtime or m == 0.0) and not gens:
             return None
         self.mtime = m
         name = self.path.stem
         if gens:
             log.info("generator(s) changed: %s", ", ".join(gens))
+        cands = {}
         try:
-            inst = PieceInstance(self.path, seed, self.sr, self.safety)
-            bar = engine.cur_bar
-            err = practice(PieceInstance(self.path, seed, self.sr, self.safety), self.safety,
-                           bar, engine.sec_idx, engine.sec_start_bar)
+            cands = {g: _load_candidate(g) for g in gens}
+            with _trying(cands):
+                inst = PieceInstance(self.path, seed, self.sr, self.safety)
+                bar = engine.cur_bar
+                err = practice(PieceInstance(self.path, seed, self.sr, self.safety), self.safety,
+                               bar, engine.sec_idx, engine.sec_start_bar)
         except BaseException as ex:      # SyntaxError, NameError at import, errors in setup()...
             err = short_error(ex)
             log.error("reload of %s failed:\n%s", name, "".join(traceback.format_exception(ex)))
@@ -123,6 +159,7 @@ class Reloader:
             self.error = f"{name}: {err} — still playing the previous version"
             log.error("reload of %s rejected: %s", name, err)
             return None
+        _commit(cands)
         import gc
         gc.freeze()
         self.error = None

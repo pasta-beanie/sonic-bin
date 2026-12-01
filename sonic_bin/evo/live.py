@@ -206,12 +206,14 @@ class Evolution:
         c = e.cyber
         healthy = (self.sess.stream.xruns - self.xruns0) < self.cfg["xrun_limit"] and not e.bus.muted
         score = 0.5
+        memory = None
         if c is not None:
             st = c.state()
             tension = st.get("tension", 0.5)
             score = max(0.0, 1.0 - abs(tension - 0.15) * 2)
+            memory = st.get("memory")                   # what its controller learned live
         self.inq.put(("live", self.current, {"score": round(score, 4), "healthy": healthy,
-                                             "xruns": self.sess.stream.xruns - self.xruns0}))
+                                             "xruns": self.sess.stream.xruns - self.xruns0, "memory": memory}))
 
     # --- called from the main loop ----------------------------------------------------------------
     def poll(self):

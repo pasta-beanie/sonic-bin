@@ -70,11 +70,12 @@ def make_child(pop: Population, rng, cfg: dict):
 
 
 def evaluate_staged(child: dict, quick_s: float, full_s: float, min_fitness: float, duty: float = 1.0) -> dict:
-    """Pre-listen in two stages: a quick listen rejects the unhealthy and the clearly weak
-    early; only promising offspring get the full listen. Runs in a helper process."""
+    """Pre-listen in two stages: a quick listen rejects only the unhealthy (non-finite,
+    safety mute, inaudible, all silence); every healthy offspring gets the full listen, so a
+    quiet opening or a slowly developing form is judged on enough music. Runs in a helper process."""
     t0 = time.time()
     F = evaluate(child, quick_s)
-    if F.get("gate", 0) == 0 or F.get("total", 0) < 0.8 * min_fitness:
+    if F.get("gate", 0) == 0:
         F["notes"] = F.get("notes", []) + [f"rejected at the {quick_s:g} s quick listen"]
         F["stage"] = "quick"
     else:
@@ -152,8 +153,11 @@ def _handle(pop: Population, m):
     elif op == "bookmark":
         pop.bookmark(m[1])
     elif op == "live":
+        metrics = {k: v for k, v in m[2].items() if k != "memory"}
         pop.add_fitness(m[1], "live", float(m[2].get("score", 0.0)), healthy=bool(m[2].get("healthy", True)),
-                        metrics=m[2])
+                        metrics=metrics)
+        if healthy_memory := (m[2].get("memory") if m[2].get("healthy", True) else None):
+            pop.remember(m[1], healthy_memory)          # live experience is inherited too
     elif op == "unhealthy":
         if m[1] not in pop.state["unhealthy"]:
             pop.state["unhealthy"].append(m[1])

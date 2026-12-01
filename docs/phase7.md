@@ -6,7 +6,7 @@ The TouchDesigner feedback loop (image shaping sound) is **postponed**. OSC *to*
 
 Today, about one offspring is born every 15–20 s.
 
-- **Staged pre-listening.** Each offspring first gets a quick 8 s listen. Anything unhealthy or clearly weak is rejected there, without the full 40 s.
+- **Staged pre-listening.** Each offspring first gets a quick 8 s listen. Anything unhealthy is rejected there, without the full 40 s. (Since 2026-12-01 only unhealthy: musical judgment waits for the full listen, so slow openings get a fair hearing.)
 - **Several breeders.** Two to three breeder workers share the spare processor cores, still at low priority with a duty-cycle cap.
 - **A faster "generation clock".** Shorter default organism lifetimes, plus a `fast` setting for when you want to hear many generations quickly.
 - **Target:** several offspring a minute, still **zero dropouts**, measured in a live soak with the breeders running flat out.

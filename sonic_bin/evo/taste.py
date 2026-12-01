@@ -27,11 +27,8 @@ def features(pop, gid: str):
     d = pop.descriptor(gid)
     if d is None:
         return None
-    L = pop.lineage.get(gid, {})
-    comp = next((f.get("components", {}) for f in L.get("fitness", []) if f["kind"] == "prelisten"), {})
-    pre = [f for f in L.get("fitness", []) if f["kind"] == "prelisten"]
-    snd = pre[-1].get("components", {}).get("sound", 0.5) if pre else 0.5      # latest rules
-    return list(d) + [float(comp.get("form", 0.2)), float(comp.get("structure", 0.5)), float(snd)]
+    comp = pop.latest_prelisten(gid).get("components", {})
+    return list(d) + [float(comp.get("form", 0.2)), float(comp.get("structure", 0.5)), float(comp.get("sound", 0.5))]
 
 
 class TasteModel:

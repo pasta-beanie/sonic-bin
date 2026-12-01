@@ -1,5 +1,6 @@
 """Phase 2 tests: OSC contents/rates/latency compensation, hot reload."""
 import os
+import sys
 import socket
 import threading
 import time
@@ -233,6 +234,33 @@ class TestHotReload(unittest.TestCase):
         self.edit(GOOD.replace("LEVEL = 0.5", "LEVEL = 50.0"))
         self.assertIsNone(self.r.poll(self.eng, 1))
         self.assertIn("runaway", self.r.error)
+
+    def test_rejected_generator_edit_never_touches_the_running_piece(self):
+        from sonic_bin.engine.piece import PieceInstance
+        from sonic_bin.engine.reload import GENERATORS_DIR
+        gen = GENERATORS_DIR / "_gen_test_tmp.py"
+        gen.write_text("def level():\n    return 0.5\n")
+        try:
+            self.edit(GOOD.replace('p.click("a", LEVEL)', 'p.click("a", g.level())')
+                      .replace("BPM = 120", "from sonic_bin.generators import _gen_test_tmp as g\nBPM = 120"))
+            running = PieceInstance(self.path, 1, SR, defaults()["safety"])      # what is playing now
+            self.r.watch("_reload_test_tmp")
+
+            def gen_edit(body):
+                gen.write_text(body)
+                st = os.stat(gen)
+                os.utime(gen, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+
+            gen_edit("def level():\n    return 1 / 0\n")                     # broken: rejected
+            self.assertIsNone(self.r.poll(self.eng, 1))
+            self.assertIn("ZeroDivisionError", self.r.error)
+            self.assertEqual(running.module.g.level(), 0.5)                    # untouched
+            gen_edit("def level():\n    return 0.3\n")                       # good: accepted
+            self.assertIsNotNone(self.r.poll(self.eng, 1))
+            self.assertEqual(running.module.g.level(), 0.3)                    # everyone gets it now
+        finally:
+            gen.unlink(missing_ok=True)
+            sys.modules.pop("sonic_bin.generators._gen_test_tmp", None)
 
 
 class TestReloadInEngine(unittest.TestCase):

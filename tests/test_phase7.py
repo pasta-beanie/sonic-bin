@@ -265,6 +265,61 @@ class TestReview(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class TestRecords(unittest.TestCase):
+    """Learning records stay trustworthy: selection reads the latest evidence, and what a
+    controller learned live is inherited."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        shutil.copytree(FOUNDERS, cls.tmp / "founders")
+        cls.pop = Population(cls.tmp, pop_max=10)
+        seed_population(cls.pop, cls.tmp / "founders", seconds=10.0)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_a_rescore_replaces_the_evidence_selection_reads(self):
+        pop = self.pop
+        gid = sorted(pop.state["living"])[0]
+        before = pop.descriptor(gid)
+        d = dict(pop.latest_prelisten(gid)["descriptors"], lufs=-20.0, centroid=5000.0)
+        pop.add_fitness(gid, "prelisten", 0.5, components={"sound": 0.9, "form": 0.7, "structure": 0.6},
+                        descriptors=d)
+        after = pop.descriptor(gid)
+        self.assertNotEqual(before[:2], after[:2])
+        self.assertAlmostEqual(after[0], (-20 + 48) / 36)
+        x = __import__("sonic_bin.evo.taste", fromlist=["features"]).features(pop, gid)
+        self.assertEqual(x[-3:], [0.7, 0.6, 0.9])                       # form, structure, sound: all latest
+
+    def test_live_learning_is_stored_for_offspring(self):
+        from sonic_bin.evo.breeder import _handle
+        pop = self.pop
+        gid = sorted(pop.state["living"])[1]
+        mem = {"density|activity|+1": [3, 4]}
+        _handle(pop, ("live", gid, {"score": 0.6, "healthy": True, "memory": mem}))
+        self.assertEqual(pop.genome(gid)["cyber"]["memory"], mem)
+        entry = [f for f in pop.lineage[gid]["fitness"] if f["kind"] == "live"][-1]
+        self.assertNotIn("memory", entry["metrics"])                     # stored in the genome, not the log
+        other = sorted(pop.state["living"])[2]
+        _handle(pop, ("live", other, {"score": 0.0, "healthy": False, "memory": mem}))
+        self.assertNotEqual(pop.genome(other).get("cyber", {}).get("memory"), mem)   # unhealthy runs teach nothing
+
+    def test_the_live_report_carries_the_learned_memory(self):
+        import types
+        from sonic_bin.evo.live import Evolution
+        mem = {"loudness|register|-1": [2, 3]}
+        cy = types.SimpleNamespace(state=lambda: {"tension": 0.15, "memory": mem})
+        sess = types.SimpleNamespace(engine=types.SimpleNamespace(cyber=cy, bus=types.SimpleNamespace(muted=False)),
+                                     stream=types.SimpleNamespace(xruns=0))
+        evo = Evolution(sess, {}, root=self.tmp)
+        evo.current = "g99999"
+        evo._report_current()
+        m = evo.inq.get(timeout=5)
+        self.assertEqual((m[0], m[1], m[2]["memory"]), ("live", "g99999", mem))
+
+
 class TestGuardrails(unittest.TestCase):
     def test_new_genes_are_bounded(self):
         g = founder("breath")

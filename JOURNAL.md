@@ -85,7 +85,7 @@ The emergent design loop: hypothesis, then implement, render, listen with Ears, 
 
 The memory learned the right lesson. For density, "+activity" worked 2 times in 4, while register wirings rarely worked.
 
-**Verdict.** Kept, and inherited. Every offspring stores what it learned during its pre-listen in its genome, and live runs add to it. A wiring that usually works gets re-tuned instead of replaced. 20% of rewirings stay purely random, so the memory can still be surprised.
+**Verdict.** Kept, and inherited. Every offspring stores what it learned during its pre-listen in its genome, and live runs add to it. *(Correction, 2026-12-01: that last clause was not true when written. The live report never sent the memory back, so only pre-listen learning was inherited. Fixed on 2026-12-01: see experiment 8.)* A wiring that usually works gets re-tuned instead of replaced. 20% of rewirings stay purely random, so the memory can still be surprised.
 
 **Next.** Memory is per (sensor, effector, direction). Context, such as which section the organism is in, could make it sharper.
 

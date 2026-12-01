@@ -78,6 +78,16 @@ class Population:
                 return G.load(p)
         raise KeyError(gid)
 
+    def remember(self, gid: str, memory: dict):
+        """Store what an organism's controller learned while playing live in its genome, where
+        its offspring inherit it (living and bookmarked copies; founders and the archive stay as they were)."""
+        for d in (self.living_dir, self.bookmark_dir):
+            p = d / f"{gid}.toml"
+            if p.exists():
+                g = G.load(p)
+                g.setdefault("cyber", {})["memory"] = {k: list(v) for k, v in memory.items()}
+                G.save(G.validate(g)[0], p)
+
     def next_id(self) -> str:
         self.state["counter"] += 1
         return f"g{self.state['counter']:05d}"
@@ -133,13 +143,17 @@ class Population:
     SHARE_SIGMA = 0.35          # how alike two organisms must sound to share a niche (0 = identical)
     sharing = True
 
+    def latest_prelisten(self, gid: str) -> dict:
+        """The most recent pre-listen: the one evidence every selection reads (fitness,
+        descriptors, taste), so a rescore under new rules replaces the old evidence everywhere."""
+        L = self.lineage.get(gid) or {}
+        pre = [f for f in L.get("fitness", []) if f["kind"] == "prelisten"]
+        return pre[-1] if pre else {}
+
     def descriptor(self, gid: str):
-        """Where an organism sits in 'sound space', from its Ears pre-listen (each axis ~0-1)."""
+        """Where an organism sits in 'sound space', from its latest Ears pre-listen (each axis ~0-1)."""
         import math
-        L = self.lineage.get(gid)
-        if not L:
-            return None
-        d = next((f.get("descriptors") for f in L["fitness"] if f["kind"] == "prelisten" and f.get("descriptors")), None)
+        d = self.latest_prelisten(gid).get("descriptors")
         if not d:
             return None
         lufs = d.get("lufs") or -60
