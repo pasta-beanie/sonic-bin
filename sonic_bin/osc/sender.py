@@ -80,6 +80,7 @@ class EventPump(threading.Thread):
         self.delivered = 0
         self.lateness_max = 0.0            # how late (s) the worst delivery was vs its due time
         self.tap: list | None = None       # tests: (due, event) for every drained engine event
+        self.raw_listeners: list = []      # callables(event) for every drained engine event (Ears)
 
     # --- timing ---------------------------------------------------------------------
     def _update_clock(self):
@@ -109,6 +110,8 @@ class EventPump(threading.Thread):
                     d = self.due(ev[0])
                     if self.tap is not None:
                         self.tap.append((d, ev))
+                    for fn in self.raw_listeners:
+                        fn(ev)
                     self._push(d, ("ev", ev))
             now = time.perf_counter()
             if now >= next_level and self._t0 is not None:

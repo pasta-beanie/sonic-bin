@@ -16,3 +16,7 @@ Suggestions and thoughts that come up mid-phase are logged here with where they 
 | 10 | A visible "safety reduced" marker in the window when a tone sits above 16 kHz / below 30 Hz | Claude | Phase 5 polish | open |
 | 11 | Per-piece level balance (beating is much louder overall than binary_text) | Claude | after your listening | open (taste) |
 | 12 | Setlist order and auto-advance lengths: the current ones are a first guess | Claude | after your listening | open (taste) |
+| 13 | Intermittent test: `test_osc_waits_for_output_latency` fails about 1 run in 4 of the full suite (one OSC message > 17 ms late). 8 probe runs: worst 2.9 ms, sender never > 1.1 ms late. The test now reports sender vs receiver lateness on failure to pin it down | Claude, phase 5.5 | investigate | open |
+| 14 | Ears finding: longform's trains and coda put ~35 dB more energy in a 33/35 Hz sub than in everything else; on laptop speakers (no output at 33 Hz) those sections will sound nearly empty. Option: lift the trains/high tone or add an audible harmonic of the sub | Ears, phase 5.5 | pieces | open (taste) |
+| 15 | Ears finding: binary_text's bit rotation removes every 48 Hz thump from the second pass (the always-zero ASCII bit lands on the thump slot): the sentence returns thinner and 10 dB quieter. Keep as a feature, or rotate only within the 7 used bits | Ears, phase 5.5 | pieces | open (taste) |
+| 16 | Ears: optional live per-layer taps (today per-layer listening is offline, with --solo) | Claude | Phase 6 sensors | open |

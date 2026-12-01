@@ -155,6 +155,7 @@ class Session:
         self.stream.start()
         self.t_audio_start = time.perf_counter()
         self._start_pump()
+        self._start_ears()
         log.info("audio started on %r, %d Hz, block %d, output latency %.1f ms",
                  self.stream.device_name, self.sr, self.cfg["audio"]["blocksize"],
                  1000 * self.stream.output_latency_samples / self.sr)
@@ -176,6 +177,20 @@ class Session:
                 self.warning = (self.warning + "\n" if self.warning else "") + f"OSC disabled: {ex}"
         self.pump = EventPump(self.engine, self.stream, oc, osc)
         self.pump.start()
+
+    def _start_ears(self):
+        """Live tap for Ears (python -m sonic_bin.ears listen)."""
+        self.ears = None
+        try:
+            from .ears.tap import LiveTap
+            self.ears = LiveTap(self.engine, lambda: {
+                "device": self.stream.device_name, "xruns": self.stream.xruns,
+                "callback_load": self.stream.load_stats()[0],
+                "setlist": self.setlist.names, "slot": self.slot, "auto": self.auto})
+            self.ears.start(self.pump)
+        except Exception:
+            log.exception("Ears live tap unavailable")
+            self.ears = None
 
     def poll_reload(self):
         inst = self.reloader.poll(self.engine, self.seed)
@@ -446,6 +461,8 @@ class Session:
         return 1000 * (self.stream.output_latency_samples + self.engine.latency) / self.sr
 
     def stop(self):
+        if getattr(self, "ears", None) is not None:
+            self.ears.stop()
         if self.gui is not None:
             self.gui.stop()
         if self.pump is not None:

@@ -53,6 +53,7 @@ class Engine:
         self.solo: set = set()
         self.piece_error: str | None = None
         self.pre_tap: list | None = None        # offline-only: copies of the pre-bus mix
+        self.ears_tap = None                    # Ears: shared-memory ring writer (live only)
         self.mix = np.zeros((max_block, 2))
         self.s1 = np.zeros(max_block)
         self.s2 = np.zeros(max_block)
@@ -81,6 +82,8 @@ class Engine:
         if self.pre_tap is not None:
             self.pre_tap.append(mix.copy())
         out = self.bus.process(mix, bstart)
+        if self.ears_tap is not None:
+            self.ears_tap.write(out, bend)
         if self.panicking and self.bus.silent:
             self._clear()
             self.playing = False

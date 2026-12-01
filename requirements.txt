@@ -3,3 +3,4 @@ scipy
 sounddevice
 python-osc
 pygame-ce
+matplotlib

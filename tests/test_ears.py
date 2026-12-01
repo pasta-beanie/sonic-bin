@@ -1,0 +1,214 @@
+"""Ears must hear known test signals correctly before it is trusted on music."""
+import json
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from sonic_bin.ears import features as fx
+
+SR = 48000
+rng = np.random.default_rng(7)
+
+
+def stereo(m):
+    return np.column_stack([m, m]).astype(np.float32)
+
+
+def sine(hz, secs, amp=0.3):
+    t = np.arange(int(secs * SR)) / SR
+    return amp * np.sin(2 * np.pi * hz * t)
+
+
+class TestKnownSignals(unittest.TestCase):
+    def test_sine_sweep_raises_the_centroid(self):
+        secs = 10
+        t = np.arange(secs * SR) / SR
+        f0, f1 = 100, 10000
+        phase = 2 * np.pi * f0 * secs / np.log(f1 / f0) * (np.exp(t / secs * np.log(f1 / f0)) - 1)
+        F = fx.analyse(stereo(0.3 * np.sin(phase)), SR)
+        c = np.array(F["series"]["centroid"], float)
+        c = c[np.isfinite(c)]
+        self.assertGreater(np.corrcoef(np.arange(len(c)), np.log(c))[0, 1], 0.98)   # rises steadily
+        self.assertLess(np.median(c[:5]), 200)
+        self.assertGreater(np.median(c[-5:]), 7000)
+
+    def test_click_train_density_and_periodicity(self):
+        x = np.zeros(10 * SR)
+        pos = np.arange(0, 10 * SR, 6000) + 1000               # 8 per second
+        x[pos] = 0.5
+        F = fx.analyse(stereo(x), SR)
+        rh = F["summary"]["rhythm"]
+        self.assertEqual(rh["count"], len(pos))
+        self.assertAlmostEqual(rh["per_second"], 8.0, delta=0.1)
+        self.assertAlmostEqual(rh["periods"][0]["lag_s"], 0.125, delta=0.003)
+        self.assertGreater(rh["regularity"], 0.8)
+        self.assertEqual(F["summary"]["onset_kinds"]["click"], len(pos))
+        got = np.array([o["sample"] for o in F["onsets"]])
+        self.assertEqual(int(np.max(np.abs(got - pos))), 0)    # sample-exact
+
+    def test_clicks_under_a_loud_sustained_tone(self):
+        x = sine(1000, 6, 0.3) + sine(14000, 6, 0.05)
+        pos = np.arange(SR // 4, 6 * SR - 100, SR // 2)
+        x[pos] += 0.3
+        F = fx.analyse(stereo(x), SR)
+        got = np.array([o["sample"] for o in F["onsets"] if o["sample"] > 1000])
+        self.assertEqual(len(got), len(pos))
+        self.assertLessEqual(int(np.max(np.abs(got - pos))), 1)
+
+    def test_white_noise_reads_as_flat(self):
+        F = fx.analyse(np.column_stack([rng.uniform(-0.3, 0.3, 8 * SR), rng.uniform(-0.3, 0.3, 8 * SR)]).astype(np.float32), SR)
+        s = F["summary"]
+        self.assertGreater(s["spectrum"]["flatness_median"], 0.4)
+        self.assertLess(abs(s["stereo"]["correlation"]), 0.05)          # independent channels
+        self.assertAlmostEqual(s["stereo"]["width"], 0.5, delta=0.05)
+        tone = fx.analyse(stereo(sine(1000, 4)), SR)["summary"]
+        self.assertLess(tone["spectrum"]["flatness_median"], 0.01)
+        self.assertGreater(tone["stereo"]["correlation"], 0.99)          # mono
+        self.assertLess(tone["stereo"]["width"], 0.01)
+
+    def test_hard_panned_tone_and_clicks_read_one_sided(self):
+        x = np.zeros((4 * SR, 2), np.float32)
+        x[:, 0] = sine(1000, 4)
+        s = fx.analyse(x, SR)["summary"]
+        self.assertLess(s["stereo"]["pan"], -0.99)
+        y = np.zeros((4 * SR, 2), np.float32)
+        y[np.arange(10, 4 * SR, SR // 2), 1] = 0.5                     # clicks hard right only
+        F = fx.analyse(y, SR)
+        self.assertTrue(all(o["pan"] > 0.99 for o in F["onsets"]))
+
+    def test_silent_gap_measured_to_the_right_length(self):
+        a = rng.uniform(-0.2, 0.2, 2 * SR)
+        x = np.concatenate([a, np.zeros(int(0.25 * SR)), a])
+        cuts = fx.analyse(stereo(x), SR)["summary"]["silence"]["cuts"]
+        self.assertEqual(len(cuts), 1)
+        self.assertAlmostEqual(cuts[0]["t"], 2.0, delta=0.001)
+        self.assertAlmostEqual(cuts[0]["ms"], 250.0, delta=0.1)
+
+    def test_loudness_calibration(self):
+        # a 1 kHz sine at -20 dBFS in both channels reads -20 LUFS (ITU-R BS.1770)
+        s = fx.analyse(stereo(sine(1000, 6, 0.1)), SR)["summary"]
+        self.assertAlmostEqual(s["loudness"]["lufs_integrated"], -20.0, delta=0.2)
+        self.assertAlmostEqual(s["loudness"]["crest_db"], 3.0, delta=0.1)   # a sine's crest factor
+
+    def test_beating_pair_and_partials(self):
+        s = fx.analyse(stereo(sine(1000, 12, 0.2) + sine(1003, 12, 0.2)), SR)["summary"]
+        b = s["pitch"]["beating"]
+        self.assertTrue(b)
+        self.assertAlmostEqual(b[0]["rate"], 3.0, delta=0.05)
+        self.assertGreater(b[0]["depth"], 0.9)
+        p = fx.analyse(stereo(sine(440, 6, 0.2) + sine(2000, 6, 0.1)), SR)["summary"]["pitch"]
+        hz = [g["hz"] for g in p["partials"]]
+        self.assertTrue(any(abs(h - 440) < 1 for h in hz) and any(abs(h - 2000) < 2 for h in hz))
+        self.assertFalse(p["beating"])                                   # steady tones do not beat
+
+    def test_stereo_flip_found(self):
+        x = np.zeros((10 * SR, 2), np.float32)
+        x[: 5 * SR, 0] = sine(1000, 5)
+        x[: 5 * SR, 1] = sine(1003, 5)                                   # split: one tone per ear
+        m = sine(1000, 5) + sine(1003, 5)
+        x[5 * SR:, 0] = x[5 * SR:, 1] = 0.5 * m                          # then mono
+        flips = fx.analyse(x, SR)["summary"]["stereo"]["flips"]
+        self.assertEqual(len(flips), 1)
+        self.assertAlmostEqual(flips[0], 5.0, delta=0.3)
+
+    def test_onset_kinds(self):
+        x = np.zeros(6 * SR)
+        x[SR] = 0.5                                                       # click
+        x[2 * SR:2 * SR + 480] = rng.uniform(-0.3, 0.3, 480)              # 10 ms noise burst
+        t = np.arange(4800) / SR
+        x[3 * SR:3 * SR + 4800] = 0.3 * np.sin(2 * np.pi * 800 * t) * np.minimum(1, np.arange(4800) / 48)   # tone
+        on = fx.analyse(stereo(x), SR)["onsets"]
+        self.assertEqual([o["kind"] for o in on], ["click", "noise", "tone"])
+        self.assertAlmostEqual(on[2]["hz"], 800, delta=10)
+        self.assertAlmostEqual(on[1]["length_ms"], 10, delta=2)
+
+    def test_repetition_and_novelty(self):
+        bar = np.concatenate([sine(500, 0.5), sine(1500, 0.5)])
+        rep = np.tile(bar, 10)                                            # repeats every 1 s
+        st = fx.analyse(stereo(rep), SR)["summary"]["structure"]
+        self.assertGreater(st["repetition"], 0.9)
+        self.assertAlmostEqual(st["repeat_lags"][0]["lag_s"] % 1.0, 0.0, delta=0.01)
+        change = np.concatenate([sine(300, 6), rng.uniform(-0.3, 0.3, 6 * SR)])   # one big change at 6 s
+        b = fx.analyse(stereo(change), SR)["summary"]["structure"]["boundaries"]
+        self.assertTrue(any(abs(x - 6.0) <= 0.5 for x in b))
+
+
+class TestCaptureAndSession(unittest.TestCase):
+    def test_offline_capture_events_line_up_with_heard_onsets(self):
+        from sonic_bin.ears.capture import from_offline
+        cap = from_offline("test_pattern", 8)
+        F = fx.analyse(cap.audio, cap.sr, cap.events)
+        ce = F["summary"]["cause_effect"]
+        self.assertEqual(ce["heard_as_onsets"], ce["scheduled"])
+        heard = np.array([o["t"] for o in F["onsets"]])
+        clicks = [e["t"] for e in cap.events if e["kind"] == "onset" and e["layer_name"] == "clicks"]
+        err = [np.min(np.abs(heard - t)) for t in clicks]
+        self.assertLess(max(err), 1.5 / SR)                               # events are placed where they are heard
+
+    def test_session_files_and_compare(self):
+        from sonic_bin.ears import session, compare as cmp
+        from sonic_bin.ears.capture import from_offline
+        a = session.save(from_offline("test_pattern", 6), "unittest-a")
+        b = session.save(from_offline("test_pattern", 6, mutes=["clicks"]), "unittest-b")
+        try:
+            for f in ("audio.wav", "capture.json", "engine_state.json", "features.json", "summary.md",
+                      "spectrogram.png", "waveform.png", "features.png", "selfsimilarity.png", "stereo_rhythm.png"):
+                self.assertTrue((a / f).exists(), f)
+            out = cmp.compare(str(a), str(b), "unittest")
+            rows = {r["metric"]: r for r in json.loads((out / "diff.json").read_text())["rows"]}
+            self.assertTrue(rows["click onsets per s"]["meaningful"])     # muting clicks removes clicks
+            self.assertLess(rows["click onsets per s"]["b"], rows["click onsets per s"]["a"])
+        finally:
+            import shutil
+            for d in (a, b):
+                shutil.rmtree(d, ignore_errors=True)
+            shutil.rmtree(out, ignore_errors=True)
+
+
+class TestLiveTap(unittest.TestCase):
+    def test_live_capture_through_shared_memory(self):
+        from sonic_bin.config import defaults
+        from sonic_bin.ears import capture, tap
+        from sonic_bin.engine.audio import Engine, NullStream
+        from sonic_bin.engine.piece import PieceInstance
+        from sonic_bin.osc.sender import EventPump
+        tmp = Path(tempfile.mkdtemp())
+        old_dir, old_file = tap.EARS_DIR, tap.LIVE_FILE
+        tap.EARS_DIR, tap.LIVE_FILE = tmp, tmp / "live.json"            # never disturb a running sonic-bin
+        cfg = defaults()
+        eng = Engine(SR, 4096, cfg["safety"])
+        stream = NullStream(eng, cfg["audio"])
+        pump = EventPump(eng, stream, dict(cfg["osc"]), None)
+        lt = tap.LiveTap(eng)
+        try:
+            stream.start()
+            pump.start()
+            lt.start(pump)
+            eng.commands.push("play", PieceInstance("test_pattern", None, SR, cfg["safety"]))
+            time.sleep(0.6)
+            cap = capture.from_live(3.0, progress=False)
+            self.assertAlmostEqual(cap.seconds, 3.0, delta=0.01)
+            self.assertEqual(cap.state_start["piece"]["name"], "test_pattern")
+            F = fx.analyse(cap.audio, cap.sr, cap.events)
+            ce = F["summary"]["cause_effect"]
+            self.assertGreater(ce["scheduled"], 30)
+            self.assertEqual(ce["heard_as_onsets"], ce["scheduled"])     # live events line up with the audio
+            heard = np.array([o["t"] for o in F["onsets"]])
+            clicks = [e["t"] for e in cap.events if e["kind"] == "onset" and e["layer_name"] == "clicks"]
+            self.assertLess(max(np.min(np.abs(heard - t)) for t in clicks), 2 / SR)
+            med, worst = stream.load_stats()
+            self.assertLess(worst, 0.5)                                    # the tap costs the audio thread nothing visible
+        finally:
+            lt.stop()
+            pump.stop()
+            stream.stop()
+            tap.EARS_DIR, tap.LIVE_FILE = old_dir, old_file
+        self.assertFalse((tmp / "live.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

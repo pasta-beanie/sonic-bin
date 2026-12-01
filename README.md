@@ -83,6 +83,7 @@ The terminal accepts the same keys (except M, F and H) as a backup.
 - **`docs/touchdesigner.md`**: setting up TouchDesigner to receive the OSC.
 - **`IDEAS.md`**: the backlog of ideas and suggestions, with where each fits.
 - **`renders/`**: recordings of each piece.
+- **`ears/` and `docs/ears.md`**: how Claude listens. While sonic-bin runs, `python3 -m sonic_bin.ears listen --seconds 20` captures what it is playing. Each listen leaves pictures, measurements and a plain-language description in `ears/sessions/`.
 - **`logs/sonic-bin.log`**: what happened, for when something goes wrong.
 
 ## Giving feedback

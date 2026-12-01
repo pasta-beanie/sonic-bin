@@ -1,0 +1,67 @@
+"""Ears command line.
+
+  python -m sonic_bin.ears listen --seconds 20              listen to the running engine
+  python -m sonic_bin.ears listen --offline primes --seconds 20 [--seed 3] [--skip 10] [--solo p2,p3]
+  python -m sonic_bin.ears listen --wav some.wav
+  python -m sonic_bin.ears compare A B                      A, B: session folders, 'latest', 'previous' or part of a name
+  python -m sonic_bin.ears ls
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="python -m sonic_bin.ears")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    li = sub.add_parser("listen", help="capture and analyse")
+    li.add_argument("--seconds", type=float, default=20.0)
+    li.add_argument("--offline", metavar="PIECE", help="render this piece through the engine instead of listening live")
+    li.add_argument("--seed", type=int)
+    li.add_argument("--skip", type=float, default=0.0, help="offline: seconds of the piece to skip first")
+    li.add_argument("--solo", help="offline: comma-separated layers to solo")
+    li.add_argument("--mute", help="offline: comma-separated layers to mute")
+    li.add_argument("--wav", help="analyse a WAV file instead")
+    li.add_argument("--name", help="label for the session folder")
+    li.add_argument("--no-images", action="store_true")
+    co = sub.add_parser("compare", help="compare two sessions")
+    co.add_argument("a")
+    co.add_argument("b")
+    co.add_argument("--name")
+    sub.add_parser("ls", help="list sessions")
+    args = ap.parse_args(argv)
+
+    if args.cmd == "listen":
+        from . import capture, session
+        if args.wav:
+            cap = capture.from_wav(args.wav)
+        elif args.offline:
+            solo = args.solo.split(",") if args.solo else None
+            mutes = args.mute.split(",") if args.mute else ()
+            cap = capture.from_offline(args.offline, args.seconds, seed=args.seed, solo=solo, mutes=mutes, skip=args.skip)
+        else:
+            try:
+                cap = capture.from_live(args.seconds)
+            except RuntimeError as ex:
+                print(f"ears: {ex}")
+                return 1
+        out = session.save(cap, args.name, images=not args.no_images)
+        print(f"ears: {cap.label} ({cap.source}, {cap.seconds:.1f} s) -> {out}")
+        print((out / "summary.md").read_text())
+        return 0
+    if args.cmd == "compare":
+        from .compare import compare
+        out = compare(args.a, args.b, args.name)
+        print(f"ears: comparison -> {out}")
+        print((out / "compare.md").read_text())
+        return 0
+    if args.cmd == "ls":
+        from .session import SESSIONS
+        for d in sorted(SESSIONS.glob("*")):
+            print(d.name)
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

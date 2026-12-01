@@ -150,9 +150,12 @@ class TestLatencyCompensation(unittest.TestCase):
         got = lis.of("/sonicbin/step")
         err = [g[0] - (t0 + (e[0] + eng.latency) / SR) for g, e in zip(got, evs)]
         err = np.abs(np.array(err))
-        self.assertLess(float(np.median(err)), 0.002)
-        self.assertLess(float(np.percentile(err, 95)), 0.005)
-        self.assertLess(float(err.max()), 0.017)              # rare OS jitter stays under one 60 fps frame
+        # on failure, say whether the sender was late or the test's own receiver was
+        why = (f"worst arrival {1000 * err.max():.1f} ms at message {int(err.argmax())}/{len(err)}; "
+               f"sender lateness max {1000 * pump.lateness_max:.1f} ms")
+        self.assertLess(float(np.median(err)), 0.002, why)
+        self.assertLess(float(np.percentile(err, 95)), 0.005, why)
+        self.assertLess(float(err.max()), 0.017, why)         # rare OS jitter stays under one 60 fps frame
 
     def test_visual_offset(self):
         eng, stream, pump, lis = live_run(1.5, latency=0.020, offset_ms=25.0)
