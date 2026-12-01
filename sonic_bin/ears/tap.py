@@ -118,6 +118,8 @@ def engine_state(engine, extra: dict | None = None) -> dict:
             "section": (engine.sec_idx, p.sections[engine.sec_idx][0]) if p.sections else None,
             "params": piece_params(p.module),
         }
+    if getattr(engine, "cyber", None) is not None:
+        st["cyber"] = engine.cyber.state()
     if extra:
         st.update(extra)
     return st

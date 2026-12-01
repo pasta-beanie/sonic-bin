@@ -53,7 +53,8 @@ def save(cap, name: str | None = None, images: bool = True) -> Path:
     wavfile.write(out / "audio.wav", cap.sr, cap.audio.astype(np.float32))
     (out / "capture.json").write_text(json.dumps(_jsonable({
         "source": cap.source, "label": cap.label, "sr": cap.sr, "seconds": cap.seconds,
-        "events": cap.events, "state_start": cap.state_start, "state_end": cap.state_end}), indent=1))
+        "events": cap.events, "state_start": cap.state_start, "state_end": cap.state_end,
+        "cyber": cap.notes.get("cyber")})))
     if cap.state_start is not None:
         (out / "engine_state.json").write_text(json.dumps(_jsonable({"start": cap.state_start, "end": cap.state_end}), indent=1))
     F = analyse(cap.audio, cap.sr, cap.events if cap.source != "wav" else None)

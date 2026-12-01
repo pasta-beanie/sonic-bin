@@ -22,7 +22,8 @@ DEFAULTS: dict = {
         "panic_fade_ms": 20.0,
     },
     "osc": {"enabled": True, "host": "127.0.0.1", "port": 7000, "visual_offset_ms": 0.0,
-            "level_rate_hz": 60.0, "state_resend_s": 2.0, "chop_mirror": True, "chop_port": 7001, "pulse_ms": 20.0},
+            "level_rate_hz": 60.0, "state_resend_s": 2.0, "chop_mirror": True, "chop_port": 7002, "pulse_ms": 20.0},
+    "cyber": {"enabled": True, "osc_in_enabled": False, "osc_in_port": 7001},
     "gui": {"enabled": True, "fullscreen": False, "width": 1280, "height": 720, "fps": 60, "accent": ""},
     "performance": {"start_piece": "", "autoplay": True, "auto_advance": False},
 }

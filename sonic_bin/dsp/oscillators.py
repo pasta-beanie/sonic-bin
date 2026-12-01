@@ -87,6 +87,9 @@ class Tone:
         self.target = 0.0
         self.step = 0.0           # amp change per sample while ramping
         self.gl, self.gr = pan_gains(0.0)
+        self.exact = False        # position-based phase and ramps (self-regulating pieces: block-size exact)
+        self.a_sample, self.a_phase = 0, 0.0      # exact mode: phase anchor
+        self.r_sample, self.r_from = 0, 0.0       # exact mode: level-ramp anchor
         self.req_hz = 0.0         # last requested values (before the extreme-frequency rule)
         self.req_amp = 0.0
         self.changes: deque = deque()   # (sample, hz|None, amp|None, pan|None, ramp_samples, phase_r|None)
@@ -104,8 +107,24 @@ class Tone:
     def silent(self) -> bool:
         return self.amp == 0.0 and self.target == 0.0 and not self.changes
 
+    def _phase_at(self, t: int) -> float:
+        return (self.a_phase + (t - self.a_sample) * (self.hz / self.sr)) % 1.0
+
+    def _amp_at(self, t: int) -> float:
+        if self.step <= 0 or self.r_from == self.target:
+            return self.target if self.step <= 0 else self.r_from
+        v = self.r_from + math.copysign(self.step * (t - self.r_sample), self.target - self.r_from)
+        return min(v, self.target) if self.target > self.r_from else max(v, self.target)
+
     def _apply(self, c):
-        _, hz, amp, pan, ramp, phase_r = c
+        cs, hz, amp, pan, ramp, phase_r = c
+        if self.exact:
+            # re-anchor at the change sample, from the values the tone has exactly there
+            if hz is not None:
+                self.a_phase = self._phase_at(cs)
+                self.a_sample = cs
+            if amp is not None:
+                self.amp = self._amp_at(cs)
         if hz is not None:
             self.hz = float(hz)
         if pan is not None:
@@ -119,6 +138,7 @@ class Tone:
                 self.step = 0.0
             else:
                 self.step = abs(self.target - self.amp) / ramp
+            self.r_sample, self.r_from = cs, self.amp
 
     def render(self, mix: np.ndarray, bstart: int, n: int, gain: float, s1: np.ndarray, s2: np.ndarray) -> None:
         pos = 0
@@ -136,9 +156,21 @@ class Tone:
                 pos = seg_end
                 continue
             ph = s1[:m]
-            np.multiply(IDX[:m], inc, out=ph)
-            ph += self.phase
-            amps = ramp_values(self.amp, self.target, self.step, m, s2)
+            if self.exact:
+                t0 = bstart + pos
+                np.multiply(IDX[:m] + float(t0 - self.a_sample), inc, out=ph)
+                ph += self.a_phase
+                amps = s2[:m]
+                if self.step <= 0 or self.r_from == self.target:
+                    amps.fill(self.target if self.step <= 0 else self.r_from)
+                else:
+                    np.multiply(IDX[1:m + 1] + float(t0 - self.r_sample), math.copysign(self.step, self.target - self.r_from), out=amps)
+                    amps += self.r_from
+                    (np.minimum if self.target > self.r_from else np.maximum)(amps, self.target, out=amps)
+            else:
+                np.multiply(IDX[:m], inc, out=ph)
+                ph += self.phase
+                amps = ramp_values(self.amp, self.target, self.step, m, s2)
             if self.phase_r == 0.0:
                 _wave(ph, self.wave, self.duty, ph)
                 ph *= amps

@@ -5,7 +5,8 @@ accent. Shows piece / seed / BPM / section, a step grid per layer, the live
 bit pattern, a thin stereo level meter, an oscilloscope and a spectrum strip.
 
 Keys: Space play/stop · 1-9 piece (next bar) · <- -> section · R new seed ·
-      M mute menu · P panic · F fullscreen · H hide text · A auto-advance · Esc quit
+      M mute menu · P panic · F fullscreen · H hide text · A auto-advance ·
+      Z freeze self-regulation · X reset it to defaults · Esc quit
 """
 from __future__ import annotations
 
@@ -284,6 +285,13 @@ class Renderer:
                 self.text(surf, f"{d}", tx, y + sp + 8, max(9, fs - 3), gray(0.4), "tr" if d == 0 else "tl")
         y += int(sp + fs * 2.2)
 
+        # cybernetics panel (pieces that listen to themselves) ------------------------------
+        cyb = snap.get("cyber")
+        if cyb:
+            ph = int(H * 0.17)
+            self._cyber_panel(surf, cyb, (m, y, W - 2 * m, ph), hide, fs, acc)
+            y += ph + int(fs * 1.0)
+
         # scope + spectrum ---------------------------------------------------------------------
         warn = [] if hide else (snap.get("warn") or [])
         foot = 0 if hide else int(fs * (3.6 if warn else 2.2))
@@ -372,6 +380,66 @@ class Renderer:
                 self.text(surf, lab, tx + 2, y + h - 3, max(9, fs - 3), gray(0.4), "bl")
         if not hide:
             self.text(surf, "spectrum", x + 4, y + 3, max(9, fs - 3), gray(0.4))
+
+    def _cyber_panel(self, surf, cyb, box, hide, fs, acc):
+        """Sensors (bar + target band), effectors (small bars), 60 s tension line with step changes."""
+        pg = self.pg
+        x, y, w, h = box
+        small = max(9, fs - 3)
+        colw = w // 3
+        # sensors
+        sens = cyb.get("sensors", {})
+        tg = cyb.get("targets", {})
+        names = list(sens)
+        rowh = h / max(1, len(names))
+        lab = 0 if hide else int(fs * 6)
+        for i, name in enumerate(names):
+            ry = int(y + i * rowh + rowh / 2)
+            if not hide:
+                self.text(surf, name, x, ry - small // 2 - 1, small, gray(0.55))
+            x0, x1 = x + lab, x + colw - fs
+            pg.draw.line(surf, gray(0.2), (x0, ry), (x1, ry), 1)
+            v = max(0.0, min(1.0, sens[name]))
+            pg.draw.line(surf, WHITE, (x0, ry), (int(x0 + v * (x1 - x0)), ry), 3)
+            if name in tg:
+                t, tol = tg[name]
+                a, b = int(x0 + max(0, t - tol) * (x1 - x0)), int(x0 + min(1, t + tol) * (x1 - x0))
+                inside = abs(v - t) <= tol
+                col = gray(0.7) if inside else acc
+                pg.draw.line(surf, col, (a, ry - 5), (a, ry + 5), 1)
+                pg.draw.line(surf, col, (b, ry - 5), (b, ry + 5), 1)
+                pg.draw.line(surf, col, (a, ry - 5), (b, ry - 5), 1)
+        # effectors
+        effs = cyb.get("effectors", {})
+        ex = x + colw
+        n = max(1, len(effs))
+        rowh2 = h / n
+        lab2 = 0 if hide else int(fs * 8)
+        for i, (name, v) in enumerate(effs.items()):
+            ry = int(y + i * rowh2 + rowh2 / 2)
+            if not hide:
+                self.text(surf, name[:14], ex, ry - small // 2 - 1, small, gray(0.55))
+            x0, x1 = ex + lab2, ex + colw - fs
+            pg.draw.rect(surf, gray(0.25), (x0, ry - 2, x1 - x0, 5), 1)
+            pg.draw.rect(surf, gray(0.8), (x0, ry - 2, max(1, int(v * (x1 - x0))), 5), 0)
+        # tension over the last 60 s
+        tx, tw = x + 2 * colw, colw
+        pg.draw.rect(surf, gray(0.3), (tx, y, tw, h), 1)
+        ten = cyb.get("tension", [])
+        if len(ten) > 1:
+            pts = [(tx + 1 + (tw - 2) * (1 - (len(ten) - 1 - k) * 0.2 / 60), y + h - 2 - v * (h - 4))
+                   for k, v in enumerate(ten)]
+            pts = [(max(tx + 1, px), py) for px, py in pts]
+            pg.draw.lines(surf, WHITE, False, pts, 1)
+        for ago in cyb.get("marks", []):
+            mx = int(tx + tw - 1 - ago / 60 * (tw - 2))
+            pg.draw.line(surf, acc, (mx, y + 1), (mx, y + h - 2), 1)
+        if not hide:
+            state = "FROZEN" if cyb.get("frozen") else ("RESET" if cyb.get("resetting") else "")
+            self.text(surf, "tension 60 s" + (f"   {state}" if state else ""), tx + 4, y + 3, small, gray(0.5))
+            last = cyb.get("last", "")
+            if last:
+                self.text(surf, last[:int(tw / (small * 0.62))], tx + 4, y + h - small - 3, small, gray(0.5))
 
     def _mute_menu(self, surf, st, fm, fs, acc):
         pg = self.pg
@@ -522,6 +590,10 @@ def main(to_gui, from_gui, cfg: dict, max_frames: int | None = None):
                     send(("panic",))
                 elif k == pygame.K_a:
                     send(("auto",))
+                elif k == pygame.K_z:
+                    send(("freeze",))
+                elif k == pygame.K_x:
+                    send(("reset",))
                 elif k == pygame.K_h:
                     ui["hide"] = not ui["hide"]
                 elif k == pygame.K_f:

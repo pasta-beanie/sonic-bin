@@ -38,7 +38,7 @@ class OscOut:
         self.host, self.port = cfg["host"], int(cfg["port"])
         self.client = SimpleUDPClient(self.host, self.port)
         self.mirror = bool(cfg.get("chop_mirror", True))
-        self.mirror_port = int(cfg.get("chop_port", self.port + 1))
+        self.mirror_port = int(cfg.get("chop_port", self.port + 2))
         self.client2 = (SimpleUDPClient(self.host, self.mirror_port)
                         if self.mirror and self.mirror_port != self.port else self.client)
         self.pulse_s = float(cfg.get("pulse_ms", 20.0)) / 1000.0
@@ -195,6 +195,25 @@ class EventPump(threading.Thread):
             self._send("/sonicbin/cut", [int(ev[2])])
             if mirror:
                 self._send("/sonicbin/chop/cut", [int(ev[2])])
+        elif kind == "sensor":
+            self._send("/sonicbin/sensor", [str(ev[2]), float(ev[3])])
+            if mirror:
+                self._send("/sonicbin/chop/sensor/" + str(ev[2]).replace(".", "_"), [float(ev[3])])
+        elif kind == "effector":
+            self._send("/sonicbin/effector", [str(ev[2]), float(ev[3])])
+            if mirror:
+                self._send("/sonicbin/chop/effector/" + str(ev[2]).replace(":", "_"), [float(ev[3])])
+        elif kind == "target":
+            self._send("/sonicbin/target", [str(ev[2]), float(ev[3])])
+        elif kind == "stepchange":
+            self._send("/sonicbin/stepchange", [str(ev[2])])
+            if mirror:
+                self._send("/sonicbin/chop/stepchange", [1.0])
+                self._push(time.perf_counter() + self.osc.pulse_s, ("raw", "/sonicbin/chop/stepchange", [0.0]))
+        elif kind == "state":
+            self._send("/sonicbin/state", [float(ev[2])])
+            if mirror:
+                self._send("/sonicbin/chop/tension", [float(ev[2])])
         elif kind == "piece":
             self.state["piece"] = [str(ev[2]), int(ev[3]), float(ev[4])]
             self._last_freq.clear()

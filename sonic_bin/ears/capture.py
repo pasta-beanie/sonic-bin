@@ -52,7 +52,31 @@ def _event_dict(e, t0_engine: int, latency: int, sr: int) -> dict:
         d.update(on=args[0])
     elif kind == "piece":
         d.update(name=args[0], seed=args[1], bpm=args[2])
+    elif kind in ("sensor", "effector", "target"):
+        d.update(name=args[0], value=args[1])
+    elif kind == "stepchange":
+        d.update(regulator=args[0])
+    elif kind == "state":
+        d.update(tension=args[0])
     return d
+
+
+CYBER_KINDS = ("sensor", "effector", "target", "state")
+
+
+def split_cyber(events: list) -> tuple[list, dict]:
+    """Musical events stay a list; the 25 Hz control streams become compact series
+    {"sensor": {name: [[t, v], ...]}, "effector": {...}, "target": {...}, "tension": [[t, v], ...]}."""
+    keep, series = [], {"sensor": {}, "effector": {}, "target": {}, "tension": []}
+    for e in events:
+        k = e["kind"]
+        if k == "state":
+            series["tension"].append([round(e["t"], 3), e["tension"]])
+        elif k in CYBER_KINDS:
+            series[k].setdefault(e["name"], []).append([round(e["t"], 3), e["value"]])
+        else:
+            keep.append(e)
+    return keep, (series if series["tension"] or series["sensor"] else {})
 
 
 def from_live(seconds: float, progress=True) -> Capture:
@@ -89,8 +113,9 @@ def from_live(seconds: float, progress=True) -> Capture:
     audio = np.concatenate(chunks)[:need]
     events = [_event_dict(e, e_out0, latency, c.sr) for e in raw]
     events = [e for e in events if 0 <= e["t"] < len(audio) / c.sr]
+    events, cyb = split_cyber(events)
     name = (st0.get("piece") or {}).get("name", "live")
-    return Capture(audio, c.sr, "live", name, events, st0, st1)
+    return Capture(audio, c.sr, "live", name, events, st0, st1, notes={"cyber": cyb} if cyb else {})
 
 
 def from_offline(piece: str, seconds: float, seed=None, solo=None, mutes=(), skip: float = 0.0) -> Capture:
@@ -104,9 +129,10 @@ def from_offline(piece: str, seconds: float, seed=None, solo=None, mutes=(), ski
     audio = r.audio[start:]
     events = [_event_dict(e, start, r.latency, sr) for e in r.events]
     events = [e for e in events if 0 <= e["t"] < len(audio) / sr]
+    events, cyb = split_cyber(events)
     st = engine_state(r.engine, {"device": "offline render", "solo": list(solo or []), "skip": skip})
     label = r.engine.piece.name + (f"[{','.join(solo)}]" if solo else "")
-    return Capture(audio.astype(np.float32), sr, "offline", label, events, st, st)
+    return Capture(audio.astype(np.float32), sr, "offline", label, events, st, st, notes={"cyber": cyb} if cyb else {})
 
 
 def from_wav(path: str) -> Capture:
@@ -131,4 +157,6 @@ def from_session(path) -> Capture:
     cap.source, cap.label = meta["source"], meta["label"]
     cap.events = meta["events"]
     cap.state_start, cap.state_end = meta.get("state_start"), meta.get("state_end")
+    if meta.get("cyber"):
+        cap.notes["cyber"] = meta["cyber"]
     return cap

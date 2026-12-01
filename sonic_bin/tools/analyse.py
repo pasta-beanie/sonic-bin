@@ -231,9 +231,12 @@ def determinism(piece, seconds=10.0, seed=None) -> dict:
     b = render(piece, seconds, seed=seed, capture_pre=False)
     c = render(piece, seconds, seed=seed, block=256, capture_pre=False)
     d = render(piece, seconds, seed=(a.engine.piece.seed + 1), capture_pre=False)
+    # events are compared by time: their emission order can differ between block sizes
+    # (control-loop messages interleave differently) without anything sounding different
+    key = lambda e: (e[0], str(e[1:]))
     same = bool(np.array_equal(a.audio, b.audio)) and a.events == b.events
     blockdiff = float(np.max(np.abs(a.audio.astype(np.float64) - c.audio)))
-    ev_same = [e for e in a.events] == [e for e in c.events]
+    ev_same = sorted(a.events, key=key) == sorted(c.events, key=key)
     other_seed_differs = not np.array_equal(a.audio, d.audio)
     return {"identical": same, "block_size_max_diff": blockdiff, "block_size_events_same": ev_same,
             "other_seed_differs": other_seed_differs}

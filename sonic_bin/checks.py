@@ -96,7 +96,7 @@ def osc(cfg: dict) -> list[Check]:
     if not o.get("enabled", True):
         return [Check("warn", "osc: switched off in config.toml")]
     host, port = str(o["host"]), int(o["port"])
-    ports = [port] + ([int(o.get("chop_port", port + 1))] if o.get("chop_mirror", True) else [])
+    ports = [port] + ([int(o.get("chop_port", port + 2))] if o.get("chop_mirror", True) else [])
     bad = [p for p in ports if not 1 <= p <= 65535]
     if bad:
         o["enabled"] = False

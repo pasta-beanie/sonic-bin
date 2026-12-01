@@ -1,0 +1,64 @@
+# Self-regulation (Phase 6): the instrument that listens to itself
+
+Pieces with a `TARGETS` block (now **homeostat** and **test_pattern_cyber**) listen to their own sound 25 times a second. They measure it, and move their own parameters to keep the sound near what they want. The design follows Ashby's homeostat: when a regulator fails for too long, its wiring changes at random until something works.
+
+## The loop
+
+1. **Sensors.** Each sensor reads the most recent sound, both the whole mix and each layer on its own, and reports a value from 0 to 1:
+
+   | sensor | what it measures |
+   |---|---|
+   | `loudness` | level |
+   | `density` | events per second; sustained chords don't count as events |
+   | `brightness` | the spectral centre, on a log scale from 100 Hz to 10 kHz |
+   | `roughness` | how dissonant the strongest partials are |
+   | `silence` | how much of the recent past is near-silent |
+   | `novelty` | how different the sound is from its recent average |
+
+2. **Targets.** Each regulated sensor has a target and a tolerance band, set at the top of the piece.
+3. **Effectors.** These are the parameters the piece allows to move, for example click probability, tone length, filter cutoff, delay feedback or chord level.
+   - Each has a default, hard minimum and maximum values, and a maximum speed.
+   - Limits are enforced in one place, `sonic_bin/cyber/effectors.py`.
+   - Engine-level effectors (tempo, delay, filter, layer gains) also have absolute limits that no piece can widen. For example, delay feedback can never exceed 0.85.
+4. **Regulators.** A regulator steers one effector to bring one sensor back into its band.
+   - It acts in proportion to how far out the sensor is, plus a slow pull that builds up over time.
+   - It ignores small errors, and only lets go once well inside the band.
+   - Effector speed limits turn corrections into gestures over seconds rather than jumps.
+5. **Step changes (ultrastability).** If a sensor stays outside its band for too long (`ULTRASTABLE_AFTER_S`), its regulator is rewired at random, using the seed:
+   - another effector
+   - a reversed direction
+   - a stronger or weaker response
+
+   These are the ruptures. Every one is logged and sent over OSC.
+6. **Disturbances.** At a seeded rate, the controller deliberately knocks the system: a noise burst, a register jump, a forced silence, or a kick to an effector. The system never fully stops.
+7. **Safety dampers.** If an effector sits at its limit for 30 s, or a regulator keeps overshooting back and forth, that regulator's gains are halved and the event is logged.
+
+## Timing and determinism
+
+The loop runs on the music's own clock. Tick *k* hears the sound up to sample T, and its corrections take effect exactly 200 ms of music time later. Live, ticks are computed in their own thread, long before they are needed; offline they run inline. So the same piece and seed behave identically live and offline. A live tick that arrives late is counted and logged; none have so far.
+
+## Keys
+
+- **Z**: freeze. Every effector holds its value; press again to release.
+- **X**: reset. Every effector glides back to the piece's defaults over 4 s.
+
+## Making a piece self-regulating
+
+At the top of the piece file, add a `TARGETS`, `EFFECTORS` and `REGULATORS` block. Optionally add `REWIRE_CANDIDATES`, `ULTRASTABLE_AFTER_S`, `DISTURBANCES_PER_MINUTE`, `DISTURBANCE_KINDS` and `SENSOR_SMOOTHING_S`. In the piece's code, read the moving values with `p.fx["name"]`, and the current disturbance with `p.disturbance["register"]`. `homeostat.py` is the reference.
+
+## OSC
+
+Sensor, target, effector, step-change and tension messages are listed in `docs/touchdesigner.md`. An OSC input on port 7001 for `/td/...` values is built but switched off (`[cyber] osc_in_enabled`); Phase 7 turns it into sensors.
+
+## Checked by tests
+
+`tests/test_cyber.py` covers:
+- sensors on known signals
+- settling into the target bands, and recovery after disturbances
+- no effector ever outside its limits or faster than its speed, even with absurd gains and a disturbance every second
+- step changes on time and reproducible for the same seed
+- both dampers
+- freeze and reset
+- live thread mode identical to offline
+- audio-callback cost
+- the cyber code being off for pieces without `TARGETS`

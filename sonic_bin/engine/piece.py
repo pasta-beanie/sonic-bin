@@ -86,6 +86,10 @@ class PieceInstance:
         lo = safety["low_freq_limit"]
         self.freq_limits = (lo, hi)
         self.extreme_gain = 10.0 ** (safety["extreme_freq_gain_db"] / 20.0)
+        from ..cyber.regulator import CyberSpec
+        self.cyber_spec = CyberSpec.from_module(m)
+        if self.cyber_spec is not None and self.cyber_spec.disturbance_rate > 0 and "burst" in self.cyber_spec.disturbances:
+            self.layer("disturbance")           # declared now so layer numbers stay stable
         self.handlers = {"step": getattr(m, "step", None)}
         for g in self.grids:
             self.handlers[g] = getattr(m, f"on_{g}", None)
@@ -216,6 +220,7 @@ class Context:
         t = e.tones.get(key)
         if t is None:
             t = Tone(L, self.sr, wave, duty)
+            t.exact = e.cyber is not None       # self-regulating pieces: exact at any block size
             e.tones[key] = t
         at = self.now + int(delay)
         # remember the requested (pre-safety) values so the high/low level rule
@@ -240,6 +245,22 @@ class Context:
         e.bus.add_cut(a, a + n)
         e.events.emit((a, "cut", 1))
         e.events.emit((a + n, "cut", 0))
+
+    @property
+    def fx(self):
+        """Current effector values (read-only). Set by the regulators, never by the piece."""
+        import types as _t
+        return _t.MappingProxyType(self._engine.fx)
+
+    @property
+    def disturbance(self) -> dict:
+        """Current disturbance values, e.g. {'register': +12.0} semitones, decaying to 0."""
+        return dict(self._engine.disturb)
+
+    def sensor(self, name: str, default: float = 0.0) -> float:
+        """Latest sensor value (0-1) as the controller last heard it."""
+        cy = self._engine.cyber
+        return default if cy is None else cy.bus.get(name, default)
 
     def bits(self, s: str):
         """Publish the current binary pattern (shown in the GUI, sent over OSC)."""

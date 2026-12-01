@@ -7,7 +7,7 @@ There are two streams on two ports. Use either one or both:
 | Port | What | Receive with |
 |------|------|--------------|
 | **7000** | The full messages (several values each, plus text) | **OSC In DAT** |
-| **7001** | Single-value mirrors, one value per address, so each becomes its own CHOP channel | **OSC In CHOP** |
+| **7002** | Single-value mirrors, one value per address, so each becomes its own CHOP channel | **OSC In CHOP** |
 
 Both ports and the target host are set in `config.toml` under `[osc]`.
 
@@ -20,20 +20,20 @@ Both ports and the target host are set in `config.toml` under `[osc]`.
 **Another computer on the network:**
 1. Find the TouchDesigner machine's IP address (Windows: `ipconfig`; macOS: System Settings → Network). It looks like `192.168.1.42`.
 2. In `config.toml` on the sonic-bin machine, set `host = "192.168.1.42"` under `[osc]`.
-3. On the TouchDesigner machine, allow incoming UDP on ports 7000 and 7001 through the firewall. Windows usually asks the first time TouchDesigner opens the port; choose Allow on private networks.
-4. Restart sonic-bin. The terminal shows `OSC -> 192.168.1.42:7000 / 7001`.
+3. On the TouchDesigner machine, allow incoming UDP on ports 7000 and 7002 through the firewall. Windows usually asks the first time TouchDesigner opens the port; choose Allow on private networks.
+4. Restart sonic-bin. The terminal shows `OSC -> 192.168.1.42:7000 / 7002`.
 
 **No audio, OSC only** (useful while building a patch): `python3 run.py --device none` runs the engine silently in real time and sends all OSC as normal.
 
 ---
 
-## 2. OSC In CHOP (port 7001): the quick route
+## 2. OSC In CHOP (port 7002): the quick route
 
 1. Add an **OSC In CHOP**.
-2. Set **Network Port** to `7001` and make sure **Active** is on.
+2. Set **Network Port** to `7002` and make sure **Active** is on.
 3. Start sonic-bin. Channels appear as messages arrive, one per address under `/sonicbin/chop/`. TouchDesigner derives the channel names from the addresses, so use the exact names shown in the CHOP's viewer.
 
-| Address (port 7001) | Value | Use it for |
+| Address (port 7002) | Value | Use it for |
 |---|---|---|
 | `/sonicbin/chop/onset0`, `onset1`, … | velocity on each hit, then back to `0` after 20 ms | one **pulse channel per layer**: flashes, triggers |
 | `/sonicbin/chop/step` | step in bar, `0`–`15` | grid position |
@@ -105,6 +105,20 @@ If the function name or arguments in your TouchDesigner build differ, keep the b
 | `/sonicbin/cut` | on `int` (1 / 0) | start and end of a silence cut |
 | `/sonicbin/piece` | name `string`, seed `int`, bpm `float` | piece start, tempo change |
 
+### Self-regulation messages (cyber pieces: homeostat, test_pattern_cyber)
+
+| Address | Values | When |
+|---|---|---|
+| `/sonicbin/sensor` | name `string`, value `float` 0–1 | about 25/s for the master sensors (`loudness`, `density`, `brightness`, `roughness`, `silence`, `novelty`), about 12/s for per-layer ones (`<layer>.<sensor>`, e.g. `clicks.density`) |
+| `/sonicbin/target` | name `string`, value `float` | when a piece starts (the sensor's target) |
+| `/sonicbin/effector` | name `string`, value `float` | about 25/s: every parameter the instrument is moving (in its own units) |
+| `/sonicbin/stepchange` | regulator `string` | each time a failing regulator is rewired at random: the moments to make visuals rupture |
+| `/sonicbin/state` | tension `float` 0–1 | about 25/s: 0 = settled on every target, 1 = far from all of them |
+
+On port 7002 (CHOP) the same arrive as single channels: `/sonicbin/chop/sensor/<name>` (dots become `_`), `/sonicbin/chop/effector/<name>` (colons become `_`), `/sonicbin/chop/tension`, and `/sonicbin/chop/stepchange` (a pulse: 1, then 0 after 20 ms).
+
+Port **7001** is reserved for messages coming *back* from TouchDesigner (Phase 7).
+
 `piece`, `section` and `bits` are also repeated every 2 seconds (`state_resend_s`). A patch opened mid-performance catches up within 2 seconds.
 
 ---
@@ -122,7 +136,7 @@ To check sync: watch a pulse channel flash against the `test_pattern` clicks, wh
 ## 5. Troubleshooting
 
 - **Nothing arrives:**
-  1. Check that **Active** is on and the port matches (7000 for the DAT, 7001 for the CHOP).
+  1. Check that **Active** is on and the port matches (7000 for the DAT, 7002 for the CHOP).
   2. Check that sonic-bin's terminal shows the right host.
   3. On another machine, check the firewall.
 - **"Address already in use" in TouchDesigner:** another program has the port. Pick other ports in `config.toml` (`port`, `chop_port`) and in TouchDesigner.

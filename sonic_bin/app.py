@@ -105,6 +105,12 @@ class Session:
         self.stream = NullStream(self.engine, a) if silent else AudioStream(self.engine, a)
         self.pump = None
         self.reloader = Reloader(self.sr, cfg["safety"])
+        cy = cfg.get("cyber", {})
+        self.engine.cyber_enabled = bool(cy.get("enabled", True))
+        self.engine.cyber_inline = False        # live: control ticks run in their own thread
+        self.osc_in = None
+        self._cyber_log_seen = 0
+        self._cyber_obj = None
         self.setlist = setlist_mod.load()
         self._setlist_mtime = setlist_mod.mtime()
         self._setlist_t = time.time()
@@ -151,6 +157,7 @@ class Session:
                 PieceInstance(name, None, self.sr, self.cfg["safety"])
             except BaseException:
                 log.exception("piece %s fails to load", name)
+        self._start_cyber()                     # the control process is ready before the music starts
         self.calm_gc()
         self.stream.start()
         self.t_audio_start = time.perf_counter()
@@ -191,6 +198,45 @@ class Session:
         except Exception:
             log.exception("Ears live tap unavailable")
             self.ears = None
+
+    def _start_cyber(self):
+        """Live control loop: its own process (own Python), reading the sound from shared memory."""
+        self.cyber_link = None
+        if self.engine.cyber_enabled:
+            from .cyber.process import CyberLink
+            try:
+                self.cyber_link = CyberLink(self.engine)
+                self.cyber_link.start()
+            except Exception:
+                log.exception("control process failed to start; self-regulating pieces play on defaults")
+                self.engine.cyber_enabled = False
+        cy = self.cfg.get("cyber", {})
+        if cy.get("osc_in_enabled"):
+            from .cyber.osc_in import OscIn
+            from .cyber.sensors import SensorBus
+            self.td_bus = SensorBus()
+            self.osc_in = OscIn(self.td_bus, int(cy.get("osc_in_port", 7001)))
+            if not self.osc_in.start():
+                self.osc_in = None
+
+    def cyber_key(self, op: str):
+        """Z (freeze / release) and X (glide back to defaults over 4 s)."""
+        if self.engine.cyber is None:
+            return
+        self.engine.commands.push("cyber", op)
+        log.info("cyber %s", op)
+
+    def poll_cyber_log(self):
+        c = self.engine.cyber
+        if c is None:
+            return
+        if c is not self._cyber_obj:
+            self._cyber_obj, self._cyber_log_seen = c, set()
+        items = c.state().get("log", [])
+        for t, text in items:
+            if (t, text) not in self._cyber_log_seen:
+                self._cyber_log_seen.add((t, text))
+                log.info("cyber %.1fs: %s", t, text)
 
     def poll_reload(self):
         inst = self.reloader.poll(self.engine, self.seed)
@@ -317,6 +363,8 @@ class Session:
             self.set_mute(cmd[1], cmd[2])
         elif op == "auto":
             self.toggle_auto()
+        elif op in ("freeze", "reset"):
+            self.cyber_key(op)
         elif op == "quit":
             self.quit_requested = True
 
@@ -360,6 +408,7 @@ class Session:
                     + (f" / {self.pump.osc.mirror_port}" if self.pump and self.pump.osc and self.pump.osc.mirror else "")
                     if self.pump and self.pump.osc else "osc off"),
             "scope": e.bus.scope_tail(2048).tobytes(),
+            "cyber": self.cyber_snapshot(),
             "sr": self.sr,
         }
 
@@ -460,7 +509,19 @@ class Session:
     def total_latency_ms(self) -> float:
         return 1000 * (self.stream.output_latency_samples + self.engine.latency) / self.sr
 
+    def cyber_snapshot(self) -> dict | None:
+        c = self.engine.cyber
+        if c is None:
+            return None
+        if c.remote_state is not None:
+            d = dict(c.remote_state["gui"])
+            d["late"] = c.late
+            return d
+        return c.gui_state()
+
     def stop(self):
+        if self.osc_in is not None:
+            self.osc_in.stop()
         if getattr(self, "ears", None) is not None:
             self.ears.stop()
         if self.gui is not None:
@@ -474,6 +535,8 @@ class Session:
             time.sleep(0.01)
         time.sleep(0.05)
         self.stream.stop()
+        if getattr(self, "cyber_link", None) is not None:
+            self.cyber_link.stop()              # after the audio, so no tick is ever counted late
 
 
 def run(argv: list[str]) -> int:
@@ -486,14 +549,28 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--no-keys", action="store_true", help="ignore terminal keys")
     ap.add_argument("--no-gui", action="store_true", help="no window (terminal only)")
     ap.add_argument("--auto", action="store_true", help="start with auto-advance on (lengths from setlist.toml)")
+    ap.add_argument("--no-cyber", action="store_true", help="self-regulating pieces play on their defaults, not listening")
     args = ap.parse_args(argv)
 
     sys.setswitchinterval(0.001)     # let the audio thread get the interpreter quickly
+    gc_pauses = []
+    if os.environ.get("SONICBIN_DIAG"):
+        _gc_t = {}
+
+        def _gc_cb(phase, info):
+            if phase == "start":
+                _gc_t["s"] = time.perf_counter()
+            elif time.perf_counter() - _gc_t.get("s", 0) > 0.003:
+                gc_pauses.append((time.perf_counter(), info["generation"], time.perf_counter() - _gc_t["s"],
+                                  info.get("collected", 0)))
+        gc.callbacks.append(_gc_cb)
     cfg = config_mod.load()
     if args.device is not None:
         cfg["audio"]["device"] = args.device
     if args.auto:
         cfg["performance"]["auto_advance"] = True
+    if args.no_cyber:
+        cfg.setdefault("cyber", {})["enabled"] = False
     setup_logging()
     if args.piece and args.piece not in list_pieces():
         print(f"sonic-bin: no piece called {args.piece!r}. Pieces: {', '.join(list_pieces())}")
@@ -523,13 +600,13 @@ def run(argv: list[str]) -> int:
 
     keys = Keys(enabled=not args.no_keys)
     print()
-    print("sonic-bin — space: play/stop   p: panic   r: new seed   1-9: piece   arrows: section   a: auto-advance   esc/q: quit")
+    print("sonic-bin — space: play/stop   p: panic   r: new seed   1-9: piece   arrows: section   a: auto-advance   z: freeze   x: reset   esc/q: quit")
     print(f"output: {sess.stream.device_name}  ({1000 * sess.stream.output_latency_samples / sess.sr:.1f} ms latency)")
     print(sess.osc_line())
     if sess.warning:
         print(sess.warning)
     t_start = time.time()
-    last_line = last_poll = last_snap = 0.0
+    last_line = last_poll = last_snap = last_freeze = 0.0
     live_line = sys.stdout.isatty()
     last_state = None
     gui_was_alive = sess.gui is not None
@@ -550,6 +627,10 @@ def run(argv: list[str]) -> int:
                 sess.switch_piece(int(k) - 1)
             elif k == "a":
                 sess.toggle_auto()
+            elif k == "z":
+                sess.cyber_key("freeze")
+            elif k == "x":
+                sess.cyber_key("reset")
             now = time.time()
             if sess.gui is not None:
                 for cmd in sess.gui.commands():
@@ -558,9 +639,15 @@ def run(argv: list[str]) -> int:
                     gui_was_alive = False
                     log.warning("window closed or crashed; audio continues (terminal keys still work)")
             sess.poll_auto()
+            if now - last_freeze > 5.0:
+                # long-lived data (event logs, history) out of the garbage collector's
+                # reach, so its sweeps stay short (normal freeing is unaffected)
+                gc.freeze()
+                last_freeze = now
             if now - last_poll > 0.25:
                 sess.poll_reload()
                 sess.watchdog()
+                sess.poll_cyber_log()
                 last_poll = now
             warn = sess.check()
             if sess.gui is not None and gui_was_alive and now - last_snap > 1 / 30:
@@ -599,5 +686,22 @@ def run(argv: list[str]) -> int:
         log.info("stopped. xruns %d, callback load median %.1f%% max %.1f%%; slowest callback %.1f ms at +%.2f s",
                  sess.stream.xruns, 100 * med, 100 * mx, 1000 * sess.stream.worst,
                  sess.stream.worst_at - sess.t_audio_start)
+        sl = sess.stream.slow
+        if sl:
+            log.info("callbacks over half the block time: %d (%s)", len(sl),
+                     ", ".join(f"{1000 * d:.1f} ms at +{t - sess.t_audio_start:.1f} s" for t, d in sl[:30]))
+        else:
+            log.info("callbacks over half the block time: none")
+        for t, g, d, col in gc_pauses:
+            log.info("diag: garbage collection gen %d took %.1f ms at +%.1f s (%d freed)", g, 1000 * d,
+                     t - sess.t_audio_start, col)
+        c = sess.engine.cyber
+        if c is not None:
+            st = c.state()
+            log.info("cyber: %d ticks, %d late, tension %.2f, %d step changes, safety mute %s",
+                     st.get("ticks", c.k), c.late, st.get("tension", 0.0), st.get("step_changes", 0),
+                     sess.engine.bus.muted)
+            if c.late_at:
+                log.info("cyber: late ticks at %s s", ", ".join(f"{(s_ - c.start) / sess.sr:.1f}" for s_ in c.late_at))
         print(f"stopped. dropouts: {sess.stream.xruns}   audio thread load: median {100 * med:.1f}%, worst {100 * mx:.1f}%")
     return 0

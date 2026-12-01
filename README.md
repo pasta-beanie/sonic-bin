@@ -38,6 +38,8 @@ Useful variations:
 | **← / →** | previous / next section, on the next bar line (pieces with sections, e.g. longform) |
 | **R** | new seed: the same piece with different choices |
 | **A** | auto-advance on / off |
+| **Z** | freeze self-regulation (cyber pieces): every moving parameter holds still; Z again releases |
+| **X** | reset self-regulation: every parameter glides back to the piece's defaults over 4 s |
 | **M** | mute menu: 1–9 toggle layers, M or Esc closes |
 | **P** | **panic**: fades everything to silence in 20 ms (Space starts again) |
 | **F** | fullscreen on / off |
@@ -67,6 +69,10 @@ The terminal accepts the same keys (except M, F and H) as a backup.
 | 4 | beating | sustained sine pairs a few hertz apart, pulsing; flips between split ears and mono |
 | 5 | longform | six sections (void, grid, trains, cluster, rupture, coda) joined by hard silence cuts |
 | 6 | test_pattern | the calibration loop: tones on the beats, alternating clicks, 1–8 ms noise bursts |
+| 7 | homeostat | listens to itself: a breathing just-intonation chord with sparse clicks, grains and air in a feedback delay, keeping density, brightness, loudness, silence and roughness near targets, and rewiring itself when it can't |
+| 8 | test_pattern_cyber | test_pattern listening to itself: it thins its clicks and lengthens its tones until it is as sparse and as dark as it wants to be |
+
+Pieces 7 and 8 are *self-regulating*: see `docs/cyber.md`. The window shows their sensors (with target bands), what they are moving, and a 60-second "tension" line with a red mark each time a regulator is rewired.
 
 ## The files you might touch
 

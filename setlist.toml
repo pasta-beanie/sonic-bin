@@ -32,4 +32,12 @@ bars = 38
 
 [[piece]]
 name = "test_pattern"
+bars = 16
+
+[[piece]]
+name = "homeostat"
+bars = 36
+
+[[piece]]
+name = "test_pattern_cyber"
 bars = 0

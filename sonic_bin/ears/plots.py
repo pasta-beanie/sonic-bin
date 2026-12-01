@@ -27,6 +27,8 @@ def _markers(ax, cap, F, ymin=0, ymax=1, text=True):
     for c in F["summary"]["silence"]["cuts"]:
         ax.axvspan(c["t"], c["t"] + c["ms"] / 1000, color="#1c3d5a", alpha=0.6, lw=0)
     for e in cap.events:
+        if e["kind"] == "stepchange":
+            ax.axvline(e["t"], color="#ff5a5a", lw=1.0, alpha=0.9)
         if e["kind"] in ("section", "piece"):
             ax.axvline(e["t"], color="#ffffff", lw=0.6, ls="--", alpha=0.6)
             if text:
@@ -226,10 +228,57 @@ def goniometer(cap, F, path):
     plt.close(fig)
 
 
+def cyber_plot(cap, F, path):
+    """The self-regulation loop: each regulated sensor against its target band, the
+    effectors (0-1 of their range), tension, step changes (red) and disturbances."""
+    _style()
+    cy = cap.notes.get("cyber") or {}
+    sens, tgt, eff = cy.get("sensor", {}), cy.get("target", {}), cy.get("effector", {})
+    targets = ((cap.state_start or {}).get("cyber") or {}).get("targets", {})
+    limits = ((cap.state_start or {}).get("cyber") or {}).get("effector_limits", {})
+    regulated = [n for n in targets if n in sens]
+    rows = len(regulated) + 2
+    fig, axes = plt.subplots(rows, 1, figsize=(14, 1.6 * rows + 1), sharex=True)
+    for ax, name in zip(axes, regulated):
+        d = np.array(sens[name])
+        ax.plot(d[:, 0], d[:, 1], color=FG)
+        t, tol = targets[name]
+        ax.axhspan(t - tol, t + tol, color="#2b8a3e", alpha=0.25, lw=0)
+        ax.axhline(t, color="#8ce99a", lw=0.6, ls=":")
+        ax.set_ylim(0, 1)
+        ax.set_ylabel(name)
+    ax = axes[-2]
+    for i, (name, d) in enumerate(eff.items()):
+        d = np.array(d)
+        lo, hi = (limits.get(name) or [0, 1])[:2]
+        ax.plot(d[:, 0], (d[:, 1] - lo) / max(1e-12, hi - lo), color=LAYER_COLOURS[i % 9], label=name, lw=0.8)
+    ax.set_ylim(-0.02, 1.02)
+    ax.set_ylabel("effectors")
+    ax.legend(loc="upper right", fontsize=6, frameon=False, ncol=5)
+    ax = axes[-1]
+    if cy.get("tension"):
+        d = np.array(cy["tension"])
+        ax.plot(d[:, 0], d[:, 1], color="#ffb347")
+    ax.set_ylim(0, 1)
+    ax.set_ylabel("tension")
+    ax.set_xlabel("seconds")
+    log = ((cap.state_end or {}).get("cyber") or {}).get("log", [])
+    for a in axes:
+        _markers(a, cap, F, text=False)
+        a.set_xlim(0, cap.seconds)
+    axes[0].set_title(f"{cap.label}: self-regulation (green band = target, red lines = step changes)", loc="left")
+    fig.tight_layout()
+    fig.savefig(path, dpi=100)
+    plt.close(fig)
+
+
 def all_images(cap, F, outdir):
     paths = {}
-    for name, fn in (("spectrogram", spectrogram), ("waveform", waveform), ("features", features_plot),
-                     ("selfsimilarity", ssm_plot), ("stereo_rhythm", goniometer)):
+    figs = [("spectrogram", spectrogram), ("waveform", waveform), ("features", features_plot),
+            ("selfsimilarity", ssm_plot), ("stereo_rhythm", goniometer)]
+    if cap.notes.get("cyber"):
+        figs.append(("cyber", cyber_plot))
+    for name, fn in figs:
         p = outdir / f"{name}.png"
         fn(cap, F, p)
         paths[name] = p

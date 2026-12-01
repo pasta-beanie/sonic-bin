@@ -54,6 +54,18 @@ class Engine:
         self.piece_error: str | None = None
         self.pre_tap: list | None = None        # offline-only: copies of the pre-bus mix
         self.ears_tap = None                    # Ears: shared-memory ring writer (live only)
+        # Phase 6 cybernetics (only for pieces that declare TARGETS)
+        self.cyber = None                       # regulator.Cyber for the playing piece
+        self.cyber_enabled = True               # config cyber.enabled
+        self.cyber_inline = True                # offline: control ticks run inside render(); live: a thread
+        self.fx: dict = {}                      # current effector values, read by pieces as p.fx
+        self.disturb: dict = {"register": 0.0}
+        self.fx_delay = None
+        self.fx_lowpass = None
+        self.layer_buf = np.zeros((16, max_block, 2))
+        self.out_full = np.zeros((max_block, 2), np.float32)
+        self.cyber_rings = None                 # live: shared-memory rings read by the control process
+        self._cyber_gen = 0
         self.mix = np.zeros((max_block, 2))
         self.s1 = np.zeros(max_block)
         self.s2 = np.zeros(max_block)
@@ -70,20 +82,55 @@ class Engine:
 
     # --- render ------------------------------------------------------------------
     def render(self, n: int) -> np.ndarray:
+        """Render the next n samples. While a self-regulating piece plays, the block is
+        split exactly on the control loop's tick grid, so every control result lands on
+        the same sample whatever the audio block size (live and offline stay identical)."""
+        if self.cyber is None:
+            return self._render_block(n)        # every other piece: the original single-block path
+        from ..cyber.regulator import TICK
+        out = self.out_full[:n]
+        done = 0
+        while done < n:
+            cy = self.cyber
+            m = n - done
+            if cy is not None:
+                m = min(m, TICK - ((self.pos - cy.start) % TICK))
+            out[done:done + m] = self._render_block(m)
+            done += m
+        return out
+
+    def _render_block(self, n: int) -> np.ndarray:
         bstart = self.pos
         bend = bstart + n
         for cmd in self.commands.drain():
             self._command(cmd, bstart)
         mix = self.mix[:n]
         mix.fill(0.0)
+        cy = self.cyber
+        nl = min(16, max(1, len(self.piece.layers))) if (cy is not None and self.piece is not None) else 16
+        if cy is not None:
+            self.layer_buf[:nl, :n].fill(0.0)
+            self._apply_cyber(bstart)           # results due by the start of this (tick-aligned) block
         if self.playing and self.piece is not None:
             self._sequence(bstart, bend)
         self._render_voices(mix, bstart, n)
-        if self.pre_tap is not None:
+        if cy is not None:
+            mix += self.layer_buf[:nl, :n].sum(axis=0)
+        if self.pre_tap is not None:            # offline timing checks: the dry mix, before effects
             self.pre_tap.append(mix.copy())
+        if cy is not None:
+            if self.fx_delay is not None:
+                self.fx_delay.process(mix)
+            if self.fx_lowpass is not None:
+                self.fx_lowpass.process(mix)
         out = self.bus.process(mix, bstart)
         if self.ears_tap is not None:
             self.ears_tap.write(out, bend)
+        if cy is not None and cy is self.cyber:
+            cy.write(out, self.layer_buf[:nl, :n].mean(axis=2), n)
+            if self.cyber_inline:
+                while cy.due():
+                    cy.results.append(cy.compute_next())
         if self.panicking and self.bus.silent:
             self._clear()
             self.playing = False
@@ -134,6 +181,9 @@ class Engine:
             self.section_jump += int(cmd[1])
         elif op == "reset_safety":
             self.bus.reset_safety()
+        elif op == "cyber":            # ("cyber", "freeze" | "reset")
+            if self.cyber is not None:
+                self.cyber.cmds.append((at, cmd[1]))
 
     def _apply_layer_flags(self, inst=None):
         for p in (inst, self.piece):
@@ -177,9 +227,79 @@ class Engine:
             self.sec_idx = 0
             self.sec_start_bar = 0
         self._apply_layer_flags(inst)
+        self._start_cyber(inst, at, keep_bar is not None)
         self.events.emit((at, "piece", inst.name, inst.seed, inst.bpm))
         if inst.sections:
             self.events.emit((at, "section", self.sec_idx, inst.sections[self.sec_idx][0]))
+
+    # --- cybernetics (Phase 6) ------------------------------------------------------------
+    def _start_cyber(self, inst, at: int, keep: bool):
+        from ..cyber.regulator import Cyber
+        from ..dsp.fx import FeedbackDelay, MasterLowpass
+        old = self.cyber
+        spec = getattr(inst, "cyber_spec", None)
+        if spec is None or not self.cyber_enabled:
+            self.cyber = None
+            self.fx = {}
+            self.fx_delay = self.fx_lowpass = None
+            self.disturb = {"register": 0.0}
+            return
+        self._cyber_gen += 1
+        rings = self.cyber_rings
+        if rings is not None:
+            rings[2][1] = 0                     # the new controller starts reading from here
+            rings[2][0] = self._cyber_gen
+        cy = Cyber(spec, self.sr, inst.seed, [l.name for l in inst.layers], at, events=self.events,
+                   rings=rings, gen=self._cyber_gen)
+        if keep and old is not None:            # hot reload: carry effector values over
+            for name, v in old.bank.value.items():
+                if name in cy.bank.specs:
+                    s = cy.bank.specs[name]
+                    cy.bank.value[name] = cy.bank.target[name] = min(s.hi, max(s.lo, v))
+        names = set(cy.bank.specs)
+        self.fx_delay = FeedbackDelay(self.sr) if names & {"delay_mix", "delay_feedback", "delay_time"} else None
+        self.fx_lowpass = MasterLowpass(self.sr) if "cutoff" in names else None
+        self.fx = dict(cy.bank.value)
+        self.disturb = {"register": 0.0}
+        self._apply_engine_fx(self.fx)
+        self.cyber = cy
+        cy.emit_targets(at)
+
+    def _apply_engine_fx(self, fx: dict):
+        if self.fx_delay is not None:
+            self.fx_delay.set(fx.get("delay_time"), fx.get("delay_feedback"), fx.get("delay_mix"))
+        if self.fx_lowpass is not None and "cutoff" in fx:
+            self.fx_lowpass.set(fx["cutoff"])
+        if self.piece is not None:
+            for name, v in fx.items():
+                if name.startswith("gain:"):
+                    lay = self.piece.layer_by_name.get(name[5:])
+                    if lay is not None:
+                        lay.gain = float(v)
+        if "bpm" in fx and self.transport is not None and abs(fx["bpm"] - self.transport.bpm) > 0.25:
+            self.pending_bpm = float(fx["bpm"])
+
+    def _apply_cyber(self, s: int):
+        cy = self.cyber
+        if cy is None:
+            return
+        for r in cy.pop_ready(s):
+            self.fx = r.effectors
+            self.disturb = r.disturb
+            self._apply_engine_fx(r.effectors)
+            for act in r.actions:
+                at = max(r.apply_at, s if s < self.pos + self.max_block else r.apply_at)
+                if act[0] == "burst" and self.piece is not None:
+                    ctx = self.piece.ctx
+                    keep_now = ctx.now
+                    ctx.now = r.apply_at
+                    ctx.noise("disturbance", ms=act[1], amp=act[2], pan=act[3], ramp=48)
+                    ctx.now = keep_now
+                elif act[0] == "silence":
+                    n = int(act[1] * self.sr / 1000)
+                    self.bus.add_cut(r.apply_at, r.apply_at + n)
+                    self.events.emit((r.apply_at, "cut", 1))
+                    self.events.emit((r.apply_at + n, "cut", 0))
 
     # --- sequencing -------------------------------------------------------------------
     def _bar(self, bar: int, s: int):
@@ -231,6 +351,8 @@ class Engine:
                         tr = self.transport
                         continue
                     self._bar(bar, s)
+                if self.cyber is not None:
+                    self._apply_cyber(s)
                 ctx.now, ctx.step, ctx.bar, ctx.step_in_bar = s, k, bar, sib
                 ctx.tick, ctx.grid = k, "step"
                 self.cur_step, self.cur_bar = sib, bar
@@ -264,11 +386,14 @@ class Engine:
             self.playing = False
 
     # --- voices -------------------------------------------------------------------------
-    def _render_voices(self, mix: np.ndarray, bstart: int, n: int):
+    def _render_voices(self, mix_all: np.ndarray, bstart: int, n: int):
         bend = bstart + n
         s1, s2 = self.s1, self.s2
         keep = []
+        per_layer = self.cyber is not None
+        lb = self.layer_buf
         for v in self.voices:
+            mix = lb[v.layer.index, :n] if per_layer and v.layer.index < 16 else mix_all
             ol, orr = v.off_l, v.off_r
             t_first = bstart - v.start
             if v.start + min(ol, orr) >= bend:
@@ -306,12 +431,14 @@ class Engine:
 
         for t in self.tones.values():
             if not t.silent:
-                t.render(mix, bstart, n, t.layer.eff, s1, s2)
+                dst = lb[t.layer.index, :n] if per_layer and t.layer.index < 16 else mix_all
+                t.render(dst, bstart, n, t.layer.eff, s1, s2)
         if self.dying_tones:
             alive = []
             for t in self.dying_tones:
                 if not t.silent:
-                    t.render(mix, bstart, n, t.layer.eff, s1, s2)
+                    dst = lb[t.layer.index, :n] if per_layer and t.layer.index < 16 else mix_all
+                    t.render(dst, bstart, n, t.layer.eff, s1, s2)
                     alive.append(t)
             self.dying_tones = alive
 
@@ -333,6 +460,7 @@ class AudioStream:
         self.anchor = (0, 0.0)          # (engine sample, perf_counter time it is heard)
         self.worst = 0.0                # slowest callback (s) and when it happened (perf_counter)
         self.worst_at = 0.0
+        self.slow: list = []            # callbacks over half the block time: (start, duration)
         self.reported_latency = 0.0
 
     @staticmethod
@@ -364,6 +492,8 @@ class AudioStream:
         self.times[self.ti & 2047] = dt
         if dt > self.worst:
             self.worst, self.worst_at = dt, t0
+        if dt > 0.5 * self.block_dur and len(self.slow) < 1000:
+            self.slow.append((t0, dt))          # read and logged by the control thread
         self.ti += 1
 
     def start(self):

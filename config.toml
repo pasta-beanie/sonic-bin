@@ -25,8 +25,14 @@ visual_offset_ms = 0.0 # shift all OSC later (+) or earlier (-) to fine-tune syn
 level_rate_hz = 60.0
 state_resend_s = 2.0   # repeat piece/section/bits this often so a late-opened patch catches up (0 = off)
 chop_mirror = true     # also send one-value-per-address mirrors under /sonicbin/chop/ (easy in an OSC In CHOP)
-chop_port = 7001       # ...to this port, so the OSC In DAT (port above) and OSC In CHOP each get their own
+chop_port = 7002       # ...to this port, so the OSC In DAT (port above) and OSC In CHOP each get their own
+                       # (7001 is kept free for OSC coming back from TouchDesigner, see [cyber])
 pulse_ms = 20.0        # length of the onset pulses on the CHOP mirror channels
+
+[cyber]
+enabled = true         # pieces with TARGETS listen to themselves and regulate (Z freeze, X reset)
+osc_in_enabled = false # Phase 7: receive /td/... values from TouchDesigner as sensors
+osc_in_port = 7001
 
 [gui]
 enabled = true

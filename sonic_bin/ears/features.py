@@ -230,25 +230,41 @@ def detect_onsets(x: np.ndarray, sr: int) -> np.ndarray:
         after = e2[np.clip(imp + k, 0, n)] - e2[imp]
         # the energy must rise by a good part of the impulse itself (a stopping sound falls instead)
         imp = imp[(after - before) > 0.25 * r2[imp]]
-    # 2. energy jumps
-    e = (mono[: nf * hop].reshape(nf, hop) ** 2).mean(1)
-    edb = db(e)
-    past = np.full(nf, -200.0)
+    # 2. energy jumps, judged two ways so a sustained chord (whose summed waveform swells
+    #    periodically) is never mistaken for attacks:
+    #    above 1 kHz on 2.5 ms frames against the previous 10 ms, and
+    #    broadband on 10 ms frames against the previous 80 ms
+    hp = signal.sosfilt(signal.butter(4, 1000, btype="highpass", fs=sr, output="sos"), mono)
+    eh = db((hp[: nf * hop].reshape(nf, hop) ** 2).mean(1))
+    past_h = np.full(nf, -200.0)
     for k in range(1, 5):
-        past[k:] = np.maximum(past[k:], edb[:-k])
-    cand = np.flatnonzero(((edb - past) > 6) & (edb > -62))
+        past_h[k:] = np.maximum(past_h[k:], eh[:-k])
+    cand_h = np.flatnonzero(((eh - past_h) > 9) & (eh > -62))
+    nb = n // 480
+    eb = db((mono[: nb * 480].reshape(nb, 480) ** 2).mean(1))
+    past_b = np.full(nb, -200.0)
+    for k in range(1, 9):
+        past_b[k:] = np.maximum(past_b[k:], eb[:-k])
+    cand_b = np.flatnonzero(((eb - past_b) > 10) & (eb > -60)) * 4
+    cand = np.unique(np.concatenate([cand_h, cand_b]))
     en = []
     sub = 24
     for c in cand:
-        a0, a1 = max(0, (c - 1) * hop), min(n, (c + 2) * hop)
+        a0, a1 = max(0, (c - 5) * hop), min(n, (c + 5) * hop)       # look back one 10 ms frame
         seg = mono[a0:a1]
         k = len(seg) // sub
         if k < 2:
             continue
         ee = db((seg[: k * sub].reshape(k, sub) ** 2).mean(1))
-        pre_lv = db((mono[max(0, a0 - 480):a0] ** 2).mean()) if a0 > 0 else -200
+        pre_lv = float(ee[:2].mean())
         mid = (max(pre_lv, -120) + ee.max()) / 2
-        en.append(a0 + int(np.argmax(ee > mid)) * sub)
+        p = a0 + int(np.argmax(ee > mid)) * sub
+        # an onset makes the sound louder; the end of a sound (which also sprays a little
+        # high-frequency energy) makes it quieter
+        before = float((mono[max(0, p - 480):p] ** 2).mean()) if p > 0 else 0.0
+        after = float((mono[p:p + 480] ** 2).mean())
+        if after > 1.2 * before:
+            en.append(p)
     # merge: within 12 ms keep one onset, preferring an exact impulse position
     allp = sorted([(int(p), 0) for p in imp] + [(int(p), 1) for p in en])
     out = []
