@@ -270,6 +270,15 @@ class TestTaste(unittest.TestCase):
         self.assertIn("darker", m.explain())
         self.assertIn("sparser", m.explain())
 
+    def test_building_measures_layers_entering_across_the_form(self):
+        from sonic_bin.evo.taste import building
+        L = [{"name": n, "voice": "click"} for n in "abcd"]
+        def pop(form):
+            return type("P", (), {"genome": lambda self, gid: {"layer": L, "form": {"sections": form}}})()
+        self.assertEqual(building(pop([]), "x"), 0.0)                                  # no form
+        self.assertEqual(building(pop([{"layers": []}, {"layers": []}]), "x"), 0.0)   # all layers throughout
+        self.assertEqual(building(pop([{"layers": ["a"]}, {"layers": []}]), "x"), 0.75)   # 1 of 4, then all 4
+
     def test_no_votes_no_influence_and_votes_lean_selection(self):
         tmp = Path(tempfile.mkdtemp())
         try:
@@ -400,7 +409,7 @@ class TestRecords(unittest.TestCase):
         self.assertNotEqual(before[:2], after[:2])
         self.assertAlmostEqual(after[0], (-20 + 48) / 36)
         x = __import__("sonic_bin.evo.taste", fromlist=["features"]).features(pop, gid)
-        self.assertEqual(x[-3:], [0.7, 0.6, 0.9])                       # form, structure, sound: all latest
+        self.assertEqual(x[-4:-1], [0.7, 0.6, 0.9])                     # form, structure, sound: all latest
 
     def test_live_learning_is_stored_for_offspring(self):
         from sonic_bin.evo.breeder import _handle

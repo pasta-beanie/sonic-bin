@@ -237,3 +237,19 @@ TouchDesigner analyses its own output picture (brightness, motion, edges, colour
 Ears, g00885 against g00885 with the backbone (`ears/compare/20261202-184450_g00885_vs_g00885b`): a pitch-swept kick runs through the whole piece. It is sparse in the quiet opening and becomes a steady pulse under everything from 25 s, as the form reaches full energy. Low band 0.6 → 3.3 %, onsets 12.8 → 15.4 /s, loudness −1 LU. The tone lines sit a little higher, probably the organism's own regulation answering the extra density. The living population had no kick except in 3 organisms, so the backbone arrives as new offspring replace them (about 150 births an hour).
 
 **Open, the next rhythm step:** layers that know the metre (syncopation, rolls and ratchets, accents around the beat). Proposed and still to be agreed with the user.
+
+## Experiment 13: what the taste model can see (2026-12-02, evening)
+
+97 votes (91 the user's), with leave-one-out accuracy at 56 %, below the 60 % gate. Each feature from the session's analysis was tried on its own, added to the 10 Ears and fitness features:
+
+| added | leave-one-out |
+|---|---|
+| none | 56 % |
+| **layers build up across sections** (spread of layers sounding between the emptiest and fullest section, as a share of all layers) | **65 %** |
+| number of layers | 63 % |
+| all six together | 64 % |
+| has a beat; voice variety; pattern variety; scale size | 53–56 % |
+
+Only "building" was added. It is the simplest feature, it scored best, and it is the user's own description of a favourite ("the layers really build"). Six candidates were tried on 97 votes, so part of the gain may be luck; more votes will tell. "Has a beat" cannot show yet, because nearly every vote came before the backbone existed.
+
+The gate opens: taste steers selection at weight 0.10 (of 0.8). The model now says the votes favour less silence, wider stereo, less form and layers that build up across sections. "Less form" alongside "building" probably means a simple build is liked, not many separate sections.
