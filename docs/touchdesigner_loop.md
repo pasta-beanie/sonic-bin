@@ -18,7 +18,7 @@ You need this guide if you know TouchDesigner but not this code. The whole build
 
 ## 0. Before you start
 
-- Start sonic-bin: `python run.py`. The window footer shows `TD lost  loop 0.50` until TouchDesigner sends something.
+- Start sonic-bin: `python run.py`. The window footer shows `TD lost  loop off`. The loop starts **off**: values are received and shown as linked, but they change nothing until you press **C** (then the footer reads `loop 0.50`).
 - Keys in the sonic-bin window or terminal: **C** loop on/off, **[** and **]** master coupling down/up by 0.05.
 - To test without TouchDesigner: `python tools/fake_td.py` (the footer turns to `TD linked`).
 
@@ -75,7 +75,7 @@ Here `g` is the mean saturation (`r` is hue, `b` is value). If your build has no
    `td/brightness td/motion td/edges td/colour`
 7. **OSC Out CHOP** `td_out`: Network Address **127.0.0.1**, Network Port **7001**, Active on. Each channel is sent with its name as the address (`/td/motion`, …).
    - **Rate.** About 30 messages per second is ideal, but anything from 10 to 60 works, because sonic-bin smooths. The OSC Out CHOP sends once per cooked frame, so at 60 fps leaving it as it is works fine. (Not yet checked inside TouchDesigner: if your build's OSC Out CHOP has a send-rate parameter, 30 is the value to use.)
-8. Check: the sonic-bin footer now says **`TD linked`**, and its log (`logs/sonic-bin.log`) shows `td: TD linked`.
+8. Check: the sonic-bin footer now says **`TD linked`** (press **C** to let the picture act), and its log (`logs/sonic-bin.log`) shows `td: TD linked`.
 
 ---
 

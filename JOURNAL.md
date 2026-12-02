@@ -203,4 +203,4 @@ TouchDesigner analyses its own output picture (brightness, motion, edges, colour
 | coupling 0 / loop off | no command ever reaches the controller (test); an empty shift gives bit-identical audio and events (test) |
 | 10-min soak, evolving mode, loop on, drifting picture | 11 organisms, 0 dropouts, TD linked throughout, 0 damps. One 59 ms audio callback at an organism switch (earlier runs today: 15–29 ms at switches, without the loop) |
 
-**Open:** wires are shared, not evolved yet (IDEAS 26); under a picture that never stops chasing, the damper re-acts every ~30 s as the wire recovers (IDEAS 27). Not yet tested with real TouchDesigner (it was closed).
+**Decisions (user):** keep the default pairings; the loop starts off (C turns it on); organisms should eventually evolve how they listen to the picture. **Open:** wires are shared, not evolved yet (IDEAS 26); under a picture that never stops chasing, the damper re-acts every ~30 s as the wire recovers (IDEAS 27). Not yet tested with real TouchDesigner (it was closed).

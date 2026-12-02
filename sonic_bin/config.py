@@ -25,7 +25,7 @@ DEFAULTS: dict = {
             "level_rate_hz": 60.0, "state_resend_s": 2.0, "chop_mirror": True, "chop_port": 7002, "pulse_ms": 20.0,
             "tree": True, "tree_resend_s": 30.0},
     "cyber": {"enabled": True},
-    "td": {"enabled": True, "port": 7001, "coupling": 0.5, "loop_on": True, "wires": []},
+    "td": {"enabled": True, "port": 7001, "coupling": 0.5, "loop_on": False, "wires": []},
     "evolution": {"mode": "normal", "population": 16, "lifetime_bars": 32, "workers": 2, "duty": 0.5,
                   "max_disk_mb": 300.0, "min_fitness": 0.3, "interval_s": 2.0, "crossover": 0.35, "seed": 1,
                   "prelisten_s": 40.0, "quick_s": 8.0, "xrun_limit": 3},

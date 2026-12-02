@@ -38,7 +38,7 @@ enabled = true         # pieces with TARGETS listen to themselves and regulate (
 enabled = true         # listen for /td/brightness, /td/motion, /td/edges, /td/colour, /td/custom/<name> (0-1)
 port = 7001
 coupling = 0.5         # master coupling 0-1: how far the picture may move the sound's targets
-loop_on = true         # start with the loop on (it does nothing until TouchDesigner sends)
+loop_on = false        # starts off (your choice, 2026-12-02): press C to let the picture in
 # wires for organisms and for pieces without their own COUPLING = [...]:
 #   "<td channel> -> <sound sensor whose target it shifts>, gain -1..1, smoothing seconds"
 wires = [
