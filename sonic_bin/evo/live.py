@@ -332,6 +332,15 @@ class Evolution:
             self.event = (time.time(), f"disliked {self.current}: it leaves soon")
         log.info("evolution: vote %+d for %s", d, self.current)
 
+    def skip(self):
+        """N (next): move on at the next bar line, without a vote. Liking something and wanting
+        to hear more of it are different things."""
+        if self.current is None or self.started_bar is None:
+            return
+        self.lifetime = min(self.lifetime, self.sess.engine.cur_bar - self.started_bar + 1)
+        self.event = (time.time(), f"next: moving on from {self.current}")
+        log.info("evolution: next (skip %s, no vote)", self.current)
+
     def bookmark(self):
         if self.current:
             self.inq.put(("bookmark", self.current))

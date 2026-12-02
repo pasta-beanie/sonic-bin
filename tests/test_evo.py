@@ -290,6 +290,22 @@ class TestLiveEvolution(unittest.TestCase):
         self.evo.vote(-1)
         self.assertLessEqual(self.evo.turn()[1], int(done) + 2)   # a dislike cuts it short
 
+    def test_next_moves_on_at_the_next_bar_without_a_vote(self):
+        e = self.sess.engine
+        self.evo.poll()
+        for _ in range(40):
+            e.render(512)
+        self.evo.poll()
+        gid = self.evo.current
+        self.evo.skip()
+        done, of = self.evo.turn()
+        self.assertEqual(of, e.cur_bar - self.evo.started_bar + 1)          # ends on the next bar line
+        self.assertFalse([m for m in self.drain() if m[0] == "vote"])     # and says nothing about taste
+        while e.cur_bar - self.evo.started_bar < of:
+            e.render(512)
+        self.evo.poll()
+        self.assertNotEqual(self.evo.current, gid)
+
 
 class TestTreeSlice(unittest.TestCase):
     def test_recent_is_bounded_newest_first_and_skips_rejected(self):

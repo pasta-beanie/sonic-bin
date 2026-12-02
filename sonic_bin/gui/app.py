@@ -5,7 +5,7 @@ accent. One glance: which organism plays and where it came from, how far its
 turn has gone, whether TouchDesigner is feeding back, what the sound is doing,
 and the latest thing that happened. Everything else lives behind ? (help).
 
-Keys: Space play/stop · P panic · + / - like / dislike · B bookmark · 0 return ·
+Keys: Space play/stop · P panic · + / - like / dislike · N next · B bookmark · 0 return ·
       C TD feedback on/off · [ ] feedback strength · Z freeze · X reset regulation ·
       1-9 piece · <- -> section · R new seed · A auto-advance · M mute menu
       (handwritten pieces) · F fullscreen · H hide text · ? help · Esc quit
@@ -419,8 +419,8 @@ class Renderer:
     # --- footer, overlays --------------------------------------------------------------------
     def _footer(self, surf, snap, evo, m, W, y, fs, lh):
         if evo is not None and evo.get("id"):
-            col = (W - 2 * m) / 4
-            for i, s in enumerate(("+ Like", "− Dislike", "B Bookmark", "0 Return")):
+            col = (W - 2 * m) / 5
+            for i, s in enumerate(("+ Like", "− Dislike", "N Next", "B Bookmark", "0 Return")):
                 self.text(surf, s, m + i * col, y - lh, fs, gray(0.75), "bl", maxw=col - fs)
         self.text(surf, "Space Play/stop", m, y, fs, gray(0.6), "bl")
         self.text(surf, "? Help", W - m, y, fs, gray(0.6), "br")
@@ -437,7 +437,7 @@ class Renderer:
         W, H = surf.get_size()
         evo = snap.get("evo") is not None
         rows = [("Space", "play / stop", True), ("P", "panic: fade everything out", True),
-                ("+  −", "like / dislike the organism playing", evo), ("B", "bookmark it", evo),
+                ("+  −", "like / dislike the organism playing", evo), ("N", "next: move on at the next bar, no vote", evo), ("B", "bookmark it", evo),
                 ("0", "return to the last bookmark", evo),
                 ("C", "TouchDesigner feedback on / off", True), ("[  ]", "feedback strength down / up", True),
                 ("Z", "freeze self-regulation (again: release)", True),
@@ -628,6 +628,8 @@ def main(to_gui, from_gui, cfg: dict, max_frames: int | None = None):
                     send(("vote", -1))
                 elif k == pygame.K_b:
                     send(("bookmark",))
+                elif k == pygame.K_n:
+                    send(("next",))
                 elif k in (pygame.K_0, pygame.K_KP0):
                     send(("back",))
                 elif k == pygame.K_z:

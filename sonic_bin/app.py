@@ -433,6 +433,8 @@ class Session:
             self.evo.vote(int(cmd[1]))
         elif op == "bookmark" and self.evo is not None:
             self.evo.bookmark()
+        elif op == "next" and self.evo is not None:
+            self.evo.skip()
         elif op == "back" and self.evo is not None:
             self.evo.back()
         elif op == "quit":
@@ -737,7 +739,7 @@ def run(argv: list[str]) -> int:
     keys = Keys(enabled=not args.no_keys)
     print()
     if sess.evo is not None:
-        print("sonic-bin evolve — +: like   -: dislike   b: bookmark   0: back to bookmark   space: play/stop   p: panic   z/x: freeze/reset   c: TD loop   [ ]: coupling   esc/q: quit")
+        print("sonic-bin evolve — +: like   -: dislike   n: next   b: bookmark   0: back to bookmark   space: play/stop   p: panic   z/x: freeze/reset   c: TD loop   [ ]: coupling   esc/q: quit")
     else:
         print("sonic-bin — space: play/stop   p: panic   r: new seed   1-9: piece   arrows: section   a: auto-advance   z: freeze   x: reset   c: TD loop   [ ]: coupling   esc/q: quit")
     print(f"output: {sess.stream.device_name}  ({1000 * sess.stream.output_latency_samples / sess.sr:.1f} ms latency)")
@@ -772,6 +774,8 @@ def run(argv: list[str]) -> int:
                 sess.evo.vote(-1)
             elif k == "b" and sess.evo is not None:
                 sess.evo.bookmark()
+            elif k == "n" and sess.evo is not None:
+                sess.evo.skip()
             elif k == "0" and sess.evo is not None:
                 sess.evo.back()
             elif k == "z":

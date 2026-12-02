@@ -26,6 +26,7 @@ Lines marked `note` are information. Lines marked `FAIL` explain what was switch
 |---|---|
 | **+** | like it (it also stays longer) |
 | **−** | dislike it (it leaves within two bars) |
+| **N** | next: move on at the next bar, without voting (like it *and* move on: + then N) |
 | **B** | bookmark it permanently |
 | **0** | go back to the last bookmark, or to the best proven organism |
 
