@@ -415,7 +415,9 @@ def mutate(parent: dict, rng, n_ops: int | None = None) -> tuple[dict, list[str]
             return g, notes + ([f"repaired: {'; '.join(rep[:3])}"] if rep else [])
         except GenomeError:
             continue
-    return validate(copy.deepcopy(parent))[0], ["no viable mutation (copy)"]
+    g = copy.deepcopy(parent)
+    ensure_backbone(g, rng)
+    return validate(g)[0], ["no viable mutation (copy)"]
 
 
 EFFECTOR_POOL = (4, 6)          # a child keeps this many effectors (if its parents had them) to rewire to
@@ -519,4 +521,6 @@ def crossover(a: dict, b: dict, rng) -> tuple[dict, list[str]]:
             return g, [f"crossover {a['id']} x {b['id']}: {len(layers)} layers"] + ([beat] if beat else [])
         except GenomeError:
             continue
-    return validate(copy.deepcopy(a))[0], ["no viable crossover (copy of first parent)"]
+    g = copy.deepcopy(a)
+    ensure_backbone(g, rng)
+    return validate(g)[0], ["no viable crossover (copy of first parent)"]

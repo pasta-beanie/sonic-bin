@@ -53,6 +53,9 @@ def reseed_niches(pop: Population, founders_dir, out=None, seconds: float = 40.0
         fid = g["id"]
         if fid in alive_roots:
             continue
+        from .operators import ensure_backbone
+        ensure_backbone(g, np.random.default_rng(g["seed"]))     # it returns with the beat, like any offspring
+        g, _ = G.validate(g)
         F = evaluate(g, seconds)
         if F.get("gate", 0) == 0:
             continue

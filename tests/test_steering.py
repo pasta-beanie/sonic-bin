@@ -145,6 +145,7 @@ class TestReseed(unittest.TestCase):
                 self.assertEqual(len(pop.lineage[g]["parents"]), 1)
                 self.assertTrue(pop.lineage[g]["parents"][0] in {f.stem for f in (tmp / "founders").glob("*.toml")})
                 self.assertIn(g, pop.state["living"])
+                self.assertTrue(any(L["voice"] == "kick" for L in pop.genome(g)["layer"]))   # back with the beat
             self.assertGreater(len(pop.niche_counts()), before)
             self.assertEqual(reseed_niches(pop, tmp / "founders", seconds=10.0), [])   # nothing extinct now
         finally:
