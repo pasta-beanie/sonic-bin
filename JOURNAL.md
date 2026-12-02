@@ -190,3 +190,17 @@ Six fixes from the collaborator reviews (`docs/plan-2026-12-02.md`), each with t
 **Rescore (s3).** Of the 8 organisms that scored homeostasis 0 with recovery 0.83–0.99, one was retired by the niche cull, four now score lower, and three still recover cleanly after the kick while sitting outside their band the rest of the time, which can honestly both be true. The niches before: 15 percussive dense, 1 percussive sparse. *breath* (sustained sparse, g00505) and *lattice* (percussive sparse, g00506) came back; *text* stayed out (its niche is full). Ears on g00505: warm sustained chord swells at 250–400 Hz under sparse clicks, a low sparse B section, a busy bright C, then a return.
 
 **Open:** "spans ≥ 3 niches after an hour" is checked in the supervised long run.
+
+## Experiment 11: the TouchDesigner loop, the picture talks back (2026-12-02)
+
+TouchDesigner analyses its own output picture (brightness, motion, edges, colour, plus custom channels) and sends the values to port 7001. Coupling wires (`motion -> density, gain 0.6, smoothing 2s`) turn them into **shifts of the organism's targets**, never into direct effector moves, so the regulators still do all the acting at their own pace. The limits: at most ±0.2 per wire, ±0.25 per sensor in total, 0.1 per second. The damper halves a wire whose picture and sound both keep reversing (6 times in 60 s). Dropout: after 1 s of quiet, the values fade to neutral over about 3 s. The wires come from config.toml for organisms, or from `COUPLING = [...]` in a piece file. Keys: C (loop), [ ] (coupling).
+
+| Test (live, silent through BlackHole; stand-in `tools/fake_td.py`) | Result |
+|---|---|
+| homeostat, held bright and busy picture, coupling 1 | density target 0.30 → 0.42, brightness 0.40 → 0.50. Ears: 3.3 vs 2.1 onsets/s, more clicks and grains in the breaths, brighter (sub share 51 → 29 %) |
+| fake TD stops | `TD lost`; targets glide back to the piece's own over about 5 s |
+| `--unstable` (a picture that chases the density, 1.5 s late), 4 min | damper first acts after 30 s, then holds the wire at about 0.25 of its gain (8 damps, each logged and sent as /sonicbin/damp) |
+| coupling 0 / loop off | no command ever reaches the controller (test); an empty shift gives bit-identical audio and events (test) |
+| 10-min soak, evolving mode, loop on, drifting picture | 11 organisms, 0 dropouts, TD linked throughout, 0 damps. One 59 ms audio callback at an organism switch (earlier runs today: 15–29 ms at switches, without the loop) |
+
+**Open:** wires are shared, not evolved yet (IDEAS 26); under a picture that never stops chasing, the damper re-acts every ~30 s as the wire recovers (IDEAS 27). Not yet tested with real TouchDesigner (it was closed).

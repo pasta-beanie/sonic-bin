@@ -219,14 +219,64 @@ class Session:
             except Exception:
                 log.exception("control process failed to start; self-regulating pieces play on defaults")
                 self.engine.cyber_enabled = False
-        cy = self.cfg.get("cyber", {})
-        if cy.get("osc_in_enabled"):
-            from .cyber.osc_in import OscIn
-            from .cyber.sensors import SensorBus
-            self.td_bus = SensorBus()
-            self.osc_in = OscIn(self.td_bus, int(cy.get("osc_in_port", 7001)))
-            if not self.osc_in.start():
-                self.osc_in = None
+        self._start_td()
+
+    def _start_td(self):
+        """Phase 7: /td/... from TouchDesigner on port 7001 -> coupling wires -> target shifts."""
+        self.coupling = None
+        td = self.cfg.get("td", {})
+        if not td.get("enabled", True):
+            return
+        from .cyber.coupling import DEFAULT_WIRES, Coupling, parse_wires
+        from .cyber.osc_in import OscIn
+        from .cyber.sensors import SensorBus
+        self.td_bus = SensorBus()
+        self.osc_in = OscIn(self.td_bus, int(td.get("port", 7001)))
+        if not self.osc_in.start():
+            self.osc_in = None
+            return
+        self._td_wires_default = list(td.get("wires") or DEFAULT_WIRES)
+        self.coupling = Coupling(self.td_bus, parse_wires(self._td_wires_default), float(td.get("coupling", 0.5)),
+                                 bool(td.get("loop_on", True)), notify=self._td_notify)
+        self._td_cyber = None
+        self._td_t = 0.0
+        self._td_announce = 0.0
+
+    def _td_notify(self, addr, args):
+        if self.pump is not None and self.pump.osc is not None:
+            self.pump.osc.send(addr, args)
+
+    def poll_td(self, now: float):
+        """~25 times a second: feed the TD values through the wires to the playing controller."""
+        cp = self.coupling
+        if cp is None or now - self._td_t < 0.04:
+            return
+        self._td_t = now
+        c = self.engine.cyber
+        if c is not self._td_cyber:
+            self._td_cyber = c
+            p = self.engine.piece
+            from .cyber.coupling import parse_wires
+            cp.set_wires(parse_wires(getattr(getattr(p, "module", None), "COUPLING", None) or self._td_wires_default))
+            cp.controller_changed()
+        snap = self.cyber_snapshot() if c is not None else None
+        shift = cp.update(now, snap.get("sensors") if snap else None)
+        if shift is not None and c is not None:
+            self.engine.commands.push("cyber", ("couple", shift))
+        if now - self._td_announce > 2.0:            # a late-opened patch catches up
+            self._td_announce = now
+            self._td_notify("/sonicbin/coupling", [float(cp.effective)])
+            self._td_notify("/sonicbin/td_link", [int(cp.linked)])
+
+    def td_key(self, op: str):
+        """C: loop on/off.  [ / ]: master coupling down / up."""
+        if self.coupling is None:
+            log.info("TD loop unavailable (port busy or [td] enabled = false)")
+            return
+        if op == "toggle":
+            self.coupling.toggle()
+        else:
+            self.coupling.nudge(-0.05 if op == "down" else 0.05)
 
     def cyber_key(self, op: str):
         """Z (freeze / release) and X (glide back to defaults over 4 s)."""
@@ -377,6 +427,8 @@ class Session:
             self.toggle_auto()
         elif op in ("freeze", "reset"):
             self.cyber_key(op)
+        elif op == "td":
+            self.td_key(cmd[1])
         elif op == "vote" and self.evo is not None:
             self.evo.vote(int(cmd[1]))
         elif op == "bookmark" and self.evo is not None:
@@ -424,7 +476,8 @@ class Session:
             "device": self.stream.device_name,
             "osc": (f"osc {self.cfg['osc']['host']}:{self.cfg['osc']['port']}"
                     + (f" / {self.pump.osc.mirror_port}" if self.pump and self.pump.osc and self.pump.osc.mirror else "")
-                    if self.pump and self.pump.osc else "osc off"),
+                    if self.pump and self.pump.osc else "osc off")
+                   + (f"   {self.coupling.label()}" if getattr(self, "coupling", None) else ""),
             "scope": e.bus.scope_tail(2048).tobytes(),
             "cyber": self.cyber_snapshot(),
             "evo": self.evo.snapshot() if self.evo is not None else None,
@@ -573,6 +626,7 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--auto", action="store_true", help="start with auto-advance on (lengths from setlist.toml)")
     ap.add_argument("--no-cyber", action="store_true", help="self-regulating pieces play on their defaults, not listening")
     ap.add_argument("--fast", action="store_true", help="evolve: fast mode (more helpers, shorter listens and lifetimes)")
+    ap.add_argument("--coupling", type=float, help="TouchDesigner loop: master coupling 0-1 (0 = the picture changes nothing)")
     args = ap.parse_args(argv)
 
     sys.setswitchinterval(0.001)     # let the audio thread get the interpreter quickly
@@ -594,6 +648,8 @@ def run(argv: list[str]) -> int:
         cfg["performance"]["auto_advance"] = True
     if args.fast:
         cfg.setdefault("evolution", {})["mode"] = "fast"
+    if args.coupling is not None:
+        cfg.setdefault("td", {})["coupling"] = max(0.0, min(1.0, args.coupling))
     if args.no_cyber:
         cfg.setdefault("cyber", {})["enabled"] = False
     setup_logging()
@@ -628,9 +684,9 @@ def run(argv: list[str]) -> int:
     keys = Keys(enabled=not args.no_keys)
     print()
     if sess.evo is not None:
-        print("sonic-bin evolve — +: like   -: dislike   b: bookmark   0: back to bookmark   space: play/stop   p: panic   z/x: freeze/reset   esc/q: quit")
+        print("sonic-bin evolve — +: like   -: dislike   b: bookmark   0: back to bookmark   space: play/stop   p: panic   z/x: freeze/reset   c: TD loop   [ ]: coupling   esc/q: quit")
     else:
-        print("sonic-bin — space: play/stop   p: panic   r: new seed   1-9: piece   arrows: section   a: auto-advance   z: freeze   x: reset   esc/q: quit")
+        print("sonic-bin — space: play/stop   p: panic   r: new seed   1-9: piece   arrows: section   a: auto-advance   z: freeze   x: reset   c: TD loop   [ ]: coupling   esc/q: quit")
     print(f"output: {sess.stream.device_name}  ({1000 * sess.stream.output_latency_samples / sess.sr:.1f} ms latency)")
     print(sess.osc_line())
     if sess.warning:
@@ -669,6 +725,10 @@ def run(argv: list[str]) -> int:
                 sess.cyber_key("freeze")
             elif k == "x":
                 sess.cyber_key("reset")
+            elif k == "c":
+                sess.td_key("toggle")
+            elif k in ("[", "]"):
+                sess.td_key("down" if k == "[" else "up")
             now = time.time()
             if sess.gui is not None:
                 for cmd in sess.gui.commands():
@@ -677,6 +737,7 @@ def run(argv: list[str]) -> int:
                     gui_was_alive = False
                     log.warning("window closed or crashed; audio continues (terminal keys still work)")
             sess.poll_auto()
+            sess.poll_td(now)
             if sess.evo is not None:
                 sess.evo.poll()
             if now - last_freeze > 5.0:

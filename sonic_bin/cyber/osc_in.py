@@ -1,8 +1,9 @@
-"""OSC in (stub for Phase 7, disabled by default).
+"""OSC in from TouchDesigner (Phase 7).
 
 Listens on UDP (default port 7001) for /td/<name> value messages and writes them
-to the sensor bus as "td/<name>", clipped to 0-1 and timestamped. Phase 7 adds
-smoothing, fading when TouchDesigner goes quiet, and coupling.
+to a sensor bus as "td/<name>", clipped to 0-1 and timestamped (wall clock).
+coupling.py smooths them, fades them when TouchDesigner goes quiet, and turns
+them into target shifts.
 """
 from __future__ import annotations
 

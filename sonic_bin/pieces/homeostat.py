@@ -34,6 +34,11 @@ AIR_LEVEL = 0.06
 # ---- cybernetics ------------------------------------------------------------
 RUPTURE = "cut"                # each rewiring is heard: a short silence cut ("cut", "revoice", "throw", "none")
 RUPTURE_STRENGTH = 0.4
+COUPLING = [                   # Phase 7: the TouchDesigner picture shifts these targets (C toggles, [ ] coupling)
+    "motion -> density, gain 0.6, smoothing 2s",
+    "brightness -> brightness, gain 0.5, smoothing 3s",
+    "edges -> roughness, gain 0.5, smoothing 3s",
+]
 TARGETS = {                    # sensor: (target, tolerance +/-)
     "density": (0.30, 0.06),
     "brightness": (0.40, 0.07),

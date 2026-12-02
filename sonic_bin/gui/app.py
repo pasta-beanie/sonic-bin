@@ -331,7 +331,7 @@ class Renderer:
                 col = WHITE if current else gray(0.45)
                 w, _ = self.text(surf, f"{i + 1} {p}", x, fy, fs, col, "bl")
                 x += w + fs * 2
-            self.text(surf, snap.get("osc", "")[:60], W - m, fy, fs, gray(0.4), "br")
+            self.text(surf, snap.get("osc", "")[:90], W - m, fy, fs, gray(0.4), "br")
             if warn:
                 # notes / errors get their own line above the footer, cut to fit the width
                 msg = warn[0]
@@ -621,6 +621,10 @@ def main(to_gui, from_gui, cfg: dict, max_frames: int | None = None):
                     send(("freeze",))
                 elif k == pygame.K_x:
                     send(("reset",))
+                elif k == pygame.K_c:
+                    send(("td", "toggle"))
+                elif k in (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET):
+                    send(("td", "down" if k == pygame.K_LEFTBRACKET else "up"))
                 elif k == pygame.K_h:
                     ui["hide"] = not ui["hide"]
                 elif k == pygame.K_f:

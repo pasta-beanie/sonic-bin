@@ -117,7 +117,13 @@ If the function name or arguments in your TouchDesigner build differ, keep the b
 
 On port 7002 (CHOP) the same arrive as single channels: `/sonicbin/chop/sensor/<name>` (dots become `_`), `/sonicbin/chop/effector/<name>` (colons become `_`), `/sonicbin/chop/tension`, and `/sonicbin/chop/stepchange` (a pulse: 1, then 0 after 20 ms).
 
-Port **7001** is reserved for messages coming *back* from TouchDesigner (Phase 7).
+Port **7001** receives messages coming *back* from TouchDesigner: the Phase 7 loop, built step by step in `docs/touchdesigner_loop.md`. Its state comes out on port 7000:
+
+| Address | Arguments | Meaning |
+|---|---|---|
+| `/sonicbin/coupling` | value `float` 0–1 | the master coupling in effect (0 when the loop is off); on change and every 2 s |
+| `/sonicbin/td_link` | on `int` | 1 while `/td/...` values arrive, 0 once they stop; on change and every 2 s |
+| `/sonicbin/damp` | wire `string` | e.g. `motion->density`: the damper just halved that wire because sound and image were chasing each other |
 
 `piece`, `section` and `bits` are also repeated every 2 seconds (`state_resend_s`). A patch opened mid-performance catches up within 2 seconds.
 

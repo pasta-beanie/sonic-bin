@@ -24,6 +24,8 @@ a second port (osc.chop_port, default port + 1) so a DAT and a CHOP never share 
   /sonicbin/chop/evo/id (the id's number, g00217 -> 217), /evo/generation, /evo/fitness,
   /sonicbin/chop/evo/new  1.0 then 0.0 after pulse_ms, when a new organism starts
   /sonicbin/settle name:str, /sonicbin/chop/settle (pulse): a rewired regulator is back in its band
+Phase 7, sent by the app (not timed to the sound): /sonicbin/coupling value:float,
+  /sonicbin/td_link on:int, /sonicbin/damp wire:str
 """
 from __future__ import annotations
 

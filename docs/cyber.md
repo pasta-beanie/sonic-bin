@@ -48,7 +48,7 @@ At the top of the piece file, add a `TARGETS`, `EFFECTORS` and `REGULATORS` bloc
 
 ## OSC
 
-Sensor, target, effector, step-change and tension messages are listed in `docs/touchdesigner.md`. An OSC input on port 7001 for `/td/...` values is built but switched off (`[cyber] osc_in_enabled`); Phase 7 turns it into sensors.
+Sensor, target, effector, step-change and tension messages are listed in `docs/touchdesigner.md`. Phase 7: `/td/...` values from TouchDesigner (port 7001) shift the targets through coupling wires, see `docs/touchdesigner_loop.md` and `sonic_bin/cyber/coupling.py`.
 
 ## Checked by tests
 

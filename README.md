@@ -49,6 +49,8 @@ Useful variations:
 | **← / →** | previous / next section, on the next bar line (pieces with sections, e.g. longform) |
 | **R** | new seed: the same piece with different choices |
 | **A** | auto-advance on / off |
+| **C** | TouchDesigner loop on/off (the picture shifts the sound's targets; docs/touchdesigner_loop.md) |
+| **[ ]** | master coupling down / up by 0.05 |
 | **Z** | freeze self-regulation (cyber pieces): every moving parameter holds still; Z again releases |
 | **X** | reset self-regulation: every parameter glides back to the piece's defaults over 4 s |
 | **M** | mute menu: 1–9 toggle layers, M or Esc closes |

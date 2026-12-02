@@ -28,4 +28,7 @@ Suggestions and thoughts that come up mid-phase are logged here with where they 
 | 22 | test_pattern_cyber can touch the -1 dBFS ceiling (long tone + long noise + loud downbeat click together); the limiter catches it, but its levels could come down a little | Ears, phase 6 | test_pattern_cyber | open |
 | 23 | Novelty search: reward distance from the archive too (not only from the living), so niches move to genuinely new sounds | Journal exp. 2 | Phase 6.5+ | open |
 | 24 | Apply the periodic-window idea to cellular-automaton rules (class 2 vs class 3 vs Rule 110) | Journal exp. 3 | Phase 6.5+ | open |
-| 25 | Phase 7 TouchDesigner feedback loop (TD analysis -> sensors, coupling, fake_td, TD guide): POSTPONED by your choice; OSC out to TD unchanged | you, before phase 7 | later | postponed |
+| 25 | Phase 7 TouchDesigner feedback loop (TD analysis -> sensors, coupling, fake_td, TD guide) | you, before phase 7 | Phase 7 | done (2026-12-02) |
+| 26 | Coupling wires into genomes, so organisms evolve how they listen to the picture (today: one shared set in config.toml) | brief | Phase 7+ | open |
+| 27 | Under a picture that keeps chasing, the damper holds a wire at about a quarter of its gain, re-damping every ~30 s as it recovers. Option: recover only after a quiet minute (fewer log lines) | Claude, Phase 7 test | Phase 7 | open |
+| 28 | A wire only acts if the playing organism has a target for its sensor; few organisms target brightness or loudness, so the default wires aim at density, roughness, silence and novelty | Claude, Phase 7 | taste | open |

@@ -33,8 +33,20 @@ tree_resend_s = 30.0   # resend the whole tree this often so a patch opened late
 
 [cyber]
 enabled = true         # pieces with TARGETS listen to themselves and regulate (Z freeze, X reset)
-osc_in_enabled = false # Phase 7: receive /td/... values from TouchDesigner as sensors
-osc_in_port = 7001
+
+[td]                   # Phase 7: the TouchDesigner loop (docs/touchdesigner_loop.md). C toggles it, [ ] nudge coupling
+enabled = true         # listen for /td/brightness, /td/motion, /td/edges, /td/colour, /td/custom/<name> (0-1)
+port = 7001
+coupling = 0.5         # master coupling 0-1: how far the picture may move the sound's targets
+loop_on = true         # start with the loop on (it does nothing until TouchDesigner sends)
+# wires for organisms and for pieces without their own COUPLING = [...]:
+#   "<td channel> -> <sound sensor whose target it shifts>, gain -1..1, smoothing seconds"
+wires = [
+  "motion -> density, gain 0.6, smoothing 2s",        # a busy picture asks for more events
+  "edges -> roughness, gain 0.5, smoothing 3s",       # a sharp, edgy picture asks for rougher sound
+  "brightness -> silence, gain -0.5, smoothing 3s",   # a dark picture asks for more silence
+  "colour -> novelty, gain 0.4, smoothing 4s",        # saturated colour asks for more change
+]
 
 [evolution]            # python3 run.py   (add --fast to hear many generations quickly)
 mode = "normal"        # "fast": 3 helpers, shorter listens and lifetimes
