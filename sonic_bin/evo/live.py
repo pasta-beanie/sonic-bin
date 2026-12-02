@@ -90,6 +90,17 @@ class Evolution:
         self.last_event = ""
         self.ready = False
         self._pending_id = None
+        self.tree = None                 # TreeEmitter: the lineage as OSC for the TouchDesigner tree
+
+    def _tree(self):
+        """The lineage emitter, once OSC is up (osc.tree in config.toml)."""
+        if self.tree is None:
+            pump = getattr(self.sess, "pump", None)
+            oc = self.sess.cfg.get("osc", {})
+            if pump is not None and pump.osc is not None and oc.get("tree", True):
+                from .tree import TreeEmitter
+                self.tree = TreeEmitter(pump.osc.send, oc.get("tree_resend_s", 30.0))
+        return self.tree
 
     # --- population (read-only here) --------------------------------------------------
     def _cached(self, name, default):
@@ -205,6 +216,8 @@ class Evolution:
         pump = getattr(self.sess, "pump", None)
         if pump is not None:                        # TouchDesigner hears who is playing, with the sound
             pump.announce_organism(gid, lin.get(gid, {}).get("generation", 0), self._fitness(gid, lin, self._state()))
+        if self._tree() is not None:
+            self.tree.set_playing(gid)
         chain = self.ancestry(gid, lin)
         self.flash = (time.time(), f"{why}: {gid}  gen {lin.get(gid, {}).get('generation', 0)}  " + chain)
         log.info("evolution: %s -> %s (%s)", why, gid, G.describe(g))
@@ -255,6 +268,9 @@ class Evolution:
             elif m[0] == "log":
                 log.info("evolution: %s", m[1])
                 self.last_event = m[1]
+        if self._tree() is not None:
+            self.tree.update(self._lineage(), self._state())
+            self.tree.pump()
         e = self.sess.engine
         if not self.ready:
             return
@@ -300,6 +316,8 @@ class Evolution:
         if self.current is None:
             return
         self.inq.put(("vote", self.current, int(d)))
+        if self.tree is not None:
+            self.tree.vote(self.current, d)
         if d > 0:
             self.lifetime += 16
             self.flash = (time.time(), f"+  {self.current} (stays longer)")

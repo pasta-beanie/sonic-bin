@@ -28,6 +28,8 @@ chop_mirror = true     # also send one-value-per-address mirrors under /sonicbin
 chop_port = 7002       # ...to this port, so the OSC In DAT (port above) and OSC In CHOP each get their own
                        # (7001 is kept free for OSC coming back from TouchDesigner, see [cyber])
 pulse_ms = 20.0        # length of the onset pulses on the CHOP mirror channels
+tree = true            # send the evolution's family tree as /sonicbin/tree/... (TouchDesigner Lineage patch)
+tree_resend_s = 30.0   # resend the whole tree this often so a patch opened late catches up (0 = only changes)
 
 [cyber]
 enabled = true         # pieces with TARGETS listen to themselves and regulate (Z freeze, X reset)

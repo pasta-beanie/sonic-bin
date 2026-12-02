@@ -40,6 +40,22 @@ def read_json(path: Path, default):
         return default
 
 
+def score(L: dict | None, state: dict, gid: str) -> float:
+    """Selection fitness of one lineage entry: the pre-listen score, the live reports, and your votes."""
+    if not L:
+        return 0.0
+    pre = [f["value"] for f in L["fitness"] if f["kind"] == "prelisten"]
+    live = [f["value"] for f in L["fitness"] if f["kind"] == "live"]
+    base = pre[-1] if pre else 0.0
+    if live:
+        base = 0.6 * base + 0.4 * (sum(live) / len(live))
+    v = state.get("votes", {}).get(gid, 0)
+    taste = 0.15 * v if v > 0 else 0.25 * v          # a dislike weighs more than a like
+    if gid in state.get("unhealthy", []):
+        return 0.0
+    return max(0.0, min(1.5, base + taste))
+
+
 def disk_mb(root: Path = EVO) -> float:
     total = 0
     for dp, _, files in os.walk(root):
@@ -125,19 +141,7 @@ class Population:
     # --- scores -------------------------------------------------------------------------------
     def fitness(self, gid: str) -> float:
         """Selection fitness: the pre-listen score, the live reports, and your votes."""
-        L = self.lineage.get(gid)
-        if not L:
-            return 0.0
-        pre = [f["value"] for f in L["fitness"] if f["kind"] == "prelisten"]
-        live = [f["value"] for f in L["fitness"] if f["kind"] == "live"]
-        base = pre[-1] if pre else 0.0
-        if live:
-            base = 0.6 * base + 0.4 * (sum(live) / len(live))
-        v = self.state["votes"].get(gid, 0)
-        taste = 0.15 * v if v > 0 else 0.25 * v          # a dislike weighs more than a like
-        if gid in self.state["unhealthy"]:
-            return 0.0
-        return max(0.0, min(1.5, base + taste))
+        return score(self.lineage.get(gid), self.state, gid)
 
     # --- diversity (fitness sharing, journal experiment 2) -------------------------------------
     SHARE_SIGMA = 0.35          # how alike two organisms must sound to share a niche (0 = identical)

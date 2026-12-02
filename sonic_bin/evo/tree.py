@@ -1,0 +1,152 @@
+"""The lineage as a tree for visuals (TouchDesigner 'Lineage' patch).
+
+One row per organism ever made: id, first parent, second parent (crossover), generation,
+birth time, status, fitness, and six traits scaled 0-1 from the organism's latest Ears
+pre-listen and its genome line. The same rows feed the test snapshot and the live OSC
+emitter, so the patch sees identical numbers either way.
+
+    python -m sonic_bin.evo.tree touchdesigner/lineage/test_lineage.tsv
+
+OSC (port 7000, OSC In DAT), sent by TreeEmitter from the live session:
+  /sonicbin/tree/birth    id parent parent2 gen fitness register tempo brightness density regularity loudness status
+                          (also sent again for every organism in each full resend; the patch treats
+                          a known id as an update of its status and fitness)
+  /sonicbin/tree/death    id status            (archived = retired by the breeder, rejected = failed its pre-listen)
+  /sonicbin/tree/fitness  id value
+  /sonicbin/tree/vote     id +1|-1             (a + or - key press, for the organism playing)
+  /sonicbin/tree/playing  id                   (the organism now sounding)
+  /sonicbin/tree/count    n                    (start of each full resend: how many organisms exist)
+"""
+from __future__ import annotations
+
+import collections
+import math
+import re
+import sys
+import time
+
+from .population import score
+
+TRAITS = ("register", "tempo", "brightness", "density", "regularity", "loudness")
+COLUMNS = ("id", "parent", "parent2", "gen", "born", "status", "fitness") + TRAITS
+PREFIX = "/sonicbin/tree/"
+
+_DESCRIBE = re.compile(r"([\d.]+) bpm, \w+ on ([\d.]+) Hz")
+
+
+def _clip(x: float) -> float:
+    return 0.0 if not math.isfinite(x) else max(0.0, min(1.0, x))
+
+
+def traits(entry: dict, pre: dict) -> list[float]:
+    """Six 0-1 traits. Genome: register (root pitch), tempo. Ears: brightness, density,
+    regularity (repetition), loudness. Missing measurements read as 0."""
+    m = _DESCRIBE.search(entry.get("describe", ""))
+    bpm, root = (float(m.group(1)), float(m.group(2))) if m else (30.0, 30.0)
+    d = pre.get("descriptors") or {}
+    cen = d.get("centroid") or 100.0
+    lufs = d.get("lufs")
+    return [
+        _clip(math.log(root / 30.0) / math.log(2000.0 / 30.0)),
+        _clip((bpm - 30.0) / 190.0),
+        _clip(math.log(max(cen, 100.0) / 100.0) / math.log(100.0)),
+        _clip(math.log1p(d.get("density") or 0.0) / math.log1p(30.0)),
+        _clip(d.get("repetition") or 0.0),
+        _clip(((lufs if lufs is not None else -60.0) + 60.0) / 50.0),
+    ]
+
+
+def rows(lineage: dict, state: dict) -> list[dict]:
+    """Every organism in the lineage, oldest first (parents always before their children)."""
+    out = []
+    for gid, L in sorted(lineage.items(), key=lambda kv: kv[1].get("born", 0)):
+        ps = L.get("parents", [])
+        pre = [f for f in L.get("fitness", []) if f.get("kind") == "prelisten"]
+        out.append({
+            "id": gid, "parent": ps[0] if ps else "", "parent2": ps[1] if len(ps) > 1 else "",
+            "gen": int(L.get("generation", 0)), "born": round(float(L.get("born", 0.0)), 3),
+            "status": "alive" if L.get("status") == "living" else L.get("status", "archived"),
+            "fitness": round(score(L, state, gid), 4),
+            **dict(zip(TRAITS, (round(t, 4) for t in traits(L, pre[-1] if pre else {})))),
+        })
+    return out
+
+
+def write_tsv(path, rs: list[dict]):
+    with open(path, "w") as f:
+        f.write("\t".join(COLUMNS) + "\n")
+        for r in rs:
+            f.write("\t".join(str(r[c]) for c in COLUMNS) + "\n")
+
+
+def birth_args(r: dict) -> list:
+    return [r["id"], r["parent"], r["parent2"], r["gen"], float(r["fitness"])] + [float(r[t]) for t in TRAITS] + [r["status"]]
+
+
+class TreeEmitter:
+    """Turns changes in the lineage into /sonicbin/tree/ messages.
+
+    update() is cheap to call often: it only diffs when the lineage or state object changed
+    (the live session re-reads those files only when they change on disk). Every resend_s it
+    queues the whole tree again so a patch opened late catches up. Messages leave through
+    pump() at most per_call at a time, so a full resend never floods the network."""
+
+    def __init__(self, send, resend_s: float = 30.0, per_call: int = 10):
+        self.send = send                     # callable(address, args)
+        self.resend_s = float(resend_s)
+        self.per_call = int(per_call)
+        self.known: dict = {}                # id -> (status, fitness) as last sent
+        self.queue = collections.deque()
+        self._seen = (None, None)
+        self._next_resend = 0.0
+        self.playing = None
+
+    def update(self, lineage: dict, state: dict, now: float | None = None):
+        now = time.time() if now is None else now
+        full = self.resend_s > 0 and now >= self._next_resend
+        if not full and self._seen == (id(lineage), id(state)):
+            return
+        self._seen = (id(lineage), id(state))
+        rs = rows(lineage, state)
+        if full:
+            self._next_resend = now + self.resend_s
+            self.queue.append(("count", [len(rs)]))
+        for r in rs:
+            gid, st, fit = r["id"], r["status"], r["fitness"]
+            old = self.known.get(gid)
+            if full or old is None:
+                self.queue.append(("birth", birth_args(r)))
+            else:
+                if st != old[0] and st != "alive":
+                    self.queue.append(("death", [gid, st]))
+                if abs(fit - old[1]) > 0.005:
+                    self.queue.append(("fitness", [gid, float(fit)]))
+            self.known[gid] = (st, fit)
+        if full and self.playing:
+            self.queue.append(("playing", [self.playing]))
+
+    def set_playing(self, gid: str):
+        self.playing = gid
+        self.queue.append(("playing", [gid]))
+
+    def vote(self, gid: str, d: int):
+        self.queue.append(("vote", [gid, int(d)]))
+
+    def pump(self) -> int:
+        n = 0
+        while self.queue and n < self.per_call:
+            kind, args = self.queue.popleft()
+            self.send(PREFIX + kind, args)
+            n += 1
+        return n
+
+
+if __name__ == "__main__":
+    from pathlib import Path
+    from .population import Population
+    out = Path(sys.argv[1] if len(sys.argv) > 1 else "touchdesigner/lineage/test_lineage.tsv")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    pop = Population()
+    rs = rows(pop.lineage, pop.state)
+    write_tsv(out, rs)
+    print(f"{len(rs)} organisms -> {out}")
