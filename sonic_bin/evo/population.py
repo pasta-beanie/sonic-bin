@@ -237,10 +237,10 @@ class Population:
     NICHE_SILENCE = 0.4         # silence ratio below this = sustained, above = percussive
     NICHE_DENSITY = 5.0         # onsets per second below this = sparse, above = dense
     NICHES = ("sustained sparse", "sustained dense", "percussive sparse", "percussive dense", "pulse")
-    PULSE_VOICES = ("kick", "bass", "arp")
+    PULSE_VOICES = ("bass", "arp")      # the melodic chip style; a kick alone is every organism's backbone
 
     def niche(self, gid: str, genome: dict | None = None) -> str | None:
-        """Which aesthetic niche an organism lives in: 'pulse' if it has a kick, bass or arp (the
+        """Which aesthetic niche an organism lives in: 'pulse' if it has a bass or arp (the
         chip style, a niche of its own), otherwise one of four from its latest Ears pre-listen."""
         if gid not in self._pulse:
             try:

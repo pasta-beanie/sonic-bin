@@ -47,8 +47,8 @@ def random_pattern(rng) -> dict:
     return {"kind": "logistic", "r": r, "threshold": round(_r(rng, 0.5, 0.9), 3)}
 
 
-def random_layer(rng, name: str) -> dict:
-    voice = str(rng.choice(["click", "click", "noise", "blip", "blip", "train", "drone", "kick", "bass", "arp"]))
+def random_layer(rng, name: str, voice: str | None = None) -> dict:
+    voice = voice or str(rng.choice(["click", "click", "noise", "blip", "blip", "train", "drone", "kick", "bass", "arp"]))
     L = {"name": name, "voice": voice}
     if voice != "drone":
         L["pattern"] = random_pattern(rng)
@@ -319,6 +319,29 @@ def op_form(g, rng):
     return f"form: {sec['name']}.{key}"
 
 
+def ensure_backbone(g, rng) -> str | None:
+    """The beat backbone (user's taste, 2 December): every offspring carries a kick that holds
+    the metre. It is added if missing (replacing a random other layer when the organism is full),
+    and it plays in every section; the kick already thins by the metre with the section's energy,
+    so a quiet section keeps only the downbeat and the backbone builds with the form."""
+    kicks = [L["name"] for L in g["layer"] if L["voice"] == "kick"]
+    note = None
+    if not kicks:
+        if len(g["layer"]) >= 7:
+            others = [i for i, L in enumerate(g["layer"]) if L["voice"] != "drone"] or list(range(len(g["layer"])))
+            old = g["layer"].pop(int(rng.choice(others)))
+            _drop_layer_refs(g, old["name"])
+        L = random_layer(rng, _fresh_name(g, "beat"), "kick")
+        L["level"] = round(_r(rng, 0.12, 0.22), 3)          # a backbone is heard, not a hint
+        g["layer"].append(L)
+        kicks = [L["name"]]
+        note = f"beat backbone {L['name']} (kick, {L['pattern']['k']} per bar)"
+    for sec in (g.get("form") or {}).get("sections") or []:
+        if sec.get("layers") and not set(kicks) & set(sec["layers"]):
+            sec["layers"] = sorted(set(sec["layers"]) | {kicks[0]})
+    return note
+
+
 # simple just intervals within the octave that a scale can grow by, one note at a time
 JUST_POOL = (16 / 15, 9 / 8, 8 / 7, 7 / 6, 6 / 5, 5 / 4, 9 / 7, 4 / 3, 7 / 5, 10 / 7, 3 / 2, 8 / 5, 5 / 3, 12 / 7,
              7 / 4, 16 / 9, 9 / 5, 15 / 8)
@@ -386,6 +409,7 @@ def mutate(parent: dict, rng, n_ops: int | None = None) -> tuple[dict, list[str]
         for _ in range(k):
             op = names[int(rng.choice(len(names), p=w / w.sum()))]
             notes.append(op(g, rng))
+        notes += [n for n in [ensure_backbone(g, rng)] if n]
         try:
             g, rep = validate(g)
             return g, notes + ([f"repaired: {'; '.join(rep[:3])}"] if rep else [])
@@ -489,9 +513,10 @@ def crossover(a: dict, b: dict, rng) -> tuple[dict, list[str]]:
         ca = a["cyber"]
         if not tg and ca["targets"]:
             continue
+        beat = ensure_backbone(g, rng)
         try:
             g, rep = validate(g)
-            return g, [f"crossover {a['id']} x {b['id']}: {len(layers)} layers"]
+            return g, [f"crossover {a['id']} x {b['id']}: {len(layers)} layers"] + ([beat] if beat else [])
         except GenomeError:
             continue
     return validate(copy.deepcopy(a))[0], ["no viable crossover (copy of first parent)"]

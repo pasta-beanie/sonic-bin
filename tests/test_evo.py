@@ -124,6 +124,21 @@ class TestVariation(unittest.TestCase):
         self.assertGreaterEqual(len(sizes), 4)          # scales grow and shrink, no longer only 4 or 5 notes
         self.assertGreater(len(chords), 20)
 
+    def test_every_offspring_carries_a_beat_backbone_in_every_section(self):
+        fs = founders()
+        rng = np.random.default_rng(8)
+        for i in range(120):
+            if rng.random() < 0.4:
+                a, b = rng.choice(len(fs), 2, replace=False)
+                g, _ = crossover(fs[a], fs[b], rng)
+            else:
+                g, _ = mutate(fs[int(rng.integers(len(fs)))], rng)
+            kicks = [L["name"] for L in g["layer"] if L["voice"] == "kick"]
+            self.assertTrue(kicks, f"offspring {i} has no beat")
+            for sec in g["form"]["sections"]:
+                if sec["layers"]:
+                    self.assertTrue(set(kicks) & set(sec["layers"]), f"offspring {i}: section {sec['name']} drops the beat")
+
     def test_an_offspring_still_sounds_safe(self):
         rng = np.random.default_rng(9)
         g, _ = mutate(founders()[4], rng, 3)

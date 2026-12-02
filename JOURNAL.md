@@ -226,3 +226,14 @@ TouchDesigner analyses its own output picture (brightness, motion, edges, colour
 - or one pitched layer's chord or melody gains, loses or moves a note.
 
 **Ears.** g00885 against a copy given 6 harmony steps (`ears/compare/20261202-183845_g00885_vs_g00885h`). The scale went from 1, 4/3, 3/2, 2 to 1, 8/5, 5/3, 2. The tone lines between 250 Hz and 1 kHz move to new, wider intervals. Rhythm, onsets, loudness and density are unchanged (within normal variation). The change sits in the harmony and nowhere else. This was one hand-made step chain; whether selection keeps richer scales shows in the next runs.
+
+**Beat backbone (same evening, user's choice).** The user's strongest preference from the session: organisms that follow a beat. Every offspring, from mutation or crossover, now carries a kick that holds the metre (`ensure_backbone`):
+- **Missing kick:** a kick is added, replacing a random non-drone layer if the organism already has 7.
+- **Level:** 0.12–0.22, so it is heard.
+- **Sections:** the kick is put into every section that names its layers, so no section loses the beat.
+- **Building:** the kick already thins by the metre with a section's energy, so the backbone builds with the form: downbeats only when quiet, the full pattern at full energy.
+- **Pulse niche:** now means having a bass or arp. A kick alone is everyone's backbone, and counting it would have put every organism in one niche.
+
+Ears, g00885 against g00885 with the backbone (`ears/compare/20261202-184450_g00885_vs_g00885b`): a pitch-swept kick runs through the whole piece. It is sparse in the quiet opening and becomes a steady pulse under everything from 25 s, as the form reaches full energy. Low band 0.6 → 3.3 %, onsets 12.8 → 15.4 /s, loudness −1 LU. The tone lines sit a little higher, probably the organism's own regulation answering the extra density. The living population had no kick except in 3 organisms, so the backbone arrives as new offspring replace them (about 150 births an hour).
+
+**Open, the next rhythm step:** layers that know the metre (syncopation, rolls and ratchets, accents around the beat). Proposed and still to be agreed with the user.

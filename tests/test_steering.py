@@ -104,14 +104,16 @@ class TestNiches(unittest.TestCase):
         fake(p, "d", 0.8, 9, 0.5)
         self.assertEqual([p.niche(g) for g in "abcd"], list(p.NICHES[:4]))
 
-    def test_a_kick_bass_or_arp_makes_the_pulse_niche(self):
+    def test_a_bass_or_arp_makes_the_pulse_niche_a_kick_alone_does_not(self):
         p = self.pop
-        fake(p, "k", 0.8, 9, 0.5)
-        G.save({"id": "k", "layer": [{"name": "kick", "voice": "kick"}]}, p.living_dir / "k.toml")
-        fake(p, "n", 0.8, 9, 0.5)
-        G.save({"id": "n", "layer": [{"name": "t", "voice": "blip"}]}, p.living_dir / "n.toml")
-        self.assertEqual(p.niche("k"), "pulse")
-        self.assertEqual(p.niche("n"), "percussive dense")
+        fake(p, "b", 0.8, 9, 0.5)
+        G.save({"id": "b", "layer": [{"name": "bass", "voice": "bass"}, {"name": "kick", "voice": "kick"}]},
+               p.living_dir / "b.toml")
+        fake(p, "k", 0.8, 9, 0.5)                  # the beat backbone every offspring carries
+        G.save({"id": "k", "layer": [{"name": "kick", "voice": "kick"}, {"name": "t", "voice": "blip"}]},
+               p.living_dir / "k.toml")
+        self.assertEqual(p.niche("b"), "pulse")
+        self.assertEqual(p.niche("k"), "percussive dense")
 
     def test_an_offspring_displaces_its_own_kind_not_a_lone_niche(self):
         p = self.pop
