@@ -21,12 +21,26 @@ def snap(**kw):
     return d
 
 
+ROWS = [dict(wire="motion \u2192 density", pic=0.8, shift=0.06, sound=0.55, damp=1.0),
+        dict(wire="brightness \u2192 silence", pic=0.3, shift=0.04, sound=None, damp=0.4)]
+TD = dict(linked=True, on=True, coupling=0.5, rows=ROWS,
+          events=[(3.0, "motion \u2192 density turned down to 0.50"), (40.0, "picture linked")])
 EVO = dict(ready=True, id="g00042", generation=7, turn=(12.5, 32), bookmarked=False)
 TREE = [["g00001", "", "", 1, False], ["g00010", "g00001", "", 3, False], ["g00040", "g00010", "", 6, True],
         ["g00041", "g00010", "g00001", 6, True], ["g00042", "g00040", "", 7, True]]
 
 
 class TestGuiState(unittest.TestCase):
+    def test_feedback_rows_trace_and_flash(self):
+        st = GuiState()
+        for i in range(10):                                  # 2 s of snapshots at 30 Hz-ish
+            rows = [dict(r, damp=r["damp"] * (0.5 if i >= 8 and r is ROWS[0] else 1.0)) for r in ROWS]
+            st.on_snap(snap(td=dict(TD, rows=rows)), now=i * 0.21)
+        self.assertEqual(len(st.trace["motion \u2192 density"]), 10)
+        self.assertIn("motion \u2192 density", st.damp_flash)            # turned down: flashes
+        self.assertNotIn("brightness \u2192 silence", st.damp_flash)
+
+
     def test_onsets_light_their_layer(self):
         s = GuiState()
         s.on_snap(snap())
@@ -81,7 +95,7 @@ class TestDraw(unittest.TestCase):
         self.draw(GuiState(), {})                  # window opens before the engine has said anything
 
     def test_all_modes_draw(self):
-        full = dict(evo=EVO, td=dict(linked=True, on=False, coupling=0.5), tension=[0.1, 0.3, 0.2] * 50,
+        full = dict(evo=EVO, td=TD, tension=[0.1, 0.3, 0.2] * 50,
                     regulation="frozen", event=(12.0, "regulator density rewired"), section=(1, "b", 3))
         cases = [snap(mutes=["noise"], warn=["something went wrong"], section=(1, "b", 3), pending="next",
                       auto=True, bars_left=3),

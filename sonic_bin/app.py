@@ -482,12 +482,24 @@ class Session:
             "bars_left": self.bars_left(),
             "warn": warn,
             "evo": evo,
-            "td": {k: cp.state()[k] for k in ("linked", "on", "coupling")} if cp is not None else None,
+            "td": self.td_snapshot(cp) if cp is not None else None,
             "tension": list(cyb.get("tension", [])) if cyb else None,
             "regulation": ("frozen" if cyb.get("frozen") else "resetting" if cyb.get("resetting") else "")
                           if cyb else "",
             "event": self.latest_event(cyb),
         }
+
+    def td_snapshot(self, cp) -> dict:
+        """The window's feedback section: link and strength, one row per pairing, recent loop events."""
+        now = time.time()
+        evs = []
+        for t, text in reversed(cp.events):
+            plain = self._plain_event("td", text)
+            if plain:
+                evs.append((round(max(0.0, now - t), 1), plain))
+            if len(evs) == 3:
+                break
+        return {"linked": cp.linked, "on": cp.on, "coupling": cp.coupling, "rows": cp.rows(), "events": evs}
 
     def tree_message(self, now: float):
         """("tree", nodes) for the window when the ancestry slice changed (and every 10 s, in
@@ -512,6 +524,13 @@ class Session:
             if text.startswith(("damped", "freeze", "reset")):
                 return text.split(":")[0]
             return None
+        if text.startswith("damped "):        # "damped motion->density to 0.33: ..."
+            wire, _, rest = text[len("damped "):].partition(" to ")
+            return f"{wire.replace('->', ' \u2192 ')} turned down to {rest.split(':')[0]}"
+        if text == "TD linked":
+            return "picture linked"
+        if text.startswith("TD lost"):
+            return "picture lost"
         if text.startswith("TD loop "):
             return "feedback " + text[len("TD loop "):]
         if text.startswith("coupling "):

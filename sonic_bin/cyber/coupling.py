@@ -40,6 +40,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+import time
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -161,6 +162,8 @@ class Coupling:
         self._last_send = -1e9
         self._t = None
         self.log: deque = deque(maxlen=200)
+        self.events: deque = deque(maxlen=20)  # (wall time, text): the window's loop event list
+        self.sound: dict = {}                # the playing piece's master sensors, last update
 
     # --- controls -------------------------------------------------------------------
     def toggle(self):
@@ -190,6 +193,8 @@ class Coupling:
         Returns {sensor: shift} when the controller should be told, else None."""
         dt = 0.0 if self._t is None else max(0.0, min(0.5, now - self._t))
         self._t = now
+        if sound is not None:
+            self.sound = sound
         # 1. TD inputs: smoothed, faded to neutral when TD goes quiet
         newest = max((r.t for r in self.td_bus.readings.values()), default=-1e9)
         self.last_rx = max(self.last_rx, newest)
@@ -273,6 +278,7 @@ class Coupling:
     # --- reporting -----------------------------------------------------------------
     def _say(self, text: str):
         self.log.append(text)
+        self.events.append((self._t if self._t is not None else time.time(), text))
         log.info("td: %s", text)
 
     def _announce(self):
@@ -289,4 +295,16 @@ class Coupling:
                 "values": {k: round(v, 3) for k, v in self.values.items()},
                 "shift": {k: round(v, 4) for k, v in self.shift.items()},
                 "wires": [{"wire": w.name, "gain": w.gain, "smoothing": w.smoothing, "damp": round(w.damp, 3),
-                           "damped": w.damped} for w in self.wires]}
+                           "damped": w.damped} for w in self.wires],
+                "rows": self.rows()}
+
+    def rows(self) -> list:
+        """One row per wire for the window: the picture's relative value (0.5 = as usual),
+        the target shift it causes, the sound sensor now, and the wire's strength (damp)."""
+        out = []
+        for w in self.wires:
+            snd = self.sound.get(w.sensor)
+            out.append({"wire": f"{w.source} \u2192 {w.sensor}", "pic": round(w.value, 3),
+                        "shift": round(self.shift.get(w.sensor, 0.0), 3),
+                        "sound": None if snd is None else round(float(snd), 3), "damp": round(w.damp, 3)})
+        return out

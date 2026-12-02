@@ -16,6 +16,7 @@ import math
 import os
 import queue
 import time
+from collections import deque
 
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
@@ -75,6 +76,12 @@ def ago(s: float) -> str:
     return f"{s / 60:.0f} min ago"
 
 
+TRACE_S = 60.0           # feedback traces: the last minute
+TRACE_DT_S = 0.2
+TRACE_N = int(TRACE_S / TRACE_DT_S)
+FLASH_S = 1.5            # a pairing that was just turned down is drawn inverted this long
+
+
 class GuiState:
     """Everything the window shows; updated from messages only (no drawing here)."""
 
@@ -87,6 +94,10 @@ class GuiState:
         self.vel: dict = {}           # layer -> velocity of its last onset
         self.vmax: dict = {}          # layer -> loudest velocity seen (for brightness)
         self.flash: dict = {}         # layer -> time of last onset
+        self.trace: dict = {}         # pairing -> deque of (picture, sound), one point per TRACE_DT_S
+        self.damp_flash: dict = {}    # pairing -> time it was last turned down
+        self._damp: dict = {}
+        self._trace_t = -1e9
 
     def on_osc(self, addr: str, args: list, now: float):
         if addr == "/sonicbin/onset":
@@ -105,8 +116,20 @@ class GuiState:
                 self.section = None
             self.piece = name
 
-    def on_snap(self, d: dict):
+    def on_snap(self, d: dict, now: float | None = None):
         self.snap = d
+        now = time.perf_counter() if now is None else now
+        rows = (d.get("td") or {}).get("rows") or []
+        sample = now - self._trace_t >= TRACE_DT_S
+        if sample:
+            self._trace_t = now
+        for r in rows:
+            name = r["wire"]
+            if r["damp"] < self._damp.get(name, r["damp"]) - 1e-3:
+                self.damp_flash[name] = now
+            self._damp[name] = r["damp"]
+            if sample:
+                self.trace.setdefault(name, deque(maxlen=TRACE_N)).append((r["pic"], r["sound"]))
         if not self.piece:
             self.piece = d.get("piece", "")
         sec = d.get("section")
@@ -202,7 +225,8 @@ class Renderer:
         n_foot = 2 if evo is not None else 1
         warn_y = foot_y - n_foot * lh
         bottom = warn_y - (lh if warn else 0)
-        td_h = int(lh * 3.2)
+        n_rows = len(((snap.get("td") or {}).get("rows")) or [])
+        td_h = int(lh * (3.2 + (1.3 * n_rows + 2.6 if n_rows else 0)))
         ev_h = lh
         free = bottom - y - td_h - ev_h - lh * 2.5
         top_h = max(lh * 4, int(free * 0.62) if evo is not None else min(int(free * 0.4), lh * 6))
@@ -212,7 +236,7 @@ class Renderer:
         y += top_h
         self.rule(surf, y, m, W)
         y += int(lh * 0.6)
-        self._td(surf, snap.get("td"), (m, y, W - 2 * m, td_h), fs, fm, lh, hide)
+        self._td(surf, snap.get("td"), (m, y, W - 2 * m, td_h), fs, fm, lh, hide, st, now)
         y += td_h
         self.rule(surf, y, m, W)
         y += int(lh * 0.6)
@@ -351,7 +375,7 @@ class Renderer:
                 pg.draw.circle(surf, gray(0.5), p, max(1, r // 2), 0)
 
     # --- TouchDesigner ------------------------------------------------------------------------
-    def _td(self, surf, td, box, fs, fm, lh, hide):
+    def _td(self, surf, td, box, fs, fm, lh, hide, st=None, now=0.0):
         x, y, w, h = box
         if hide:
             return
@@ -371,6 +395,67 @@ class Renderer:
         y += int(fm * 1.5)
         self.text(surf, "C Toggle", x + col, y, fs, gray(0.45), maxw=col - fs)
         self.text(surf, "[ ] Adjust", x + 2 * col, y, fs, gray(0.45), maxw=col - fs)
+        rows = td.get("rows") or []
+        if rows and st is not None:
+            y += int(lh * 2.2)
+            self._td_rows(surf, rows, st, (x, y, w), fs, lh, now, bool(on and td.get("linked")))
+            y += int(lh * 1.3 * len(rows) + lh * 0.2)
+            evs = td.get("events") or []
+            line = "   ·   ".join(f"{ago(a)}  {t}" for a, t in evs) if evs else "no loop events yet"
+            self.text(surf, "Loop:  " + line, x, y, fs, gray(0.7), maxw=w)
+
+    def _td_rows(self, surf, rows, st, box, fs, lh, now, live):
+        """One row per pairing: name | picture vs its usual | target shift | sound now | 60 s trace
+        (picture white, sound grey) | strength. Rows are dim while the loop is off or unlinked."""
+        pg = self.pg
+        x, y, w = box
+        cols = [0.0, 0.19, 0.33, 0.45, 0.56, 0.86, 1.0]          # column edges, fractions of w
+        cx = [x + c * w for c in cols]
+        bh = max(4, int(fs * 0.7))
+        heads = ["pairing", "picture vs usual", "target", "sound", "last 60 s: picture / sound", "strength"]
+        for i, hd in enumerate(heads):
+            self.text(surf, hd, cx[i], y - lh * 0.95, max(9, fs - 2), gray(0.45), maxw=cx[i + 1] - cx[i] - fs * 0.5)
+        for r in rows:
+            name = r["wire"]
+            fl = now - st.damp_flash.get(name, -1e9) < FLASH_S
+            base = 1.0 if live else 0.45
+            fg = gray(base)
+            if fl:
+                pg.draw.rect(surf, gray(0.85), (int(x), int(y - fs * 0.2), int(w), int(lh * 1.1)), 0)
+                fg = BLACK
+            self.text(surf, name, cx[0], y, fs, fg, maxw=cx[1] - cx[0] - fs * 0.5)
+            mid = int(y + lh * 0.45)
+            # picture vs usual: a bar from the centre, right = more than usual
+            bx, bw = cx[1], cx[2] - cx[1] - fs
+            c0 = bx + bw / 2
+            pg.draw.line(surf, gray(0.35) if not fl else BLACK, (int(c0), mid - bh), (int(c0), mid + bh), 1)
+            dv = (r["pic"] - 0.5) * 2
+            if abs(dv) > 0.01:
+                x0, x1 = sorted((c0, c0 + dv * bw / 2))
+                pg.draw.rect(surf, fg, (int(x0), mid - bh // 2, max(1, int(x1 - x0)), bh), 0)
+            self.text(surf, f"{r['shift']:+.2f}", cx[2], y, fs, fg, maxw=cx[3] - cx[2])
+            snd = r.get("sound")
+            self.text(surf, "-" if snd is None else f"{snd:.2f}", cx[3], y, fs, fg, maxw=cx[4] - cx[3])
+            # trace: picture (white) and sound (grey), oldest at the left
+            tx, tw = cx[4], cx[5] - cx[4] - fs
+            ty, th = int(y - fs * 0.1), int(lh * 1.0)
+            pg.draw.line(surf, gray(0.25), (int(tx), ty + th), (int(tx + tw), ty + th), 1)
+            pts = st.trace.get(name) or ()
+            n = len(pts)
+            if n > 1:
+                for k, colour in ((1, gray(0.5 * base) if not fl else gray(0.3)), (0, fg)):
+                    line = [(tx + tw - (n - 1 - i) * tw / (TRACE_N - 1), ty + th - max(0.0, min(1.0, p[k])) * th)
+                            for i, p in enumerate(pts) if p[k] is not None]
+                    if len(line) > 1:
+                        pg.draw.lines(surf, colour, False, line, 1)
+            # strength: the pairing's current gain after any turn-down (1 = full)
+            sx, sw = cx[5], cx[6] - cx[5]
+            fw = int((sw - fs * 3) * max(0.0, min(1.0, r["damp"])))
+            pg.draw.rect(surf, gray(0.35) if not fl else BLACK, (int(sx), mid - bh // 2, int(sw - fs * 3), bh), 1)
+            if fw > 0:
+                pg.draw.rect(surf, fg, (int(sx), mid - bh // 2, fw, bh), 0)
+            self.text(surf, f"{r['damp']:.2f}", sx + sw, y, fs, fg, "tr")
+            y += int(lh * 1.3)
 
     # --- sound activity ----------------------------------------------------------------------
     def _activity(self, surf, st, box, fs, fm, lh, hide, now):
