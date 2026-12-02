@@ -1,0 +1,298 @@
+<title>sonic-bin Map</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one lab-notebook column; a wide system diagram, then the loops, the organism and the files as reference blocks. */
+:root {
+  --bg: #f3f4f1;
+  --panel: #fbfbf9;
+  --fg: #191d1c;
+  --muted: #5b6460;
+  --line: #c6cbc6;
+  --loop: #2a56c6;
+  --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121514; --panel: #191d1c; --fg: #e4e8e5; --muted: #98a29d; --line: #353b38; --loop: #82a4ff; color-scheme: dark } }
+:root[data-theme="dark"] { --bg: #121514; --panel: #191d1c; --fg: #e4e8e5; --muted: #98a29d; --line: #353b38; --loop: #82a4ff; color-scheme: dark }
+
+body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 1100px; margin: 0 auto; padding-block: 40px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 48px; }
+header { display: grid; gap: 10px; max-width: 68ch; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1 { font-size: 34px; font-weight: 600; line-height: 1.15; margin: 0; text-wrap: balance; }
+h2 { font-size: 20px; font-weight: 600; margin: 0 0 14px; text-wrap: balance; }
+p { margin: 0; }
+.lede { font-size: 17px; color: var(--fg); }
+.muted { color: var(--muted); }
+code, .mono { font-family: var(--mono); font-size: .9em; }
+
+figure { margin: 0; display: grid; gap: 12px; }
+.scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px; }
+.scroll svg { display: block; width: 100%; min-width: 860px; height: auto; color: var(--fg); }
+figcaption { font-size: 14px; color: var(--muted); max-width: 75ch; }
+.key { display: inline-flex; align-items: center; gap: 8px; margin-right: 18px; }
+.swatch { width: 26px; height: 0; border-top: 2px solid var(--fg); }
+.swatch.loop { border-top-color: var(--loop); }
+
+.loops { display: grid; gap: 0; border-top: 1px solid var(--line); }
+.loop-row { display: grid; grid-template-columns: 150px 1fr 220px; gap: 20px; padding: 14px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+.loop-row > * { min-width: 0; }
+.speed { font-family: var(--mono); font-size: 13px; color: var(--loop); }
+.who { font-size: 13px; color: var(--muted); }
+.loop-row b { font-weight: 600; }
+
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 40px; }
+.cols > * { min-width: 0; }
+dl { margin: 0; display: grid; grid-template-columns: 120px 1fr; gap: 8px 16px; }
+dt { font-family: var(--mono); font-size: 13px; color: var(--muted); padding-top: 2px; }
+dd { margin: 0; }
+.new { font-family: var(--mono); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--loop); border: 1px solid var(--loop); border-radius: 3px; padding: 0 4px; margin-left: 4px; white-space: nowrap; }
+
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+td, th { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }
+th { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: .05em; text-transform: uppercase; }
+td.num { font-family: var(--mono); width: 56px; }
+.bar { display: inline-block; height: 8px; background: var(--loop); border-radius: 1px; vertical-align: middle; }
+.files td:first-child { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+.tablewrap { overflow-x: auto; }
+
+@media (max-width: 640px) {
+  h1 { font-size: 27px; }
+  .loop-row { grid-template-columns: 1fr; gap: 4px; }
+  dl { grid-template-columns: 1fr; gap: 2px 0; }
+  dd { margin-bottom: 8px; }
+}
+</style>
+
+<div class="wrap">
+<header>
+  <span class="eyebrow">sonic-bin · how it works · 2 December 2026</span>
+  <h1>sonic-bin Map</h1>
+  <p class="lede">A population of sound organisms that plays, listens to itself and evolves without anyone at the controls. Four processes run on your Mac. Four feedback loops, each slower than the last, keep it correcting itself.</p>
+</header>
+
+<figure>
+  <div class="scroll">
+  <svg viewBox="0 0 1080 580" role="img" aria-label="System map: the live session plays organisms to the speakers and to TouchDesigner; a control process regulates the sound 25 times a second; a breeder process makes and pre-listens offspring and is the only writer of the evo folder; you vote with keys and Claude reviews runs through the evo folder.">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+      <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--loop)"/></marker>
+    </defs>
+    <g font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="13" fill="currentColor">
+
+    <!-- outside world: left column -->
+    <rect x="20" y="40" width="180" height="70" rx="5" style="fill:var(--bg)" stroke="currentColor"/>
+    <text x="110" y="70" text-anchor="middle" font-weight="600">You</text>
+    <text x="110" y="90" text-anchor="middle" font-size="12" style="fill:var(--muted)">optional, by ear</text>
+
+    <rect x="20" y="230" width="180" height="60" rx="5" style="fill:var(--bg)" stroke="currentColor"/>
+    <text x="110" y="265" text-anchor="middle" font-weight="600">Speakers</text>
+
+    <rect x="20" y="400" width="180" height="90" rx="5" style="fill:var(--bg)" stroke="currentColor"/>
+    <text x="110" y="435" text-anchor="middle" font-weight="600">TouchDesigner</text>
+    <text x="110" y="455" text-anchor="middle" font-size="12" style="fill:var(--muted)">visuals, lineage</text>
+    <text x="110" y="471" text-anchor="middle" font-size="12" style="fill:var(--muted)">sound space</text>
+
+    <!-- live session -->
+    <rect x="280" y="170" width="340" height="170" rx="6" style="fill:var(--panel)" stroke="currentColor" stroke-width="1.5"/>
+    <text x="296" y="194" font-weight="600">Live session</text>
+    <text x="604" y="194" text-anchor="end" font-size="12" style="fill:var(--muted)">main process</text>
+    <rect x="300" y="210" width="140" height="110" rx="4" style="fill:var(--bg)" stroke="currentColor"/>
+    <text x="370" y="236" text-anchor="middle" font-weight="500">Chooser</text>
+    <text x="370" y="258" text-anchor="middle" font-size="12" style="fill:var(--muted)">picks the next</text>
+    <text x="370" y="274" text-anchor="middle" font-size="12" style="fill:var(--muted)">organism, plays it</text>
+    <text x="370" y="290" text-anchor="middle" font-size="12" style="fill:var(--muted)">16–48 bars</text>
+    <rect x="460" y="210" width="140" height="110" rx="4" style="fill:var(--bg)" stroke="currentColor"/>
+    <text x="530" y="236" text-anchor="middle" font-weight="500">Audio engine</text>
+    <text x="530" y="258" text-anchor="middle" font-size="12" style="fill:var(--muted)">turns a genome</text>
+    <text x="530" y="274" text-anchor="middle" font-size="12" style="fill:var(--muted)">into sound,</text>
+    <text x="530" y="290" text-anchor="middle" font-size="12" style="fill:var(--muted)">10.7 ms blocks</text>
+    <line x1="440" y1="265" x2="458" y2="265" stroke="currentColor" marker-end="url(#a)"/>
+
+    <!-- control process -->
+    <rect x="280" y="420" width="340" height="120" rx="6" style="fill:var(--panel)" stroke="currentColor" stroke-width="1.5"/>
+    <text x="296" y="444" font-weight="600">Control process</text>
+    <text x="604" y="444" text-anchor="end" font-size="12" style="fill:var(--muted)">25 ticks / s</text>
+    <rect x="296" y="462" width="92" height="56" rx="4" style="fill:var(--bg)" stroke="currentColor"/>
+    <text x="342" y="487" text-anchor="middle" font-weight="500">sensors</text>
+    <text x="342" y="504" text-anchor="middle" font-size="11" style="fill:var(--muted)">hear the mix</text>
+    <rect x="404" y="462" width="92" height="56" rx="4" style="fill:var(--bg)" stroke="currentColor"/>
+    <text x="450" y="487" text-anchor="middle" font-weight="500">regulators</text>
+    <text x="450" y="504" text-anchor="middle" font-size="11" style="fill:var(--muted)">compare to target</text>
+    <rect x="512" y="462" width="92" height="56" rx="4" style="fill:var(--bg)" stroke="currentColor"/>
+    <text x="558" y="487" text-anchor="middle" font-weight="500">effectors</text>
+    <text x="558" y="504" text-anchor="middle" font-size="11" style="fill:var(--muted)">move the knobs</text>
+    <line x1="388" y1="490" x2="402" y2="490" stroke="currentColor" marker-end="url(#a)"/>
+    <line x1="496" y1="490" x2="510" y2="490" stroke="currentColor" marker-end="url(#a)"/>
+
+    <!-- right column -->
+    <rect x="700" y="30" width="320" height="80" rx="5" style="fill:var(--bg)" stroke="currentColor"/>
+    <text x="860" y="62" text-anchor="middle" font-weight="600">Claude</text>
+    <text x="860" y="82" text-anchor="middle" font-size="12" style="fill:var(--muted)">reviews runs, listens, corrects the code</text>
+
+    <rect x="700" y="170" width="320" height="170" rx="6" style="fill:var(--panel)" stroke="currentColor" stroke-width="1.5"/>
+    <text x="716" y="194" font-weight="600">Breeder</text>
+    <text x="1004" y="194" text-anchor="end" font-size="12" style="fill:var(--muted)">own low-priority process</text>
+    <rect x="712" y="215" width="88" height="100" rx="4" style="fill:var(--bg)" stroke="currentColor"/>
+    <text x="756" y="252" text-anchor="middle" font-weight="500">mutate</text>
+    <text x="756" y="270" text-anchor="middle" font-weight="500">or cross</text>
+    <text x="756" y="292" text-anchor="middle" font-size="11" style="fill:var(--muted)">two parents</text>
+    <rect x="812" y="215" width="100" height="100" rx="4" style="fill:var(--bg)" stroke="currentColor"/>
+    <text x="862" y="252" text-anchor="middle" font-weight="500">pre-listen</text>
+    <text x="862" y="270" text-anchor="middle" font-weight="500">with Ears</text>
+    <text x="862" y="292" text-anchor="middle" font-size="11" style="fill:var(--muted)">40 s, offline</text>
+    <rect x="924" y="215" width="84" height="100" rx="4" style="fill:var(--bg)" stroke="currentColor"/>
+    <text x="966" y="252" text-anchor="middle" font-weight="500">score,</text>
+    <text x="966" y="270" text-anchor="middle" font-weight="500">keep or</text>
+    <text x="966" y="288" text-anchor="middle" font-weight="500">retire</text>
+    <line x1="800" y1="265" x2="810" y2="265" stroke="currentColor" marker-end="url(#a)"/>
+    <line x1="912" y1="265" x2="922" y2="265" stroke="currentColor" marker-end="url(#a)"/>
+
+    <rect x="700" y="420" width="320" height="120" rx="6" style="fill:var(--bg)" stroke="currentColor" stroke-dasharray="4 3"/>
+    <text x="716" y="444" font-weight="600">evo/ folder</text>
+    <text x="1004" y="444" text-anchor="end" font-size="12" style="fill:var(--muted)">on disk</text>
+    <text x="716" y="468" font-size="12">16 living genomes, 5 style groups</text>
+    <text x="716" y="486" font-size="12">lineage: 818 organisms, generation 36</text>
+    <text x="716" y="504" font-size="12">founders, bookmarks, archive</text>
+    <text x="716" y="522" font-size="12">inbox of verdicts, review reports</text>
+
+    <!-- arrows: you -> chooser -->
+    <polyline points="200,75 420,75 420,206" fill="none" stroke="currentColor" marker-end="url(#a)"/>
+    <text x="214" y="66" font-size="12">+ / − / b  votes, bookmarks</text>
+
+    <!-- live -> speakers -->
+    <line x1="280" y1="260" x2="204" y2="260" stroke="currentColor" marker-end="url(#a)"/>
+    <text x="242" y="252" text-anchor="middle" font-size="12">sound</text>
+
+    <!-- live -> TD -->
+    <polyline points="280,318 110,318 110,396" fill="none" stroke="currentColor" marker-end="url(#a)"/>
+    <text x="120" y="340" font-size="12">OSC out: every sound,</text>
+    <text x="120" y="356" font-size="12">sensors, births (7000, 7002)</text>
+
+    <!-- TD -> control (loop) -->
+    <polyline points="200,470 238,470 238,500 276,500" fill="none" style="stroke:var(--loop)" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#b)"/>
+    <text x="20" y="514" font-size="12" style="fill:var(--loop)">picture shifts targets</text>
+    <text x="20" y="530" font-size="12" style="fill:var(--loop)">(7001, off until C)</text>
+
+    <!-- engine <-> control -->
+    <line x1="574" y1="322" x2="574" y2="416" stroke="currentColor" marker-end="url(#a)"/>
+    <text x="582" y="376" font-size="12">each layer's audio</text>
+    <text x="582" y="392" font-size="12">(shared memory)</text>
+    <line x1="504" y1="418" x2="504" y2="324" style="stroke:var(--loop)" stroke-width="1.6" marker-end="url(#b)"/>
+    <text x="496" y="368" text-anchor="end" font-size="12" style="fill:var(--loop)">knob moves,</text>
+    <text x="496" y="384" text-anchor="end" font-size="12" style="fill:var(--loop)">applied +200 ms</text>
+
+    <!-- chooser <-> breeder -->
+    <line x1="620" y1="232" x2="696" y2="232" stroke="currentColor" marker-end="url(#a)"/>
+    <text x="660" y="210" text-anchor="middle" font-size="11">playing,</text>
+    <text x="660" y="224" text-anchor="middle" font-size="11">votes, score</text>
+    <line x1="700" y1="300" x2="624" y2="300" style="stroke:var(--loop)" stroke-width="1.6" marker-end="url(#b)"/>
+    <text x="660" y="318" text-anchor="middle" font-size="11" style="fill:var(--loop)">new offspring</text>
+
+    <!-- breeder <-> evo -->
+    <line x1="860" y1="342" x2="860" y2="416" stroke="currentColor" marker-start="url(#a)" marker-end="url(#a)"/>
+    <text x="870" y="384" font-size="12">only writer</text>
+
+    <!-- claude -> live (listens) -->
+    <polyline points="700,70 530,70 530,166" fill="none" stroke="currentColor" marker-end="url(#a)"/>
+    <text x="540" y="124" font-size="12">listens with Ears</text>
+
+    <!-- claude <-> evo (loop) -->
+    <polyline points="1020,70 1052,70 1052,480 1024,480" fill="none" style="stroke:var(--loop)" stroke-width="1.6" marker-end="url(#b)"/>
+    <text x="1066" y="275" text-anchor="middle" font-size="12" style="fill:var(--loop)" transform="rotate(90 1066 275)">reads lineage · writes verdicts</text>
+    </g>
+  </svg>
+  </div>
+  <figcaption>
+    <span class="key"><span class="swatch"></span>information flowing</span>
+    <span class="key"><span class="swatch loop"></span>an arrow that closes a feedback loop</span><br>
+    The live session never waits on the breeder or the controller: each runs in its own process, so the audio can't be held up by them. The breeder is the only thing that writes to the evo/ folder; everyone else, Claude included, sends it messages.
+  </figcaption>
+</figure>
+
+<section>
+  <h2>Four loops, four speeds</h2>
+  <div class="loops">
+    <div class="loop-row">
+      <span class="speed">25 × a second</span>
+      <p><b>Homeostasis.</b> Sensors hear loudness, density, brightness, roughness, silence and novelty, for the mix and for each layer. Regulators push effectors to hold each one in its target band. Disturbances knock it on purpose. If a sensor stays out of band too long, the organism rewires itself, and you hear the rewiring as a cut, a revoicing or a throw.</p>
+      <span class="who">control process</span>
+    </div>
+    <div class="loop-row">
+      <span class="speed">every 16–48 bars</span>
+      <p><b>Lifetime.</b> One organism plays one or two passes of its form (16–48 bars), then the chooser swaps in the next on a bar line. Fitter organisms are picked more often. What it learned while playing (which rewirings helped) is saved in its genome for its offspring.</p>
+      <span class="who">live session</span>
+    </div>
+    <div class="loop-row">
+      <span class="speed">~2–3 a minute</span>
+      <p><b>Evolution.</b> The breeder mutates or crosses living genomes, renders each offspring offline, listens with Ears and scores it. The population stays at 16: a newcomer retires the weakest member of the most crowded style group. Last hour: 147 offspring, 2 rejected.</p>
+      <span class="who">breeder</span>
+    </div>
+    <div class="loop-row">
+      <span class="speed">after each run</span>
+      <p><b>Review.</b> Claude reads what happened, listens to the best and worst with Ears, records verdicts and fixes the system itself (scoring, voices, rules). Your votes join the same taste model, but taste steers nothing until there are 12 votes and it predicts them 60% of the time. Right now it is off.</p>
+      <span class="who">Claude, you</span>
+    </div>
+  </div>
+</section>
+
+<div class="cols">
+<section>
+  <h2>What an organism is</h2>
+  <dl>
+    <dt>layers</dt><dd>1–8 voices: click, noise, blip, impulse train, drone, and the chip voices kick, bass and arp <span class="new">new</span>, built from stacked sine partials.</dd>
+    <dt>patterns</dt><dd>When each layer fires: euclidean, probability, bits of a word, cellular automaton, every n, primes, logistic map.</dd>
+    <dt>tuning</dt><dd>Just, equal, harmonic or inharmonic, on a root pitch.</dd>
+    <dt>form</dt><dd>Sections with their own energy, register, layers and goals.</dd>
+    <dt>cyber</dt><dd>Targets, effectors, regulators, disturbances, how it rewires, and memory of what worked.</dd>
+  </dl>
+  <p class="muted" style="margin-top:14px">A genome is a small text file. It can only play once it passes validation, which clamps every value inside limits evolution can never widen.</p>
+</section>
+
+<section>
+  <h2>How an offspring is scored</h2>
+  <div class="tablewrap">
+  <table>
+    <tr><th>part</th><th>weight</th><th>asks</th></tr>
+    <tr><td>sound</td><td class="num"><span class="bar" style="width:25px"></span> .25</td><td>Does the timbre move?</td></tr>
+    <tr><td>form</td><td class="num"><span class="bar" style="width:20px"></span> .20</td><td>Do sections differ and return?</td></tr>
+    <tr><td>homeostasis</td><td class="num"><span class="bar" style="width:15px"></span> .15</td><td>Does it hold its targets?</td></tr>
+    <tr><td>novelty</td><td class="num"><span class="bar" style="width:15px"></span> .15</td><td>Is it unlike the others?</td></tr>
+    <tr><td>structure</td><td class="num"><span class="bar" style="width:15px"></span> .15</td><td>Patterns at several timescales?</td></tr>
+    <tr><td>recovery</td><td class="num"><span class="bar" style="width:10px"></span> .10</td><td>Does it come back after a knock?</td></tr>
+  </table>
+  </div>
+  <p class="muted" style="margin-top:14px">A gate sets the score to 0 for anything broken, too quiet, too loud or almost silent.</p>
+</section>
+
+<section>
+  <h2>Five style groups</h2>
+  <dl>
+    <dt>4 by ear</dt><dd>Sustained or percussive, sparse or dense, from Ears' last listen.</dd>
+    <dt>pulse <span class="new">new</span></dt><dd>Any organism with a kick, bass or arp. These compete only with each other.</dd>
+  </dl>
+  <p class="muted" style="margin-top:14px">Each group keeps its share of the 16 places. If a founder's line dies out and its group has room, the founder comes back.</p>
+</section>
+</div>
+
+<section>
+  <h2>Where things live</h2>
+  <div class="tablewrap">
+  <table class="files">
+    <tr><th>place</th><th>what</th></tr>
+    <tr><td>run.py</td><td>Starts everything: <code>python3 run.py</code> plays the experiment.</td></tr>
+    <tr><td>sonic_bin/engine/</td><td>Audio engine, clock, piece loading.</td></tr>
+    <tr><td>sonic_bin/dsp/</td><td>Sound making: clicks, noise, tones, chip voices.</td></tr>
+    <tr><td>sonic_bin/cyber/</td><td>Sensors, regulators, the control process, the TouchDesigner loop.</td></tr>
+    <tr><td>sonic_bin/evo/</td><td>Genomes, organisms, breeder, fitness, population, review, taste, lineage tree.</td></tr>
+    <tr><td>sonic_bin/ears/</td><td>Listening: measures a capture and draws spectrogram and feature images.</td></tr>
+    <tr><td>sonic_bin/pieces/</td><td>Hand-written pieces (the setlist), still playable with <code>run.py setlist</code>.</td></tr>
+    <tr><td>evo/</td><td>The population itself: founders, living genomes, lineage, reviews.</td></tr>
+    <tr><td>ears/sessions/</td><td>Every listen: summary, images, audio (audio pruned after a week).</td></tr>
+    <tr><td>touchdesigner/, td/</td><td>Lineage sound-space patch and your TouchDesigner files.</td></tr>
+  </table>
+  </div>
+</section>
+</div>
