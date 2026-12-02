@@ -228,6 +228,13 @@ class TestLearning(unittest.TestCase):
 
 
 class TestAudibleAdaptation(unittest.TestCase):
+    def test_mostly_failing_counts_as_failing(self):
+        from sonic_bin.cyber.regulator import Regulator, RegSpec
+        r = Regulator(RegSpec("density", "activity"), 0.5, 0.05, "density->activity")
+        for k in range(1000):                           # 10 s at 10 ms: out of band 80 % of the time
+            r.tick(0.9 if k % 5 else 0.5, 0.01, k * 0.01, False)
+        self.assertAlmostEqual(r.out_of_band, 4.0, delta=0.2)   # 8 s out - 2 x 2 s in; it used to reset to 0
+
     def test_every_rewiring_is_heard_and_recovery_settles(self):
         g = wrong_wiring({})
         g["cyber"]["rupture"] = "none"                  # 'none' is no longer allowed to stay silent
@@ -238,6 +245,11 @@ class TestAudibleAdaptation(unittest.TestCase):
         r = render(inst, 120.0, capture_pre=False)
         log = [t for _, t in r.engine.cyber.log]
         self.assertTrue(any(t.startswith("rupture:") for t in log))
+        # recovery needs an organism that can recover (honest counting: its sensor must mostly stay in
+        # band for 3 s); the wrong-wiring organism above is built not to. A frozen reference organism:
+        g = G.validate(G.load(ROOT / "evo" / "reference" / "genomes" / "g00122.toml"))[0]
+        inst = PieceInstance(build_module(g), None, SR, defaults()["safety"])
+        r = render(inst, 180.0, capture_pre=False)
         settles = [e for e in r.events if e[1] == "settle"]
         self.assertTrue(settles)
         adapt = inst.layer_by_name["adapt"].index

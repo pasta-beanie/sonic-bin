@@ -24,7 +24,7 @@ Pieces with a `TARGETS` block (now **homeostat** and **test_pattern_cyber**) lis
    - It acts in proportion to how far out the sensor is, plus a slow pull that builds up over time.
    - It ignores small errors, and only lets go once well inside the band.
    - Effector speed limits turn corrections into gestures over seconds rather than jumps.
-5. **Step changes (ultrastability).** If a sensor stays outside its band for too long (`ULTRASTABLE_AFTER_S`), its regulator is rewired at random, using the seed:
+5. **Step changes (ultrastability).** If a sensor is outside its band for too long (`ULTRASTABLE_AFTER_S`), its regulator is rewired at random, using the seed. Failure time builds while the sensor is outside its band and drains twice as fast while it is inside, so a regulator that fails *most* of the time still counts as failing, even though lively music keeps crossing the band (before 2026-12-01 any touch of the band reset it, and organisms almost never rewired):
    - another effector
    - a reversed direction
    - a stronger or weaker response
@@ -67,7 +67,8 @@ Sensor, target, effector, step-change and tension messages are listed in `docs/t
 
 - **Every rewiring is heard.** Organisms choose the gesture (cut, revoice, throw) and its strength (at least 0.2), not whether there is one. A genome with `rupture = "none"` is given one from its seed.
 - **Recovery is heard.** When a rewired regulator's sensor is back in its band, the organism plays a short clean tone on its `adapt` layer, at its own root in the 440–1760 Hz register. Patience running out stays silent.
-- **Own gestures are not sensed.** While a rupture or settle tone sounds (plus the 200 ms control delay and 1.5 s for the sensor windows to clear), sensors hold their values, like saccadic masking in vision. Without this an organism learns from evidence it disturbed itself, and inherited memory stopped helping (JOURNAL experiment 9).
-- **Open question:** failure is still counted only when continuous, so lively organisms rarely rewire. Honest (draining) counting makes them adapt audibly but removes the measured benefit of inherited memory; it waits on branch `experiment/honest-failure`.
+- **Failure is counted honestly.** See step changes above: failure time drains instead of resetting.
+- **Success is counted honestly too.** A new wiring "works" once its sensor has mostly stayed in band for 3 s (proof builds inside the band, drains outside), not at the first touch.
+- **Own gestures are not sensed.** While a rupture or settle tone sounds (plus the 200 ms control delay and 1.5 s for the sensor windows), sensors hold their values, like saccadic masking in vision.
 
 Struggle itself (tension) shows in the TouchDesigner monitor; the moment of change and the moment of settling are both audible and visible.
