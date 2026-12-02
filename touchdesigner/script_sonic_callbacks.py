@@ -51,7 +51,7 @@ def onCook(scriptOp):
 				pass
 	st['hit'] = max(min(1.0, hit), st.get('hit', 0.0) * 0.88)
 	prev = st.get('lanes', [0.0] * 8)
-	st['lanes'] = [max(min(1.0, a), b * 0.85) for a, b in zip(lanes, prev)]
+	st['lanes'] = [v if v > 1e-6 else 0.0 for v in (max(min(1.0, a), b * 0.85) for a, b in zip(lanes, prev))]
 	st['scroll'] = st.get('scroll', 0.0) + absTime.stepSeconds * 20.0   # history moves 20 px/s
 	shift = int(st['scroll'])
 	st['scroll'] -= shift

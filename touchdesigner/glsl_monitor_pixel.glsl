@@ -7,8 +7,8 @@
 //   a hit drops a bright burst from the boundary, as long as the hit is strong,
 //   which then shrinks back: you see it pass into the history above;
 //   tension bends the lanes in bands; a silence cut blacks everything out.
-// Bottom: a step ruler (one cell per step of the bar, the current one lit),
-// six sensor bars (loudness, density, brightness, roughness, silence, novelty)
+// Bottom band (1080x1920 phone layout): a step ruler (one cell per step, the current one lit),
+// six labelled sensor bars (loudness, density, brightness, roughness, silence, novelty)
 // and the organism's id, generation and fitness (text_organism, laid over this).
 // A new organism sends one scanline sweeping down the screen.
 // Adaptation: when the organism rewires itself the present tears sideways and every
@@ -66,28 +66,26 @@ void main()
 	float scan = uD.y;
 	v = max(v, scan * (1.0 - step(2.0 * py, abs(uv.y - scan))));
 
-	// --- step ruler, bottom right ---
-	float rx0 = 0.27, rx1 = 0.97, ry = 30.0 * py;
-	if (uv.x > rx0 - 8.0 * px && uv.x < rx1 + 8.0 * px && abs(uv.y - ry) < 9.0 * py) {
+	// --- readouts: a black band along the bottom (layout for a 1080x1920 phone frame) ---
+	if (uv.y < 300.0 * py)
 		v = 0.0;
+	// step ruler: one cell per step of the bar, the current one lit
+	float rx0 = 40.0 * px, rx1 = 1.0 - 40.0 * px, ry = 100.0 * py;
+	if (uv.x >= rx0 && uv.x <= rx1 && abs(uv.y - ry) < 4.0 * py) {
 		float n = max(uSteps, 1.0);
 		float f = (uv.x - rx0) / (rx1 - rx0) * n;
-		float cell = floor(f);
-		if (uv.x >= rx0 && uv.x <= rx1 && abs(uv.y - ry) < 3.0 * py && fract(f) < 0.8)
-			v = (abs(cell - uC.y) < 0.5) ? 1.0 : 0.22;
+		if (fract(f) < 0.8)
+			v = (abs(floor(f) - uC.y) < 0.5) ? 1.0 : 0.22;
 	}
-
-	// --- sensor bars and text, bottom left, on a black panel ---
-	float panelW = 0.16;                                   // labels (text_labels) sit left of the bars
-	vec2 p0 = vec2(120.0 * px, 64.0 * py);
-	if (uv.x < p0.x + panelW + 16.0 * px && uv.y > 14.0 * py && uv.y < p0.y + 82.0 * py)
-		v = 0.0;
+	// six sensor bars (labels from text_labels sit to their left)
+	float barW = 600.0 * px;
+	vec2 p0 = vec2(200.0 * px, 150.0 * py);
 	float sens[6] = float[6](uA.x, uA.y, uA.z, uA.w, uB.x, uB.y);
 	for (int i = 0; i < 6; i++) {
-		float y0 = p0.y + float(5 - i) * 14.0 * py;
-		if (abs(uv.y - y0) < 1.5 * py && uv.x > p0.x) {
+		float y0 = p0.y + float(5 - i) * 24.0 * py;
+		if (abs(uv.y - y0) < 2.0 * py && uv.x > p0.x) {
 			float len = uv.x - p0.x;
-			v = max(v, len < sens[i] * panelW ? 1.0 : (len < panelW ? 0.15 : 0.0));
+			v = max(v, len < sens[i] * barW ? 1.0 : (len < barW ? 0.15 : 0.0));
 		}
 	}
 
