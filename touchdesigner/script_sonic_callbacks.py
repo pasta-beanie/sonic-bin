@@ -11,6 +11,8 @@
 #   shift      pixels the history should move this frame (20 px/s in whole pixels)
 #   l0..l7     each layer's hits (layer index mod 8), decaying
 #   steps      steps per bar of the organism playing (learned from the step counter)
+#   rewire     1 when a regulator rewires itself (a step change), decaying (~0.7 s)
+#   settle     1 when a rewired regulator is back in its band, decaying (~1.5 s)
 import math
 
 P = 'sonicbin/chop/'
@@ -54,6 +56,8 @@ def onCook(scriptOp):
 	shift = int(st['scroll'])
 	st['scroll'] -= shift
 	st['new'] = max(get('evo/new'), st.get('new', 0.0) * 0.95)
+	st['rewire'] = max(get('stepchange'), st.get('rewire', 0.0) * 0.93)
+	st['settle'] = max(get('settle'), st.get('settle', 0.0) * 0.97)
 	st['t'] = (st.get('t', 0.0) + absTime.stepSeconds) % 1000.0
 	rms = max(get('rmsL'), get('rmsR'))
 	level = max(0.0, min(1.0, (20 * math.log10(rms) + 60) / 60)) if rms > 0 else 0.0
@@ -66,7 +70,7 @@ def onCook(scriptOp):
 	step_now = get('step')
 	st['steps'] = 0 if st['new'] > 0.9 else max(st.get('steps', 0), int(step_now) + 1)   # steps per bar, relearned per organism
 	for k, v in (('level', level), ('hit', st['hit']), ('new', st['new']), ('t', st['t']), ('shift', shift),
-	             ('steps', st['steps'])):
+	             ('steps', st['steps']), ('rewire', st['rewire']), ('settle', st['settle'])):
 		scriptOp.appendChan(k)[0] = v
 	for i, v in enumerate(st['lanes']):
 		scriptOp.appendChan('l%d' % i)[0] = v

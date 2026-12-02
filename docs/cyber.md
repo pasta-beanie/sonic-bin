@@ -62,3 +62,12 @@ Sensor, target, effector, step-change and tension messages are listed in `docs/t
 - live thread mode identical to offline
 - audio-callback cost
 - the cyber code being off for pieces without `TARGETS`
+
+## Audible adaptation (2026-12-01)
+
+- **Every rewiring is heard.** Organisms choose the gesture (cut, revoice, throw) and its strength (at least 0.2), not whether there is one. A genome with `rupture = "none"` is given one from its seed.
+- **Recovery is heard.** When a rewired regulator's sensor is back in its band, the organism plays a short clean tone on its `adapt` layer, at its own root in the 440–1760 Hz register. Patience running out stays silent.
+- **Own gestures are not sensed.** While a rupture or settle tone sounds (plus the 200 ms control delay and 1.5 s for the sensor windows to clear), sensors hold their values, like saccadic masking in vision. Without this an organism learns from evidence it disturbed itself, and inherited memory stopped helping (JOURNAL experiment 9).
+- **Open question:** failure is still counted only when continuous, so lively organisms rarely rewire. Honest (draining) counting makes them adapt audibly but removes the measured benefit of inherited memory; it waits on branch `experiment/honest-failure`.
+
+Struggle itself (tension) shows in the TouchDesigner monitor; the moment of change and the moment of settling are both audible and visible.

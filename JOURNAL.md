@@ -154,3 +154,19 @@ Prompted by an outside review of the code and docs (shared by the user). All fou
 s1 punished exactly what the review predicted: *primes* (liked) scored lowest of all, 0.22; the click wall scored 0.59. No single Ears feature separated likes from dislikes cleanly, and with three dislikes a fitted rule would memorise them, so s2 is deliberately small: one style-neutral measure, weight lowered from 0.40 to 0.25. Every pre-listen now records its scoring version.
 
 **Auditions** (3 min each, after rescoring the living under s2): g00313 (0.79) develops over minutes. g00465 (0.74) is a striking 25 s four-part cycle repeated unchanged seven times. **Open:** s2 catches short loops but not long ones; the 40–90 s pre-listen hears only 2–3 cycles. Also open: fixed-timbre sustained tones score low under s2; the reference set is small, and its labels are Claude's until the user relabels them (WAVs: `python -m sonic_bin.evo.reference wav`).
+
+## Experiment 9: making adaptation audible, and what it revealed (2026-12-02)
+
+**Finding 1: adaptation was silent.** 15 of 16 living organisms had `rupture = none`, so every rewiring happened unheard. Now every rewiring makes a gesture (cut, revoice or throw; strength at least 0.2; the organism chooses which, not whether), and recovery is heard: when a rewired regulator's sensor is back in its band, the organism plays a short clean tone at its own root on a new `adapt` layer. Both moments go to TouchDesigner (`stepchange`, `settle`).
+
+**Finding 2: an organism must not sense its own gestures.** With gestures on, inherited memory went from helping to hurting:
+
+| Same "wrong wiring" organism, 6 seeds × 240 s | inherited memory | fresh |
+|---|---|---|
+| before gestures | 51 rewirings | 95 |
+| with gestures | 77 | 43 |
+| with gestures + masking (now) | **37** | **46** |
+
+The gestures moved the very sensors used to judge whether a wiring worked. Fix: saccadic masking. While its own gesture sounds (plus the control delay and 1.5 s for the sensor windows), the organism's sensors hold their values.
+
+**Finding 3 (open, for the user): failure was counted leniently.** In 3-minute renders, real organisms (g00313, g00465, g00217, g00435) rewired **zero** times although tension reached 0.99, because failure only counted while the sensor was *continuously* out of band, and lively music keeps crossing it. Counting honestly (failure time drains instead of resetting) makes them adapt 2–5 times per 3 minutes, each followed by a settle tone. But it also removes the benefit of inherited memory (inherited 68 vs fresh 62; with success counted as honestly, only 1 of 35 trials ever "worked"). So part of experiment 4's memory benefit depended on lenient counting. Honest counting is kept on branch `experiment/honest-failure`, and `test_memory_is_learned_inherited_and_helps` fails there. Merging it means deciding what "failure" should mean; the test was not weakened.

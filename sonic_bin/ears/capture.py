@@ -54,7 +54,7 @@ def _event_dict(e, t0_engine: int, latency: int, sr: int) -> dict:
         d.update(name=args[0], seed=args[1], bpm=args[2])
     elif kind in ("sensor", "effector", "target"):
         d.update(name=args[0], value=args[1])
-    elif kind == "stepchange":
+    elif kind in ("stepchange", "settle"):
         d.update(regulator=args[0])
     elif kind == "state":
         d.update(tension=args[0])

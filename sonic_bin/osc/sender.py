@@ -23,6 +23,7 @@ a second port (osc.chop_port, default port + 1) so a DAT and a CHOP never share 
   /sonicbin/chop/step, /bar, /cut, /rmsL, /rmsR, /peak, /section
   /sonicbin/chop/evo/id (the id's number, g00217 -> 217), /evo/generation, /evo/fitness,
   /sonicbin/chop/evo/new  1.0 then 0.0 after pulse_ms, when a new organism starts
+  /sonicbin/settle name:str, /sonicbin/chop/settle (pulse): a rewired regulator is back in its band
 """
 from __future__ import annotations
 
@@ -230,6 +231,11 @@ class EventPump(threading.Thread):
             if mirror:
                 self._send("/sonicbin/chop/stepchange", [1.0])
                 self._push(time.perf_counter() + self.osc.pulse_s, ("raw", "/sonicbin/chop/stepchange", [0.0]))
+        elif kind == "settle":
+            self._send("/sonicbin/settle", [str(ev[2])])
+            if mirror:
+                self._send("/sonicbin/chop/settle", [1.0])
+                self._push(time.perf_counter() + self.osc.pulse_s, ("raw", "/sonicbin/chop/settle", [0.0]))
         elif kind == "state":
             self._send("/sonicbin/state", [float(ev[2])])
             if mirror:

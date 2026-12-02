@@ -102,6 +102,12 @@ def build_module(genome: dict) -> types.ModuleType:
         m.TARGET_DRIFT_PERIOD_S = float(c.get("target_drift_period", 60.0))
         m.RUPTURE = str(c.get("rupture", "none"))
         m.RUPTURE_STRENGTH = float(c.get("rupture_strength", 0.5))
+        hz = float(g["tuning"]["root_hz"])                 # the settle tone: its own root, in a clear register
+        while hz < 440.0:
+            hz *= 2
+        while hz >= 1760.0:
+            hz /= 2
+        m.SETTLE_HZ = hz
     defaults = {k: v[0] for k, v in c["effectors"].items()}
     form = (g.get("form") or {}).get("sections") or []
     if len(form) >= 2:

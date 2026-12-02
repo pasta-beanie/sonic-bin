@@ -139,7 +139,7 @@ def op_drift(g, rng):
             c = g["cyber"]
             key = str(rng.choice(["rupture", "rupture_strength", "target_drift"]))
             if key == "rupture":
-                c["rupture"] = str(rng.choice(["none", "cut", "revoice", "throw"]))
+                c["rupture"] = str(rng.choice(["cut", "revoice", "throw"]))
             elif key == "rupture_strength":
                 c["rupture_strength"] = round(c.get("rupture_strength", 0.5) + _r(rng, -0.2, 0.2), 4)
             else:

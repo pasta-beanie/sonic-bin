@@ -278,8 +278,12 @@ def validate(genome: dict) -> tuple[dict, list[str]]:
     c["target_drift_period"] = _clamp(c.get("target_drift_period", 60.0), 10.0, 600.0, "target_drift_period", rep)
     if c.get("rupture", "none") not in ("none", "cut", "revoice", "throw"):
         raise GenomeError(f"unknown rupture {c.get('rupture')!r}")
+    if c.get("rupture", "none") == "none" and c.get("targets"):
+        # every rewiring is heard: an organism chooses how (and how strongly), not whether
+        c["rupture"] = ("cut", "revoice", "throw")[int(g.get("seed", 0)) % 3]
+        rep.append(f"rupture none -> {c['rupture']} (adaptation is always audible)")
     c["rupture"] = c.get("rupture", "none")
-    c["rupture_strength"] = _clamp(c.get("rupture_strength", 0.5), 0.0, 1.0, "rupture_strength", rep)
+    c["rupture_strength"] = _clamp(c.get("rupture_strength", 0.5), 0.2, 1.0, "rupture_strength", rep)
     return g, rep
 
 
