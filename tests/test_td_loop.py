@@ -48,7 +48,8 @@ class TestCoupling(unittest.TestCase):
 
     def test_shift_direction_limit_and_rate(self):
         bus, cp, _ = loop(["motion -> density, gain 1, smoothing 0.5", "edges -> density, gain 1"])
-        out, _ = run(bus, cp, 45, lambda t: {"motion": 1.0, "edges": 1.0})
+        # relative: the picture is usual for 20 s, then far busier than usual
+        out, _ = run(bus, cp, 45, lambda t: {"motion": float(t >= 20), "edges": float(t >= 20)})
         shifts = [r["density"] for _, r in out]
         self.assertGreater(shifts[-1], 0)
         self.assertLessEqual(max(shifts), MAX_SHIFT + 1e-9)                 # two wires, one limit
@@ -56,12 +57,12 @@ class TestCoupling(unittest.TestCase):
         steps = np.diff([0.0] + shifts) / np.diff([0.0] + [t for t, _ in out])
         self.assertLessEqual(steps.max(), 0.1 + 1e-6)                       # rate limit 0.1 / s
         bus, cp, _ = loop(["brightness -> silence, gain -0.5"])
-        out, _ = run(bus, cp, 20, lambda t: {"brightness": 0.0})            # dark picture: more silence
+        out, _ = run(bus, cp, 40, lambda t: {"brightness": 0.5 if t < 20 else 0.0})  # darker: more silence
         self.assertGreater(out[-1][1]["silence"], 0)
 
     def test_dropout_fades_to_neutral_and_targets_return(self):
         bus, cp, sent = loop(["motion -> density, gain 1"])
-        out, t = run(bus, cp, 15, lambda t: {"motion": 1.0})
+        out, t = run(bus, cp, 15, lambda t: {"motion": float(t >= 10)})
         self.assertTrue(cp.linked)
         self.assertGreater(cp.values["motion"], 0.95)
         out2, t = run(bus, cp, 1.2, lambda t: None, t0=t)
@@ -85,6 +86,42 @@ class TestCoupling(unittest.TestCase):
         run(bus, cp, 180, lambda t: {"motion": 0.5 + 0.35 * math.sin(2 * math.pi * t / 60)},
             lambda t: {"density": 0.3 + 0.2 * math.sin(2 * math.pi * t / 5)})
         self.assertEqual(cp.wires[0].damped, 0)
+
+
+    def test_any_picture_gives_usable_values(self):
+        """No hand-set ranges: very different pictures all read around 0.5 'as usual' and
+        swing both ways when they change; a still picture stays neutral."""
+        wob = lambda c, a, p: (lambda t: c + a * math.sin(2 * math.pi * t / p))
+        pictures = {
+            "tiny motion range": wob(0.03, 0.02, 20),        # raw 0.01-0.05: old ranges read ~0
+            "always bright":     wob(0.93, 0.05, 30),        # old ranges read ~1
+            "frantic":           lambda t: 0.5 + 0.45 * math.sin(2 * math.pi * t / 0.7),
+        }
+        for name, f in pictures.items():
+            bus, cp, _ = loop(["motion -> density, gain 1"])
+            vals = []
+            for i in range(int(240 / 0.04)):
+                t = i * 0.04
+                bus.write("td/motion", f(t), t)
+                cp.update(t, {"density": 0.3})
+                if t > 120:
+                    vals.append(cp.values["motion"])
+            lo, hi, mid = np.percentile(vals, 5), np.percentile(vals, 95), np.mean(vals)
+            self.assertAlmostEqual(mid, 0.5, delta=0.1, msg=name)
+            if name != "frantic":                           # frantic flicker is smoothed out: fine
+                self.assertTrue(lo < 0.3 and hi > 0.7, f"{name}: {lo:.2f}-{hi:.2f}")
+        # still picture with jitter: neutral, not blown up into a swing
+        bus, cp, _ = loop(["motion -> density, gain 1"])
+        out, _ = run(bus, cp, 150, lambda t: {"motion": 0.2 + 0.001 * math.sin(t * 7)})
+        self.assertLess(abs(cp.values["motion"] - 0.5), 0.05)
+        self.assertTrue(all(abs(r.get("density", 0)) < 0.01 for _, r in out))
+        # a sudden switch acts, then becomes the new usual
+        bus, cp, _ = loop(["motion -> density, gain 1"])
+        run(bus, cp, 120, lambda t: {"motion": 0.2 + 0.02 * math.sin(t / 3)})
+        _, t = run(bus, cp, 10, lambda t: {"motion": 0.6}, t0=120)
+        self.assertGreater(cp.values["motion"], 0.9)
+        run(bus, cp, 180, lambda t: {"motion": 0.6}, t0=t)
+        self.assertLess(abs(cp.values["motion"] - 0.5), 0.05)
 
 
 def sensor_series(r, name):

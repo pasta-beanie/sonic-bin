@@ -10,22 +10,24 @@ sonic-bin already sends its sound to TouchDesigner (port 7000, plus single-value
 | `/td/colour` | grey … saturated | colourful picture → more **novelty** |
 | `/td/custom/<name>` | anything you like | only if you add a wire for it |
 
-The picture never moves sonic-bin's parameters directly. It shifts the **targets** the organism pursues (at most ±0.2 each), and the organism's own regulators get there at their own pace. A neutral picture (all 0.5) changes nothing.
+The picture never moves sonic-bin's parameters directly. It shifts the **targets** the organism pursues (at most ±0.2 each), and the organism's own regulators get there at their own pace.
 
-You need this guide if you know TouchDesigner but not this code. The whole build is about 20 operators.
+**Any picture works, with nothing to calibrate.** sonic-bin reads every channel against that picture's own last two minutes: 0.5 means "as usual for this picture", 1 means "far more than usual", 0 "far less". A still picture reads neutral and changes nothing. A picture that changes and stays changed pushes for about a minute, then becomes the new usual. A change smaller than about 5 % of the full range is never treated as a full swing, so invisible wobble doesn't steer the sound.
 
-**A ready-built version is in `td/loop.toe`**, as the component `/project1/sonicbin_loop`. The same component is saved on its own as **`td/sonicbin_loop.tox`**: drag it into any project. Open it, start `python run.py`, and press **C** (or start with `python run.py --coupling 0.5`, which starts with the loop already on). Inside it (each row reads left to right):
+## Quick start: `sonicbin_out` (any visual in, OSC out)
 
-| Row | Operators | What it does |
-|---|---|---|
-| Hear the sound | `oscin_sonicbin` (port 7002) → `select_sensors` / `select_onsets` → `null_sound` | density, roughness, novelty, brightness, level, hit (onset flash). `constant_defaults` fills in until sonic-bin is running. |
-| Picture | `noise_field` → `hsv_colour` → `level_light` → `null_out_final` | density = how fast the noise drifts (`speed_drift`), roughness = detail (harmonics), novelty = saturation, level and onsets = brightness. |
-| Look at it | `res_analysis` (160×90) → brightness, motion (`cache_prev` + difference), edges, colour (`hsv_measure`) → `topto_*` | the four numbers, raw |
-| Send | `math_*` (calibrated ranges) → `merge_td` → `limit_td` → `lag_td` → `null_td` → `oscout_td` (127.0.0.1:7001) | `/td/brightness`, `/td/motion`, `/td/edges`, `/td/colour` |
+**`td/sonicbin_out.tox`**: drag it into any project and wire your final TOP into its input. That's all.
 
-To use your own visuals, feed your final TOP into `res_analysis` in place of `null_out_final`, then re-set the four `math_*` From Ranges (step 3.2).
+- It passes your picture straight through its output, so you can put it inline anywhere.
+- Inside, it measures brightness, motion, edges and colour on a 160×90 copy and sends them to `127.0.0.1:7001`.
+- Its parameter page **Sonicbin** has *Send to sonic-bin* (on/off), *sonic-bin address* and *Port*.
+- Then start `python run.py` and press **C** to let the picture act. The footer reads `TD linked`.
 
-Note: with this built-in picture every default wire is *reinforcing* (denser sound → faster picture → higher density target, and so on). The limits keep that bounded (at most ±0.25 per target). It is a starting point; inverting a wire's gain makes that pairing balancing instead.
+A working example is in `td/loop2.toe` (a drifting noise picture `noise_test` feeds `sonicbin_out`; replace it with your own visual).
+
+The older all-in-one patch `td/sonicbin_loop.tox` (its own picture plus the analysis) still works too. Its hand-set ranges are no longer needed.
+
+The sections below explain how the analysis is built, in case you want to change it.
 
 ---
 
@@ -80,7 +82,7 @@ Here `g` is the mean saturation (`r` is hue, `b` is value). If your build has no
 ## 3. Normalise, smooth, name and send
 
 1. On each TOP to CHOP, keep one channel: **Select CHOP** (`r` for brightness/motion/edges, `g` for colour), or set the TOP to CHOP's RGBA parameter to that channel only.
-2. **Math CHOP** per channel, Range page: From Range = what you actually see (for example motion 0 … 0.12, edges 0 … 0.3), To Range **0 … 1**. Watch each value for a minute with your real visuals before you set From Range. A channel that sits at 0 or 1 tells sonic-bin nothing.
+2. No per-picture ranges are needed: sonic-bin reads each channel relative to its own recent past. `sonicbin_out` only multiplies motion by 4, because a frame-to-frame difference is always a small number.
 3. **Limit CHOP**: Type **Clamp**, 0 … 1. sonic-bin clamps too, but clean numbers are easier to read.
 4. **Merge CHOP** `td_merge`: all four channels.
 5. **Lag CHOP** (or **Filter CHOP**, width 0.2 s): Lag 0.15 / 0.15. Flicker is removed here. sonic-bin smooths again by 8 s per wire (slow enough that a picture mirroring each breath of the sound does not trip the damper), so don't over-smooth here.
@@ -126,7 +128,7 @@ sonic-bin also reports its loop state on port 7000 every 2 s: `/sonicbin/couplin
 |---|---|
 | Footer stays `TD lost` | Is the OSC Out CHOP **Active**, with address 127.0.0.1 and port **7001**? Are the channel names `td/...`? Look at `logs/sonic-bin.log`: `OSC in: cannot listen on port 7001` means another program has the port. Quit it, or change `[td] port` in config.toml and the OSC Out CHOP's port to match. |
 | `fake_td.py --unstable` says the address is in use | It listens on 7002 to hear sonic-bin. Stop the TouchDesigner patch's OSC In CHOP on 7002 while testing, or run it with `--listen <another port>` and set `chop_port` in config.toml to match. |
-| Linked, but nothing changes | Is the coupling above 0 (footer `loop 0.50`), and is the loop on (**C**)? Are the values moving? A Math CHOP range that pins at 0 or 1 is a common cause. Does the organism target the sensor your wire aims at? |
+| Linked, but nothing changes | Is the coupling above 0 (footer `loop 0.50`), and is the loop on (**C**)? Is the picture actually changing? A still picture reads neutral on purpose. Does the organism target the sensor your wire aims at? |
 | Sound pumps in and out | The damper should catch this and log `damped …`. If it keeps happening, lower the coupling with **[**, or lengthen that wire's smoothing. |
 | **TouchDesigner on another machine** | On that machine, the OSC Out CHOP address is the **sonic-bin Mac's** LAN IP (System Settings → Wi-Fi → Details), port 7001. On the Mac, allow incoming connections for Python when macOS asks (System Settings → Network → Firewall → Options). Separately, set `[osc] host` in config.toml to the TouchDesigner machine's IP, so sonic-bin's sound reaches it. On Windows, allow TouchDesigner through the firewall on private networks. Both machines must be on the same network, and guest Wi-Fi often blocks this. |
 | Still nothing | Test the path alone: run `python tools/fake_td.py --seconds 10` on the sonic-bin machine. If the footer says `TD linked`, sonic-bin is fine, and the problem is on the TouchDesigner side or the network. |

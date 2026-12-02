@@ -23,6 +23,13 @@ Damping is mandatory, on every wire:
              other), the wire's gain is halved (logged, /sonicbin/damp). It recovers
              slowly (RECOVER_S) once the chase stops.
 
+Relative: every TD channel is read against its own recent past (the last CALIB_S).
+    value = 0.5 + (raw - recent mean) / recent spread        (spread = p90 - p10)
+so ANY picture works without hand-set ranges: 0.5 is "as usual for this picture", 1 is
+"far more than usual". A still picture reads neutral; a picture that changes and stays
+changed acts for about a minute, then becomes the new usual. MIN_SPREAD keeps the
+jitter of a still picture from being blown up into a full swing.
+
 Dropout: TD is "linked" while /td/... keeps arriving. After LINK_TIMEOUT_S of quiet
 it is "lost" and every TD value fades to neutral (0.5) over ~3 s, so the targets
 return home. With coupling 0 (or the loop off, or nothing from TD) no command is
@@ -51,6 +58,9 @@ TD_HYST, SOUND_HYST = 0.1, 0.05
 RECOVER_S = 120.0
 MIN_DAMP = 0.1
 SEND_EVERY_S = 0.2
+CALIB_S = 120.0         # relative reading: the window a channel is compared against
+CALIB_EVERY_S = 0.5     # one raw sample per channel this often
+MIN_SPREAD = 0.05       # raw units (0-1): a picture must change about this much for a full swing
 
 DEFAULT_WIRES = [
     "motion -> density, gain 0.6, smoothing 8s",
@@ -139,7 +149,10 @@ class Coupling:
         self.coupling = min(1.0, max(0.0, float(coupling)))
         self.on = bool(on)
         self.notify = notify                 # callable(address, args) for OSC out
-        self.values: dict = {}               # smoothed TD channels
+        self.values: dict = {}               # smoothed TD channels, relative (0.5 = as usual)
+        self.recent: dict = {}               # channel -> deque of raw samples (CALIB_S)
+        self.norm: dict = {}                 # channel -> (mean, spread) of its recent raw values
+        self._last_calib = -1e9
         self.linked = False
         self.last_rx = -1e9
         self.shift: dict = {}                # sensor -> current (rate-limited) shift
@@ -188,10 +201,15 @@ class Coupling:
                 self.notify("/sonicbin/td_link", [int(linked)])
         a_in = 1 - math.exp(-dt / INPUT_TAU_S)
         a_fade = 1 - math.exp(-dt / FADE_TAU_S)
+        calib = linked and now - self._last_calib >= CALIB_EVERY_S
+        if calib:
+            self._last_calib = now
         for key, r in self.td_bus.readings.items():
             ch = key[3:] if key.startswith("td/") else key
+            if calib:
+                self._calibrate(ch, r.value)
             v = self.values.get(ch, 0.5)
-            self.values[ch] = v + (a_in * (r.value - v) if linked else a_fade * (0.5 - v))
+            self.values[ch] = v + (a_in * (self._relative(ch, r.value) - v) if linked else a_fade * (0.5 - v))
         # 2. wires: smoothing, damper, shift
         want: dict = {}
         k = self.effective
@@ -232,6 +250,20 @@ class Coupling:
         self.sent = {s: round(v, 4) for s, v in self.shift.items() if v != 0.0}
         self._last_send = now
         return dict(self.sent)
+
+    def _calibrate(self, ch: str, raw: float):
+        h = self.recent.get(ch)
+        if h is None:
+            h = self.recent[ch] = deque(maxlen=int(CALIB_S / CALIB_EVERY_S))
+        h.append(raw)
+        xs = sorted(h)
+        n = len(xs)
+        spread = xs[int(0.9 * (n - 1))] - xs[int(0.1 * (n - 1))]
+        self.norm[ch] = (sum(xs) / n, max(MIN_SPREAD, spread))
+
+    def _relative(self, ch: str, raw: float) -> float:
+        mean, spread = self.norm.get(ch, (raw, MIN_SPREAD))
+        return min(1.0, max(0.0, 0.5 + (raw - mean) / spread))
 
     def controller_changed(self):
         """A new piece / organism started: it begins on its own targets, so resend the shift."""
