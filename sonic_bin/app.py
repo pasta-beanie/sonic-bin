@@ -626,7 +626,8 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--auto", action="store_true", help="start with auto-advance on (lengths from setlist.toml)")
     ap.add_argument("--no-cyber", action="store_true", help="self-regulating pieces play on their defaults, not listening")
     ap.add_argument("--fast", action="store_true", help="evolve: fast mode (more helpers, shorter listens and lifetimes)")
-    ap.add_argument("--coupling", type=float, help="TouchDesigner loop: master coupling 0-1 (0 = the picture changes nothing)")
+    ap.add_argument("--coupling", type=float, help="TouchDesigner loop: start with the loop ON at this coupling 0-1 "
+                         "(without it the loop starts off; C turns it on)")
     args = ap.parse_args(argv)
 
     sys.setswitchinterval(0.001)     # let the audio thread get the interpreter quickly
@@ -650,6 +651,7 @@ def run(argv: list[str]) -> int:
         cfg.setdefault("evolution", {})["mode"] = "fast"
     if args.coupling is not None:
         cfg.setdefault("td", {})["coupling"] = max(0.0, min(1.0, args.coupling))
+        cfg["td"]["loop_on"] = True
     if args.no_cyber:
         cfg.setdefault("cyber", {})["enabled"] = False
     setup_logging()

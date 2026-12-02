@@ -14,6 +14,19 @@ The picture never moves sonic-bin's parameters directly. It shifts the **targets
 
 You need this guide if you know TouchDesigner but not this code. The whole build is about 20 operators.
 
+**A ready-built version is in `td/loop.toe`**, as the component `/project1/sonicbin_loop`. The same component is saved on its own as **`td/sonicbin_loop.tox`**: drag it into any project. Open it, start `python run.py`, and press **C** (or start with `python run.py --coupling 0.5`, which starts with the loop already on). Inside it (each row reads left to right):
+
+| Row | Operators | What it does |
+|---|---|---|
+| Hear the sound | `oscin_sonicbin` (port 7002) → `select_sensors` / `select_onsets` → `null_sound` | density, roughness, novelty, brightness, level, hit (onset flash). `constant_defaults` fills in until sonic-bin is running. |
+| Picture | `noise_field` → `hsv_colour` → `level_light` → `null_out_final` | density = how fast the noise drifts (`speed_drift`), roughness = detail (harmonics), novelty = saturation, level and onsets = brightness. |
+| Look at it | `res_analysis` (160×90) → brightness, motion (`cache_prev` + difference), edges, colour (`hsv_measure`) → `topto_*` | the four numbers, raw |
+| Send | `math_*` (calibrated ranges) → `merge_td` → `limit_td` → `lag_td` → `null_td` → `oscout_td` (127.0.0.1:7001) | `/td/brightness`, `/td/motion`, `/td/edges`, `/td/colour` |
+
+To use your own visuals, feed your final TOP into `res_analysis` in place of `null_out_final`, then re-set the four `math_*` From Ranges (step 3.2).
+
+Note: with this built-in picture every default wire is *reinforcing* (denser sound → faster picture → higher density target, and so on). The limits keep that bounded (at most ±0.25 per target). It is a starting point; inverting a wire's gain makes that pairing balancing instead.
+
 ---
 
 ## 0. Before you start
