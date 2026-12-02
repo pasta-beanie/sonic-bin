@@ -323,6 +323,8 @@ class Renderer:
                 line = ev.get("event") or ""
                 if ev.get("taste") and ev.get("taste_pred") is not None and not ev["taste"].startswith("no votes"):
                     line = f"taste: {ev['taste']}   (this one: {ev['taste_pred']:.0%})"
+                    if not ev.get("taste_weight"):
+                        line += "   not steering yet"
                 self.text(surf, ("evolving   " + line)[:120], m, fy, fs, gray(0.55), "bl")
             for i, p in enumerate(pieces[:9]):
                 current = (i == slot) if slot is not None else (p == st.piece)

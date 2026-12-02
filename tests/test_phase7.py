@@ -19,7 +19,8 @@ from sonic_bin.evo.fitness import evaluate
 from sonic_bin.evo.operators import mutate, op_form
 from sonic_bin.evo.organism import build_module
 from sonic_bin.evo.population import Population
-from sonic_bin.evo.taste import FEATURES, TasteModel, factor, refresh
+from sonic_bin.evo.taste import (CLAUDE_WEIGHT, FEATURES, MAX_WEIGHT, MIN_ACCURACY, TasteModel, factor,
+                                  gate, refresh, votes)
 from sonic_bin.tools.offline import render
 
 SR = 48000
@@ -284,9 +285,67 @@ class TestTaste(unittest.TestCase):
                 pop.add_fitness(g, "vote", -1.0)         # dislikes the two brightest
             info = refresh(pop)
             self.assertEqual(info["votes"], 4)
+            self.assertEqual(info["weight"], 0.0)        # too few votes: the gate stays shut
+            self.assertTrue(all(factor(pop, g) == 1.0 for g in pop.state["living"]))
+            for _ in range(2):                           # the same consistent listener, 12 votes in all
+                for g in ids[:2]:
+                    pop.add_fitness(g, "vote", 1.0)
+                for g in ids[-2:]:
+                    pop.add_fitness(g, "vote", -1.0)
+            info = refresh(pop)
+            self.assertEqual(info["votes"], 12)
+            self.assertGreater(info["loo_accuracy"], MIN_ACCURACY)
+            self.assertGreater(info["weight"], 0.0)
             self.assertGreater(factor(pop, ids[0]), 1.0)
             self.assertLess(factor(pop, ids[-1]), 1.0)
-            self.assertTrue((tmp / "taste.md").exists())
+            self.assertIn("Influence on breeding: weight", (tmp / "taste.md").read_text())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_model_no_better_than_chance_steers_nothing(self):
+        """Today's real state (18 votes, 33 % predicted correctly) must not change selection."""
+        self.assertEqual(gate(18, 0.33), 0.0)
+        self.assertEqual(gate(18, 0.60), 0.0)
+        self.assertEqual(gate(11, 0.95), 0.0)
+        self.assertEqual(gate(12, None), 0.0)
+        self.assertAlmostEqual(gate(12, 1.0), MAX_WEIGHT)
+        self.assertAlmostEqual(gate(20, 0.8), MAX_WEIGHT / 2)
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            shutil.copytree(FOUNDERS, tmp / "founders")
+            pop = Population(tmp, pop_max=10)
+            seed_population(pop, tmp / "founders", seconds=10.0)
+            ids = sorted(pop.state["living"])
+            before = {g: pop.selection(g) for g in ids}
+            for k in range(18):                          # contradictory votes: each organism liked and disliked
+                pop.add_fitness(ids[(k // 2) % len(ids)], "vote", 1.0 if k % 2 == 0 else -1.0)
+            for g in ids:                                # direct votes are a separate signal; hold them out
+                pop.state["votes"][g] = 0
+            info = refresh(pop)
+            self.assertEqual(info["votes"], 18)
+            self.assertLessEqual(info["loo_accuracy"], MIN_ACCURACY)
+            self.assertEqual(info["weight"], 0.0)
+            for g in ids:
+                self.assertEqual(factor(pop, g), 1.0)
+                self.assertAlmostEqual(pop.selection(g), before[g], places=9)
+            self.assertIn("Influence on breeding: none", (tmp / "taste.md").read_text())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_your_votes_outweigh_claudes(self):
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            shutil.copytree(FOUNDERS, tmp / "founders")
+            pop = Population(tmp, pop_max=10)
+            seed_population(pop, tmp / "founders", seconds=10.0)
+            a, b = sorted(pop.state["living"])[:2]
+            pop.add_fitness(a, "vote", 1.0)
+            pop.add_fitness(b, "vote", -1.0, by="claude", why="test")
+            X, y, sw, ids = votes(pop)
+            self.assertEqual(dict(zip(ids, sw)), {a: 1.0, b: CLAUDE_WEIGHT})
+            self.assertLess(CLAUDE_WEIGHT, 1.0)
+            info = refresh(pop)
+            self.assertEqual((info["votes_yours"], info["votes_claude"]), (1, 1))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

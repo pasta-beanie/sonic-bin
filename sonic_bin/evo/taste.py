@@ -8,6 +8,11 @@ few votes cannot make it overconfident) predicts P(you like it) for any organism
   no votes          -> 0.5 for everything: no influence at all
   votes             -> selection leans toward predicted likes: factor 1 + weight * (p - 0.5)
   explain()         -> what it thinks you like, in words (evo/taste.md)
+
+The gate: the model steers nothing until it has earned it. It needs at least MIN_VOTES
+votes and a leave-one-out accuracy above MIN_ACCURACY; above that the weight grows with the
+accuracy, up to MAX_WEIGHT at 100 %. Your votes count fully; Claude's (`by: claude`) count
+CLAUDE_WEIGHT, in training and in the accuracy check.
 """
 from __future__ import annotations
 
@@ -31,6 +36,19 @@ def features(pop, gid: str):
     return list(d) + [float(comp.get("form", 0.2)), float(comp.get("structure", 0.5)), float(comp.get("sound", 0.5))]
 
 
+MIN_VOTES = 12
+MIN_ACCURACY = 0.60
+MAX_WEIGHT = 0.8
+CLAUDE_WEIGHT = 0.5
+
+
+def gate(n_votes: int, accuracy) -> float:
+    """How much taste may steer selection: 0 until it predicts votes better than chance."""
+    if n_votes < MIN_VOTES or accuracy is None or accuracy <= MIN_ACCURACY:
+        return 0.0
+    return round(MAX_WEIGHT * (accuracy - MIN_ACCURACY) / (1 - MIN_ACCURACY), 4)
+
+
 class TasteModel:
     def __init__(self, l2: float = 2.0):
         self.l2 = l2
@@ -40,8 +58,9 @@ class TasteModel:
         self.sd = None
         self.n = 0
 
-    def fit(self, X, y):
+    def fit(self, X, y, sw=None):
         X, y = np.asarray(X, float), np.asarray(y, float)
+        sw = np.ones(len(y)) if sw is None else np.asarray(sw, float)
         self.n = len(y)
         if self.n == 0:
             self.w = None
@@ -53,9 +72,9 @@ class TasteModel:
         b = 0.0
         for _ in range(50):                                   # Newton steps on the regularised log-loss
             p = 1 / (1 + np.exp(-(Z @ w + b)))
-            g_w = Z.T @ (p - y) + self.l2 * w
-            g_b = float(np.sum(p - y)) + self.l2 * b
-            W = p * (1 - p)
+            g_w = Z.T @ (sw * (p - y)) + self.l2 * w
+            g_b = float(np.sum(sw * (p - y))) + self.l2 * b
+            W = sw * p * (1 - p)
             H = Z.T @ (Z * W[:, None]) + self.l2 * np.eye(len(w))
             Hb = float(W.sum()) + self.l2
             w -= np.linalg.solve(H, g_w)
@@ -84,8 +103,8 @@ class TasteModel:
 
 
 def votes(pop):
-    """Every vote as a (features, label) example."""
-    X, y, ids = [], [], []
+    """Every vote as a (features, label, weight) example; Claude's votes weigh CLAUDE_WEIGHT."""
+    X, y, sw, ids = [], [], [], []
     for gid, L in pop.lineage.items():
         x = features(pop, gid)
         if x is None:
@@ -94,45 +113,63 @@ def votes(pop):
             if f["kind"] == "vote" and f.get("value"):
                 X.append(x)
                 y.append(1.0 if f["value"] > 0 else 0.0)
+                sw.append(CLAUDE_WEIGHT if f.get("by") == "claude" else 1.0)
                 ids.append(gid)
-    return X, y, ids
+    return X, y, sw, ids
 
 
-def leave_one_out(X, y, l2=2.0) -> float | None:
+def leave_one_out(X, y, sw=None, l2=2.0) -> float | None:
+    """Weighted share of votes predicted correctly by a model trained without them."""
     if len(y) < 6 or len(set(y)) < 2:
         return None
-    hits = 0
+    sw = [1.0] * len(y) if sw is None else list(sw)
+    hits = 0.0
     for i in range(len(y)):
-        m = TasteModel(l2).fit([x for j, x in enumerate(X) if j != i], [v for j, v in enumerate(y) if j != i])
-        hits += int((m.predict(X[i]) >= 0.5) == (y[i] >= 0.5))
-    return hits / len(y)
+        keep = [j for j in range(len(y)) if j != i]
+        m = TasteModel(l2).fit([X[j] for j in keep], [y[j] for j in keep], [sw[j] for j in keep])
+        hits += sw[i] * int((m.predict(X[i]) >= 0.5) == (y[i] >= 0.5))
+    return hits / sum(sw)
 
 
-def refresh(pop, weight: float = 0.8) -> dict:
-    """Refit from all votes, predict every living organism, write the summary."""
-    X, y, _ = votes(pop)
-    m = TasteModel().fit(X, y)
+def refresh(pop) -> dict:
+    """Refit from all votes, predict every living organism, gate the influence, write the summary."""
+    X, y, sw, _ = votes(pop)
+    m = TasteModel().fit(X, y, sw)
     pred = {g: round(m.predict(features(pop, g)), 4) for g in pop.state["living"]}
-    info = {"votes": len(y), "summary": m.explain(), "pred": pred, "weight": weight,
-            "loo_accuracy": leave_one_out(X, y)}
+    acc = leave_one_out(X, y, sw)
+    weight = gate(len(y), acc)
+    ours = sum(1 for w in sw if w == CLAUDE_WEIGHT)
+    info = {"votes": len(y), "votes_yours": len(y) - ours, "votes_claude": ours, "summary": m.explain(),
+            "pred": pred, "weight": weight, "loo_accuracy": acc}
     pop.state["taste"] = info
     pop.taste_model = m
+    if acc is None:
+        check = "Needs at least 6 votes, both likes and dislikes, before it can be checked."
+    else:
+        check = f"Checked by leaving each vote out in turn: {acc:.0%} predicted correctly (chance is about 50 %)."
+    if weight > 0:
+        effect = f"Influence on breeding: weight {weight:.2f} (of {MAX_WEIGHT})."
+    else:
+        effect = (f"Influence on breeding: none. It needs at least {MIN_VOTES} votes and more than "
+                  f"{MIN_ACCURACY:.0%} predicted correctly before it can steer anything.")
     try:
         (pop.root / "taste.md").write_text(
             "# What sonic-bin thinks you like\n\n" + info["summary"] + "\n\n"
-            + (f"Checked by leaving each vote out in turn: {info['loo_accuracy']:.0%} predicted correctly "
-               f"(chance is about 50 %).\n" if info["loo_accuracy"] is not None else
-               "Needs at least 6 votes, both likes and dislikes, before it can be checked.\n"))
+            + f"Votes: {info['votes_yours']} yours (full weight), {ours} Claude's (weight {CLAUDE_WEIGHT}).\n\n"
+            + check + "\n\n" + effect + "\n")
     except OSError:
         pass
     return info
 
 
 def factor(pop, gid: str) -> float:
-    """Selection multiplier from predicted taste: 1.0 with no votes."""
+    """Selection multiplier from predicted taste: 1.0 until the gate opens."""
     t = pop.state.get("taste") or {}
+    w = t.get("weight", 0.0)
+    if not w:
+        return 1.0
     p = t.get("pred", {}).get(gid)
     if p is None:
         m = getattr(pop, "taste_model", None)
         p = m.predict(features(pop, gid)) if m is not None else 0.5
-    return 1.0 + t.get("weight", 0.8) * (p - 0.5)
+    return 1.0 + w * (p - 0.5)

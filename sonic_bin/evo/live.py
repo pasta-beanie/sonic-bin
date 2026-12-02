@@ -142,7 +142,7 @@ class Evolution:
         if fresh and self.rng.random() < 0.5:
             return max(fresh, key=lambda g: lin.get(g, {}).get("born", 0))      # newest offspring gets a turn
         pred = (st.get("taste") or {}).get("pred", {})
-        tw = (st.get("taste") or {}).get("weight", 0.8)
+        tw = (st.get("taste") or {}).get("weight", 0.0)
         w = np.array([(self._fitness(g, lin, st) * (1 + tw * (pred.get(g, 0.5) - 0.5))) ** 2 + 1e-6 for g in living])
         return living[int(self.rng.choice(len(living), p=w / w.sum()))]
 
@@ -306,4 +306,5 @@ class Evolution:
             "max_generation": max((lin.get(g, {}).get("generation", 0) for g in living), default=0),
             "taste": (st.get("taste") or {}).get("summary", ""),
             "taste_pred": (st.get("taste") or {}).get("pred", {}).get(self.current),
+            "taste_weight": (st.get("taste") or {}).get("weight", 0.0),
         }
