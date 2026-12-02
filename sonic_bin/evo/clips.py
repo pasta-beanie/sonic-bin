@@ -5,6 +5,9 @@
   python -m sonic_bin.evo.clips make OUT [N] --only ID,ID,...   just these organisms
   python -m sonic_bin.evo.clips ingest DIR       ratings saved by the page (one JSON file per organism,
                                                  {"v": 1 | -1 | 0}) -> evo/inbox.jsonl as the user's votes
+  python -m sonic_bin.evo.clips refill PAGE DIR  the scheduled cycle: ingest new ratings from DIR, drop rated
+                                                 clips from PAGE, breed and clip until PAGE holds TARGET unrated
+                                                 ones; prints what changed as JSON (for the republish)
 
 Each clip climbs into the organism's fullest section (LEAD_S before it starts, then the arrival),
 so an organism that builds is heard building. The first batch used the first 20 s, and the
@@ -48,8 +51,12 @@ def window(r, g) -> float:
     return max(0.0, min(best_t - LEAD_S, total - CLIP_S))
 
 
-def candidates(pop: Population, n: int) -> list:
-    voted = {g for g, L in pop.lineage.items() if any(f["kind"] == "vote" for f in L["fitness"])}
+TARGET = 60           # unrated clips the page should hold
+LEDGER = "clip_ledger.json"
+
+
+def candidates(pop: Population, n: int, exclude=()) -> list:
+    voted = {g for g, L in pop.lineage.items() if any(f["kind"] == "vote" for f in L["fitness"])} | set(exclude)
     out = []
     for gid, L in pop.lineage.items():
         if L.get("status") == "rejected" or gid in voted or pop.descriptor(gid) is None:
@@ -64,7 +71,7 @@ def candidates(pop: Population, n: int) -> list:
     return out[:n]
 
 
-def make(out: Path, n: int = 60, only: list | None = None) -> list:
+def make(out: Path, n: int = 60, only: list | None = None, exclude=(), write_list: bool = True) -> list:
     from ..config import defaults
     from ..engine.piece import PieceInstance
     from ..tools.offline import render, write_wav
@@ -73,7 +80,7 @@ def make(out: Path, n: int = 60, only: list | None = None) -> list:
     pop = Population()
     (out / "clips").mkdir(parents=True, exist_ok=True)
     items = []
-    chosen = [(0, gid, pop.genome(gid)) for gid in only] if only else candidates(pop, n)
+    chosen = [(0, gid, pop.genome(gid)) for gid in only] if only else candidates(pop, n, exclude)
     for _, gid, g in chosen:
         v = G.validate(g)[0]
         r = render(PieceInstance(build_module(v), None, 48000, defaults()["safety"]), SEARCH_S, capture_pre=False)
@@ -87,15 +94,18 @@ def make(out: Path, n: int = 60, only: list | None = None) -> list:
         wav.unlink()
         items.append({"id": gid, "gen": pop.lineage[gid].get("generation", 0), "bpm": round(v["bpm"]),
                       "layers": len(v["layer"]), "from_s": round(t0, 1)})
-        print(len(items), gid, f"from {t0:.1f} s", flush=True)
-    (out / "clips.json").write_text(json.dumps(items))
+        print(len(items), gid, f"from {t0:.1f} s", file=sys.stderr, flush=True)
+    if write_list:
+        (out / "clips.json").write_text(json.dumps(items))
     return items
 
 
-def ingest(folder: Path, root: Path = EVO) -> dict:
+def ingest(folder: Path, root: Path = EVO, skip_ids=()) -> dict:
     counts = {"like": 0, "dislike": 0, "skip": 0}
     lines = []
     for f in sorted(Path(folder).rglob("*.json")):
+        if f.stem in skip_ids:
+            continue
         try:
             v = int(json.loads(f.read_text()).get("v", 0))
         except (ValueError, OSError, AttributeError):
@@ -112,6 +122,70 @@ def ingest(folder: Path, root: Path = EVO) -> dict:
     return counts
 
 
+
+def live_session_running() -> bool:
+    """A sonic-bin run owns the population (its breeder is the only writer): don't breed beside it."""
+    r = subprocess.run(["pgrep", "-f", "run.py"], capture_output=True, text=True)
+    return bool(r.stdout.strip())
+
+
+def breed(n: int, limit_s: float = 600.0) -> int:
+    """The breeder alone, no audio, fast mode, until n new organisms were accepted (or limit_s)."""
+    import multiprocessing as mp
+    import queue
+    from ..config import load
+    from .breeder import FAST, main
+    cfg = dict(load().get("evolution", {}))
+    cfg.update(FAST)
+    ctx = mp.get_context("spawn")
+    inq, outq = ctx.Queue(), ctx.Queue()
+    p = ctx.Process(target=main, args=(inq, outq, cfg, None), daemon=False)
+    p.start()
+    got, t0 = 0, time.time()
+    while got < n and time.time() - t0 < limit_s:
+        try:
+            m = outq.get(timeout=1)
+        except queue.Empty:
+            continue
+        if m[0] == "born" and m[5] != "rejected":
+            got += 1
+    inq.put(("quit",))
+    p.join(20)
+    return got
+
+
+def refill(page: Path, ratings: Path, root: Path = EVO) -> dict:
+    """One scheduled cycle. Ratings already passed on (the ledger) are never passed on twice."""
+    ledger_path = root / LEDGER
+    done = set(json.loads(ledger_path.read_text())) if ledger_path.exists() else set()
+    rated = {f.stem for f in Path(ratings).rglob("*.json")}
+    new = rated - done
+    counts = ingest(ratings, root, skip_ids=done)
+    ledger_path.write_text(json.dumps(sorted(done | rated)))
+    lst = page / "clips.json"
+    items = json.loads(lst.read_text()) if lst.exists() else []
+    removed = [c["id"] for c in items if c["id"] in rated]
+    items = [c for c in items if c["id"] not in rated]
+    added, bred = [], 0
+    need = TARGET - len(items)
+    if need > 0:
+        exclude = done | rated | {c["id"] for c in items}
+        have = len(candidates(Population(root), need, exclude))
+        if have < need and not live_session_running():
+            bred = breed(need - have)
+        added = make(page, need, exclude=exclude, write_list=False)
+        items += added
+    lst.write_text(json.dumps(items))
+    for gid in removed:
+        (page / "clips" / f"{gid}.mp3").unlink(missing_ok=True)
+    files = {}
+    if added or removed:
+        files = {"clips.json": "clips.json", **{f"clips/{c['id']}.mp3": f"clips/{c['id']}.mp3" for c in added},
+                 **{f"clips/{g}.mp3": None for g in removed}}
+    return {"new_ratings": len(new), **counts, "bred": bred, "added": [c["id"] for c in added],
+            "removed": removed, "unrated_on_page": len(items), "publish_files": files,
+            "overwrite_unread": [k for k, v in files.items() if v is None] + (["clips.json"] if files else [])}
+
 if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "make":
         only = sys.argv[sys.argv.index("--only") + 1].split(",") if "--only" in sys.argv else None
@@ -119,5 +193,7 @@ if __name__ == "__main__":
         make(Path(sys.argv[2]), int(rest[0]) if rest else 60, only)
     elif len(sys.argv) >= 3 and sys.argv[1] == "ingest":
         print(ingest(Path(sys.argv[2])))
+    elif len(sys.argv) >= 4 and sys.argv[1] == "refill":
+        print(json.dumps(refill(Path(sys.argv[2]), Path(sys.argv[3]))))
     else:
         print(__doc__)
