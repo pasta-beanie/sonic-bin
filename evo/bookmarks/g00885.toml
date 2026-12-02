@@ -1,0 +1,107 @@
+id = "g00885"
+seed = 1507148286
+bpm = 116.0
+steps = 16
+generation = 29
+parents = ["g00707", "g00809"]
+
+[tuning]
+system = "just"
+root_hz = 196.0
+ratios = [1.0, 1.333333, 1.5, 2.0]
+stretch = 1.0
+
+[structure]
+cut_per_bar = 0.0
+cut_steps = [16, 16]
+breath_bars = 1
+drift_cents = 0.0
+
+[cyber]
+targets = {novelty = [0.1324, 0.101], density = [0.28, 0.07]}
+effectors = {activity = [1.0, 0.3, 1.5, 0.12], breath_rest = [0.35, 0.05, 0.75, 0.03], length = [1.0, 0.5, 2.5, 0.25], register = [0.0, -12.0, 12.0, 1.5], voices = [3.0, 1.0, 5.0, 0.2]}
+regulators = [["novelty", "activity", -1.0, 1.503, 0.063], ["density", "breath_rest", 1.0, 1.4, 0.12], ["density", "length", 1.0, 1.5, 0.12], ["novelty", "register", -1.0, 2.0813, 0.0857]]
+ultrastable_after = 25.0
+disturbances_per_minute = 1.0
+disturbance_kinds = ["burst", "silence", "kick"]
+smoothing = {}
+memory = {"loudness|delay_time|-1" = [3, 3], "density|delay_feedback|+1" = [3, 3], "loudness|voices|-1" = [0, 2], "novelty|length|-1" = [0, 1], "novelty|voices|-1" = [0, 1], "density|register|-1" = [0, 2], "density|breath_rest|-1" = [0, 2], "density|voices|-1" = [0, 3], "density|length|-1" = [0, 1], "density|voices|+1" = [0, 2], "density|breath_rest|+1" = [0, 1], "density|register|+1" = [0, 1]}
+target_drift = 0.0
+target_drift_period = 60.0
+rupture = "revoice"
+rupture_strength = 0.598
+
+[form]
+sections = [{name = "A", bars = 2, energy = 0.431, register = 0.0, rest = false, layers = ["tones"], targets = {}}, {name = "S2", bars = 4, energy = 1.083, register = 0.0, rest = false, layers = ["l011", "tones1", "l0", "tones", "chord", "l01"], targets = {density = 0.008}}, {name = "B", bars = 4, energy = 1.497, register = 7.0, rest = false, layers = [], targets = {density = 0.004}}]
+
+[[layer]]
+name = "l21"
+voice = "click"
+pattern = {kind = "prob", p = 0.196}
+level = 0.278
+pan = "random"
+length_ms = 20.0
+octave = 0
+degrees = [0]
+
+[[layer]]
+name = "tones1"
+voice = "blip"
+pattern = {kind = "ca", rule = 91, offset = 3}
+level = 0.2141
+length_ms = 25.0
+degrees = [0, 1, 2, 3]
+octave = 4
+pan = "centre"
+
+[[layer]]
+name = "tones"
+voice = "blip"
+pattern = {kind = "ca", rule = 91, offset = 3}
+level = 0.22
+length_ms = 25.0
+degrees = [0, 1, 2, 3]
+octave = 4
+pan = "centre"
+
+[[layer]]
+name = "l011"
+voice = "train"
+pattern = {kind = "bits", text = "loop"}
+level = 0.0993
+length_ms = 190.8
+rate_hz = 104.4
+pan = "centre"
+octave = 0
+degrees = [0]
+
+[[layer]]
+name = "chord"
+voice = "drone"
+level = 0.035
+degrees = [0, 1, 2, 3, 4]
+octave = 0
+pan = 0.0
+length_ms = 32.15
+
+[[layer]]
+name = "l0"
+voice = "train"
+pattern = {kind = "bits", text = "loop"}
+level = 0.103
+length_ms = 190.8
+rate_hz = 104.4
+pan = "centre"
+octave = 0
+degrees = [0]
+
+[[layer]]
+name = "l01"
+voice = "train"
+pattern = {kind = "bits", text = "loop"}
+level = 0.0993
+length_ms = 190.8
+rate_hz = 104.4
+pan = "centre"
+octave = 0
+degrees = [0]

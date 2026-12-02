@@ -208,3 +208,21 @@ TouchDesigner analyses its own output picture (brightness, motion, edges, colour
 **Real TouchDesigner (later the same day).** The patch is built in `td/loop.toe` as `/project1/sonicbin_loop` and exported as `td/sonicbin_loop.tox`. It hears sonic-bin on 7002 and draws a noise field: density sets the drift speed, roughness the detail, novelty the colour, and level and onsets the light. It then analyses that picture at 160×90 and sends `/td/...` to 7001 about 60 times a second. The ranges are calibrated so typical playing sits near 0.5. Homeostat seed 1, 90 s Ears each (`ears/compare/20261202-150036_realtd`), loop off vs `--coupling 1`: with the loop on there is more chord and less sub (sub share 52 → 25 %), it is brighter (189 → 245 Hz), and there are fewer clicks. Onset density and loudness are unchanged. 0 xruns, 0 late ticks. **Problem:** the damper fired on all three wires within 40 s and held them at about 0.2 of their gain. The homeostat breathes every ~6 s and the picture faithfully mirrors each breath, so both sides reverse about 10 times a minute. The damper reads that as a chase, but it is the sound's own breathing reflected back, not the loop running away. Two short TD stalls (> 1 s, while the project was being saved) showed as `TD lost` and then `TD linked` straight away.
 
 **Wire smoothing 2–4 s → 8 s (user's choice).** The same live test at `--coupling 1` (`ears/compare/20261202-150727_realtd_8s`) gave **0 damps** in 135 s (before: 14), 0 xruns and 0 late ticks. Against loop-off it is brighter (189 → 225 Hz), has less sub (52 → 44 %) and more mid. The chord sits higher in the second half, there are more air ticks, and there are fewer onsets overall. Between 25 and 55 s the homeostat sagged (density and roughness near 0 while event_prob was pinned at 1). Its own step changes re-weighted air_share down to 0 and then recovered. Step changes happen with the loop off too (5–6 per run), so I don't attribute the sag to the loop.
+
+## Experiment 12: the first listening session, and harmony that can evolve (2026-12-02, evening)
+
+**Listening session (1 hour, live, user voting).** 57 turns from 46 organisms played. 0 dropouts, no safety mutes, no crashes. The user cast 61 votes (30 +, 31 −) and made the project's first 6 bookmarks: g00845, g00885, g00941, g00945, g00990, g01002. Taste is still off.
+- **Favourites:** the 8 favourites (the bookmarks, plus g00870 and g00919) have a median of 4 voice types and 4 pattern kinds; the 25 disliked organisms have 3 and 3. Favourites lean sustained-dense; dislikes lean percussive-sparse.
+- **g00885 (liked 4 times):** builds from one layer to all seven over 10 bars, then lifts a fifth.
+- **Repeats:** repeat turns drew 9 + / 4 −; first turns drew 21 + / 27 −. Liked organisms sometimes bored on a second hearing ("they get boring the second time"), but not as a rule.
+- **What the user asked for:** "more complexity", meaning a mix of more layers at once, change over time, richer harmony and more intricate rhythm. Most of all they want organisms that **follow a beat** (an Aphex Twin-like direction), which they called "a big one".
+
+**Finding:** harmony could barely evolve.
+- A scale could only be swapped for one of 7 fixed scales. 838 of 972 organisms ever made have exactly 4 notes.
+- A layer's notes were chosen at birth and never mutated.
+
+**Change:** a new mutation, `op_harmony` (weight 0.08). Each mutation makes one small step:
+- in just and equal tunings, a scale note is added, dropped or replaced, from a pool of 18 simple just intervals (scales stay at 3–9 notes, root kept);
+- or one pitched layer's chord or melody gains, loses or moves a note.
+
+**Ears.** g00885 against a copy given 6 harmony steps (`ears/compare/20261202-183845_g00885_vs_g00885h`). The scale went from 1, 4/3, 3/2, 2 to 1, 8/5, 5/3, 2. The tone lines between 250 Hz and 1 kHz move to new, wider intervals. Rhythm, onsets, loudness and density are unchanged (within normal variation). The change sits in the harmony and nowhere else. This was one hand-made step chain; whether selection keeps richer scales shows in the next runs.

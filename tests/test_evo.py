@@ -104,6 +104,26 @@ class TestVariation(unittest.TestCase):
                 if gl:
                     self.assertTrue(gl[0] <= lo <= hi <= gl[1] and rate <= gl[2], name)
 
+    def test_harmony_evolves_by_small_steps(self):
+        from sonic_bin.evo.operators import SCALE_NOTES, op_harmony
+        rng = np.random.default_rng(5)
+        sizes, chords = set(), set()
+        for f in founders():
+            g = copy.deepcopy(f)
+            for i in range(60):                          # sixty generations of harmonic mutation only
+                op_harmony(g, rng)
+                g, _ = G.validate(g)
+                if g["tuning"]["system"] in ("just", "equal"):
+                    rs = g["tuning"]["ratios"]
+                    self.assertEqual(rs, sorted(rs))
+                    self.assertEqual(rs[0], 1.0)
+                    self.assertTrue(SCALE_NOTES[0] <= len(rs) <= SCALE_NOTES[1] or i < 3, rs)
+                    sizes.add(len(rs))
+                chords |= {tuple(L["degrees"]) for L in g["layer"] if "degrees" in L}
+            build_module(g)
+        self.assertGreaterEqual(len(sizes), 4)          # scales grow and shrink, no longer only 4 or 5 notes
+        self.assertGreater(len(chords), 20)
+
     def test_an_offspring_still_sounds_safe(self):
         rng = np.random.default_rng(9)
         g, _ = mutate(founders()[4], rng, 3)

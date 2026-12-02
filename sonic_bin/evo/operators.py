@@ -319,8 +319,60 @@ def op_form(g, rng):
     return f"form: {sec['name']}.{key}"
 
 
+# simple just intervals within the octave that a scale can grow by, one note at a time
+JUST_POOL = (16 / 15, 9 / 8, 8 / 7, 7 / 6, 6 / 5, 5 / 4, 9 / 7, 4 / 3, 7 / 5, 10 / 7, 3 / 2, 8 / 5, 5 / 3, 12 / 7,
+             7 / 4, 16 / 9, 9 / 5, 15 / 8)
+SCALE_NOTES = (3, 9)            # how small and how large an evolved scale may become
+PITCHED = ("blip", "drone", "bass", "arp")
+
+
+def op_harmony(g, rng):
+    """Small harmonic steps: a note added to, dropped from or swapped in the scale (just and equal
+    tunings), or a note added to, dropped from or moved in one pitched layer's chord / melody."""
+    t = g["tuning"]
+    layers = [L for L in g["layer"] if L["voice"] in PITCHED]
+    scale = t.get("system", "just") in ("just", "equal")
+    if scale and (not layers or rng.random() < 0.5):
+        rs = sorted({round(float(r), 6) for r in t.get("ratios") or [1.0]} | {1.0})
+        free = [round(r, 6) for r in JUST_POOL if all(abs(r - x) > 0.01 for x in rs)]
+        roll = rng.random()
+        if (roll < 0.45 or len(rs) <= SCALE_NOTES[0]) and len(rs) < SCALE_NOTES[1] and free:
+            r = float(rng.choice(free))
+            rs.append(r)
+            what = f"scale + {r:.4g}"
+        elif roll < 0.75 and len(rs) > SCALE_NOTES[0]:
+            r = float(rng.choice(rs[1:]))
+            rs.remove(r)
+            what = f"scale - {r:.4g}"
+        elif free and len(rs) > 1:
+            old = float(rng.choice(rs[1:]))
+            rs[rs.index(old)] = new = float(rng.choice(free))
+            what = f"scale {old:.4g} -> {new:.4g}"
+        else:
+            return "harmony: no change"
+        t["ratios"] = sorted(rs)
+        return what
+    if not layers:
+        return "harmony: no pitched layer"
+    L = layers[int(rng.integers(len(layers)))]
+    ds = list(L.get("degrees") or [0])
+    roll = rng.random()
+    if roll < 0.4 and len(ds) < 8:
+        ds.append(int(rng.integers(0, 12)))
+        what = "note added"
+    elif roll < 0.6 and len(ds) > 1:
+        ds.pop(int(rng.integers(len(ds))))
+        what = "note dropped"
+    else:
+        i = int(rng.integers(len(ds)))
+        ds[i] = int(ds[i] + rng.choice([-2, -1, 1, 2])) % 12
+        what = "note moved"
+    L["degrees"] = sorted(set(ds)) if L["voice"] == "drone" else ds
+    return f"{L['name']} {what}: {L['degrees']}"
+
+
 OPERATORS = [(op_drift, 0.34), (op_rewire, 0.13), (op_add_layer, 0.07), (op_remove_layer, 0.05), (op_pattern, 0.10),
-             (op_tuning, 0.06), (op_add_target, 0.05), (op_remove_target, 0.05), (op_form, 0.15)]
+             (op_tuning, 0.06), (op_harmony, 0.08), (op_add_target, 0.05), (op_remove_target, 0.05), (op_form, 0.15)]
 
 
 def mutate(parent: dict, rng, n_ops: int | None = None) -> tuple[dict, list[str]]:
