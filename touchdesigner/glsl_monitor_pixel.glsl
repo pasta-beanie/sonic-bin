@@ -11,6 +11,8 @@
 // six sensor bars (loudness, density, brightness, roughness, silence, novelty)
 // and the organism's id, generation and fitness (text_organism, laid over this).
 // A new organism sends one scanline sweeping down the screen.
+// Adaptation: when the organism rewires itself the present tears sideways and every
+// lane flashes; when it settles again the lanes straighten (tension's bending is held off).
 uniform vec4 uA;    // loud, dens, bright, rough
 uniform vec4 uB;    // silence, novelty, tension, hit
 uniform vec4 uC;    // cut, step, bar, t
@@ -18,6 +20,7 @@ uniform vec4 uD;    // level, new, section, fitness
 uniform vec4 uL0;   // layer hits 0-3
 uniform vec4 uL1;   // layer hits 4-7
 uniform float uSteps;
+uniform vec4 uE;    // rewire, settle (decaying envelopes)
 
 out vec4 fragColor;
 
@@ -41,10 +44,12 @@ void main()
 		float depth = 1.0 - uv.y / SPLIT;                                   // 0 at the boundary
 		float tension = uB.z;
 		float band = floor(uv.y / SPLIT * 6.0);
-		float x = uv.x + (Hash(band + floor(uC.w * 12.0) * 7.0) - 0.5) * tension * tension * 0.025;
+		float bend = tension * tension * 0.025 * (1.0 - uE.y);                // settling straightens
+		float tear = (Hash(band * 3.1 + floor(uC.w * 30.0)) - 0.5) * 0.12 * uE.x * uE.x;   // rewiring tears
+		float x = uv.x + (Hash(band + floor(uC.w * 12.0) * 7.0) - 0.5) * bend + tear;
 		int lane = int(clamp(floor(x * 8.0), 0.0, 7.0));
 		float lanes[8] = float[8](uL0.x, uL0.y, uL0.z, uL0.w, uL1.x, uL1.y, uL1.z, uL1.w);
-		float h = sqrt(lanes[lane]);
+		float h = max(sqrt(lanes[lane]), 0.8 * uE.x);                       // a rewiring lights every lane
 		float lx = fract(x * 8.0);
 		float edge = step(0.02, lx) * step(lx, 0.98);
 		float cols = mix(4.0, 40.0, uA.y);

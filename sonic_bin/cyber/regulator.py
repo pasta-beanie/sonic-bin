@@ -19,6 +19,7 @@ from .effectors import EffectorBank, EffectorSpec
 from .sensors import DEFAULT_TAU, SENSORS, WINDOW, SensorBus, SensorSet
 
 TICK = 1920          # samples per control tick (25 Hz at 48 kHz)
+WORKS_AFTER_S = 3.0  # a new wiring "works" once its sensor has mostly stayed in band this long
 DELAY = 9600         # samples between the sound a tick hears and when it acts (200 ms)
 RING = 1 << 16
 
@@ -51,6 +52,7 @@ class CyberSpec:
     target_drift_period: float = 60.0   # ... and how slowly (s)
     rupture: str = "none"               # audible gesture at each step change: none / cut / revoice / throw
     rupture_strength: float = 0.5
+    settle_hz: float = 880.0            # the clean tone played when a rewiring brings its sensor back
 
     @classmethod
     def from_module(cls, m) -> "CyberSpec | None":
@@ -75,6 +77,7 @@ class CyberSpec:
             target_drift_period=float(getattr(m, "TARGET_DRIFT_PERIOD_S", 60.0)),
             rupture=str(getattr(m, "RUPTURE", "none")),
             rupture_strength=float(getattr(m, "RUPTURE_STRENGTH", 0.5)),
+            settle_hz=float(getattr(m, "SETTLE_HZ", 880.0)),
         )
 
 
@@ -94,6 +97,7 @@ class Regulator:
         self.u = 0.0
         self.active = False
         self.out_of_band = 0.0
+        self.in_band = 0.0                      # proof that a wiring works: builds inside the band, drains outside
         self.crossings: deque = deque()
         self.last_side = 0
         self.step_changes = 0
@@ -108,7 +112,10 @@ class Regulator:
             self.last_side = side
         while self.crossings and t - self.crossings[0] > 20.0:
             self.crossings.popleft()
-        self.out_of_band = self.out_of_band + dt if side else 0.0
+        # failure time builds while out of band and drains twice as fast inside it, so a regulator
+        # that fails most of the time is counted as failing even when the music keeps crossing the band
+        self.out_of_band = self.out_of_band + dt if side else max(0.0, self.out_of_band - 2.0 * dt)
+        self.in_band = max(0.0, self.in_band - dt) if side else self.in_band + dt
         if frozen:
             return self.u
         if not self.active and abs(err) > self.tol:
@@ -186,6 +193,8 @@ class Cyber:
         self.drift: dict = {}
         self.memory = {k: list(v) for k, v in spec.memory.items()} if spec.memory is not None else None
         self.trials: dict = {}                 # regulator name -> (wiring key, start time)
+        self.settling: dict = {}               # regulator name -> time of its last rewiring
+        self.masked_until = 0.0                # own gestures are not sensed (see _mask)
         self.tension = 0.0
         self.disturb = {"register": 0.0}
         self._register_decay = 0.0
@@ -269,15 +278,19 @@ class Cyber:
                 for r in self.regs:
                     r.integ = r.u = 0.0
                     r.out_of_band = 0.0
+                    r.in_band = 0.0
                 self._note(t, "reset: gliding to defaults over 4 s")
         # 1. sense
         mv = self.master_sensors.update(self._window(self.master, end), self.tick_n)
+        hearing = t >= self.masked_until             # not while its own gesture sounds
         for name in SENSORS:
-            self.bus.write(name, mv[name], t)
+            if hearing:
+                self.bus.write(name, mv[name], t)
         for i, ss in enumerate(self.layer_sensors):
             lv = ss.update(self._window(self.layers[i], end), self.tick_n)
             for name in SENSORS:
-                self.bus.write(f"{self.layer_names[i]}.{name}", lv[name], t)
+                if hearing:
+                    self.bus.write(f"{self.layer_names[i]}.{name}", lv[name], t)
         # 2. regulate (contributions add up per effector)
         frozen = self.bank.frozen or self.bank.resetting
         contrib = {}
@@ -294,6 +307,7 @@ class Cyber:
                 self.bank.request(name, s.default + c * (s.hi - s.lo))
         # 3. learning, adaptive targets, ultrastability and runaway checks
         self._learn(t)
+        self._settle(t)
         if self.spec.target_drift > 0 and not frozen:
             sd = self.spec.target_drift * math.sqrt(self.dt / max(1.0, self.spec.target_drift_period))
             changed = False
@@ -364,7 +378,8 @@ class Cyber:
         return f"{sensor}|{effector}|{'+' if direction >= 0 else '-'}1"
 
     def _learn(self, t: float):
-        """Did the last rewiring work? In band again within the patience window = success."""
+        """Did the last rewiring work? Its sensor mostly stayed in band for WORKS_AFTER_S
+        (proof builds inside the band, drains outside) within the patience window = success."""
         if self.memory is None:
             return
         for r in self.regs:
@@ -372,7 +387,7 @@ class Cyber:
             if tr is None:
                 continue
             key, t0 = tr
-            inside = abs(self.bus.get(r.sensor, -1.0) - r.target) <= r.tol
+            inside = r.in_band >= WORKS_AFTER_S
             if inside or t - t0 >= self.spec.ultrastable_after:
                 s, n = self.memory.get(key, [0, 0])
                 self.memory[key] = [s + (1 if inside else 0), n + 1]
@@ -392,16 +407,25 @@ class Cyber:
                       (self.memory.get(self._key(r.sensor, e, d), [0, 0])[1] + 2) for e, d in options]) ** 2
         return options[int(self.rng.choice(len(options), p=w / w.sum()))]
 
+    def _mask(self, t: float, ms: float):
+        """Saccadic masking: an organism does not sense its own gestures (they would corrupt
+        both its control and what it learns about its wirings). Sensors hold their values while
+        the gesture sounds: control delay + the gesture + 1.5 s for the sensor windows to clear."""
+        self.masked_until = max(self.masked_until, t + DELAY / self.sr + ms / 1000.0 + 1.5)
+
     def _rupture(self, t: float):
         """Make the moment of rewiring audible (genome gene)."""
         k, s = self.spec.rupture, self.spec.rupture_strength
         if k == "cut":
             self._forced = list(getattr(self, "_forced", []) or []) + [("silence", 150 + 900 * s)]
+            self._mask(t, 150 + 900 * s)
         elif k == "revoice":
             self.disturb["register"] = float(self.rng.choice([-7.0, -5.0, 5.0, 7.0])) * (0.5 + s)
+            self._mask(t, 500)
         elif k == "throw":
             self._forced = list(getattr(self, "_forced", []) or []) + [("burst", 80 + 300 * s, 0.12 + 0.2 * s,
                                                                          float(self.rng.choice([-1.0, 1.0])))]
+            self._mask(t, 80 + 300 * s)
         if k != "none":
             self._note(t, f"rupture: {k} (strength {s:.2f})")
 
@@ -438,9 +462,30 @@ class Cyber:
             what = "reversed"
         self._finish_step(r, t, old, what)
 
+    def _settle(self, t: float):
+        """Recovery made audible: when a rewired regulator has proved itself (its sensor mostly
+        stayed in band for WORKS_AFTER_S), a short clean tone: the organism found its footing.
+        Patience running out stays silent."""
+        for name, t0 in list(self.settling.items()):
+            r = next((x for x in self.regs if x.name == name), None)
+            if r is None or t - t0 > self.spec.ultrastable_after:
+                del self.settling[name]
+                continue
+            if r.in_band >= WORKS_AFTER_S:
+                s = self.spec.rupture_strength
+                self._forced = list(getattr(self, "_forced", []) or []) + [
+                    ("settle", 120 + 200 * s, 0.08 + 0.08 * s, self.spec.settle_hz)]
+                self._mask(t, 120 + 200 * s)
+                self._note(t, f"settled: {name} back in its band {t - t0:.1f} s after rewiring")
+                if self.events is not None:
+                    self.events.emit((self.start + int(t * self.sr), "settle", name))
+                del self.settling[name]
+
     def _finish_step(self, r, t, old, what):
+        self.settling[r.name] = t
         r.integ = r.u = 0.0
         r.out_of_band = 0.0
+        r.in_band = 0.0
         r.active = False
         r.step_changes += 1
         self.marks.append(t)

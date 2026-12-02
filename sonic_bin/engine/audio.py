@@ -298,6 +298,12 @@ class Engine:
                     ctx.now = r.apply_at
                     ctx.noise("disturbance", ms=act[1], amp=act[2], pan=act[3], ramp=48)
                     ctx.now = keep_now
+                elif act[0] == "settle" and self.piece is not None and "adapt" in self.piece.layer_by_name:
+                    ctx = self.piece.ctx
+                    keep_now = ctx.now
+                    ctx.now = r.apply_at
+                    ctx.blip("adapt", act[3], ms=act[1], amp=act[2], pan=0.0)
+                    ctx.now = keep_now
                 elif act[0] == "silence":
                     n = int(act[1] * self.sr / 1000)
                     self.bus.add_cut(r.apply_at, r.apply_at + n)

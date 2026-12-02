@@ -227,6 +227,32 @@ class TestLearning(unittest.TestCase):
         self.assertTrue(any(e[1] == "cut" for e in r.events))
 
 
+class TestAudibleAdaptation(unittest.TestCase):
+    def test_mostly_failing_counts_as_failing(self):
+        from sonic_bin.cyber.regulator import Regulator, RegSpec
+        r = Regulator(RegSpec("density", "activity"), 0.5, 0.05, "density->activity")
+        for k in range(1000):                           # 10 s at 10 ms: out of band 80 % of the time
+            r.tick(0.9 if k % 5 else 0.5, 0.01, k * 0.01, False)
+        self.assertAlmostEqual(r.out_of_band, 4.0, delta=0.2)   # 8 s out - 2 x 2 s in; it used to reset to 0
+
+    def test_every_rewiring_is_heard_and_recovery_settles(self):
+        g = wrong_wiring({})
+        g["cyber"]["rupture"] = "none"                  # 'none' is no longer allowed to stay silent
+        g = G.validate(g)[0]
+        self.assertNotEqual(g["cyber"]["rupture"], "none")
+        self.assertGreaterEqual(g["cyber"]["rupture_strength"], 0.2)
+        inst = PieceInstance(build_module(g), None, SR, defaults()["safety"])
+        r = render(inst, 120.0, capture_pre=False)
+        log = [t for _, t in r.engine.cyber.log]
+        self.assertTrue(any(t.startswith("rupture:") for t in log))
+        settles = [e for e in r.events if e[1] == "settle"]
+        self.assertTrue(settles)
+        adapt = inst.layer_by_name["adapt"].index
+        self.assertTrue(any(e[1] == "onset" and e[2] == adapt for e in r.events))   # the settle tone sounds
+        self.assertTrue(np.isfinite(r.audio).all())
+        self.assertLessEqual(float(np.abs(r.audio).max()), 10 ** (-1 / 20) + 1e-6)
+
+
 class TestTaste(unittest.TestCase):
     def test_learns_a_synthetic_listener(self):
         rng = np.random.default_rng(0)

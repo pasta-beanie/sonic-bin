@@ -90,6 +90,8 @@ class PieceInstance:
         self.cyber_spec = CyberSpec.from_module(m)
         if self.cyber_spec is not None and self.cyber_spec.disturbance_rate > 0 and "burst" in self.cyber_spec.disturbances:
             self.layer("disturbance")           # declared now so layer numbers stay stable
+        if self.cyber_spec is not None:
+            self.layer("adapt")                 # the settle tone: recovery after a rewiring
         self.handlers = {"step": getattr(m, "step", None)}
         for g in self.grids:
             self.handlers[g] = getattr(m, f"on_{g}", None)
