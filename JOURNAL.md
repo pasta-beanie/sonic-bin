@@ -172,3 +172,21 @@ The gestures moved the very sensors used to judge whether a wiring worked. Fix: 
 **Finding 3 (open, for the user): failure was counted leniently.** In 3-minute renders, real organisms (g00313, g00465, g00217, g00435) rewired **zero** times although tension reached 0.99, because failure only counted while the sensor was *continuously* out of band, and lively music keeps crossing it. Counting honestly (failure time drains instead of resetting) makes them adapt 2–5 times per 3 minutes, each followed by a settle tone. But it also removes the benefit of inherited memory (inherited 68 vs fresh 62; with success counted as honestly, only 1 of 35 trials ever "worked"). So part of experiment 4's memory benefit depended on lenient counting. Honest counting is kept on branch `experiment/honest-failure`, and `test_memory_is_learned_inherited_and_helps` fails there. Merging it means deciding what "failure" should mean; the test was not weakened.
 
 **Decision (user, 2026-12-02): honest counting merged into main.** Organisms now adapt audibly in lively music. `test_memory_is_learned_inherited_and_helps` fails as a direct consequence (see finding 3) and was deliberately left unchanged: it records a claim that honest counting no longer supports. Proposed next step (not started): second-order goal revision, where an organism whose memory shows every wiring failing for a goal revises that goal, and its offspring inherit the revised goal.
+
+## Experiment 10: honest steering, scoring version s3 (2026-12-02, morning)
+
+Six fixes from the collaborator reviews (`docs/plan-2026-12-02.md`), each with tests (`tests/test_steering.py`, the taste tests in `tests/test_phase7.py`).
+
+| Measurement | Was | Now |
+|---|---|---|
+| Taste model | steered breeding at weight 0.8 while predicting votes 33 % right | no influence until ≥ 12 votes and > 60 % leave-one-out; the user's votes weigh 1, Claude's 0.5. Today: 43 %, so **off** |
+| Recovery | timed from the disturbance, any passing dip counted | timed from the tension **peak**, must **stay** settled 2 s |
+| Homeostasis | against the base target | against the target the organism was pursuing (section retargets, drift) |
+| Sound critic | 1.00 for 16/16 living | rises to 1 at 8.5 octaves along a gentle curve: living now 0.50–0.94; reference agreement still 86 %, sustained tones still about half the best aesthetic, as under s2 |
+| Diversity | fitness sharing only; one founder line left | four niches (sustained/percussive × sparse/dense); the cull retires the weakest of the **most crowded** niche; extinct founders return to niches with room |
+| Rewiring options | crossover kept only wired effectors (12/16 had 1–2) | a pool of 4–6, both parents' memories merged, layer references follow each parent's own (renamed) layers; hand-written pieces' rewirings are heard too (homeostat: a 0.5 s cut) |
+| Live report | tension at the instant of swap-out | mean over the whole turn; lifetimes are 1–2 passes of the organism's form, 16–48 bars |
+
+**Rescore (s3).** Of the 8 organisms that scored homeostasis 0 with recovery 0.83–0.99, one was retired by the niche cull, four now score lower, and three still recover cleanly after the kick while sitting outside their band the rest of the time, which can honestly both be true. The niches before: 15 percussive dense, 1 percussive sparse. *breath* (sustained sparse, g00505) and *lattice* (percussive sparse, g00506) came back; *text* stayed out (its niche is full). Ears on g00505: warm sustained chord swells at 250–400 Hz under sparse clicks, a low sparse B section, a busy bright C, then a return.
+
+**Open:** "spans ≥ 3 niches after an hour" is checked in the supervised long run.

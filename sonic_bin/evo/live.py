@@ -1,7 +1,7 @@
 """Live evolution (main process): which organism plays, your taste, and safety.
 
   python3 run.py evolve
-Each organism plays for a lifetime (default 32 bars), then the next one is chosen
+Each organism plays for a lifetime (1-2 passes of its form, 16-48 bars; 32 without a form), then the next one is chosen
 from the living population (fitter = likelier; offspring that have not played yet get
 a turn) and swapped in on a bar line. The breeder keeps producing pre-listened
 offspring in its own low-priority process.
@@ -29,6 +29,28 @@ from .population import EVO, LINEAGE, STATE, read_json
 log = logging.getLogger("sonic-bin")
 
 LIVE_DEFAULTS = {"lifetime_bars": 32, "xrun_limit": 3}
+LIFETIME_RANGE = (16, 48)        # bars; an organism with a form plays 1-2 whole passes of it within this
+TENSION_EVERY_S = 0.5            # how often the live score samples tension over a turn
+
+
+def lifetime_bars(g: dict, default: int) -> int:
+    """How long an organism plays: whole passes of its form (two if they fit, else one),
+    within LIFETIME_RANGE; the default for organisms without a form."""
+    secs = (g.get("form") or {}).get("sections") or []
+    if len(secs) < 2:
+        return int(default)
+    one = sum(int(s["bars"]) for s in secs)
+    lo, hi = LIFETIME_RANGE
+    passes = 2 if 2 * one <= hi else 1
+    return max(lo, min(hi, one * passes))
+
+
+def live_score(tensions: list) -> float:
+    """The live report over a whole turn: mean closeness to a little tension (0.15), not a
+    single instant at swap-out."""
+    if not tensions:
+        return 0.5
+    return float(np.mean([max(0.0, 1.0 - abs(t - 0.15) * 2) for t in tensions]))
 
 
 def _breeder_entry(inq, outq, cfg, root):
@@ -63,6 +85,7 @@ class Evolution:
         self.lifetime = self.cfg["lifetime_bars"]
         self.xruns0 = 0
         self.played = set()
+        self.tensions, self._t_sample = [], 0.0     # tension over the current turn (the live score)
         self.flash = None                # (time, text) for the window
         self.last_event = ""
         self.ready = False
@@ -174,7 +197,8 @@ class Evolution:
         self.current = gid
         self.played.add(gid)
         self.started_bar = None
-        self.lifetime = self.cfg["lifetime_bars"]
+        self.lifetime = lifetime_bars(g, self.cfg["lifetime_bars"])
+        self.tensions, self._t_sample = [], 0.0
         self.xruns0 = self.sess.stream.xruns
         self.inq.put(("playing", gid))
         lin = self._lineage()
@@ -209,11 +233,11 @@ class Evolution:
         memory = None
         if c is not None:
             st = c.state()
-            tension = st.get("tension", 0.5)
-            score = max(0.0, 1.0 - abs(tension - 0.15) * 2)
+            score = live_score(self.tensions or [st.get("tension", 0.5)])
             memory = st.get("memory")                   # what its controller learned live
         self.inq.put(("live", self.current, {"score": round(score, 4), "healthy": healthy,
-                                             "xruns": self.sess.stream.xruns - self.xruns0, "memory": memory}))
+                                             "xruns": self.sess.stream.xruns - self.xruns0, "memory": memory,
+                                             "samples": len(self.tensions)}))
 
     # --- called from the main loop ----------------------------------------------------------------
     def poll(self):
@@ -260,6 +284,10 @@ class Evolution:
             return
         if e.piece is not None and e.piece.name == self.current and self.started_bar is None:
             self.started_bar = e.cur_bar
+        now = time.time()
+        if self.started_bar is not None and e.cyber is not None and now - self._t_sample >= TENSION_EVERY_S:
+            self._t_sample = now
+            self.tensions.append(float(e.cyber.state().get("tension", 0.5)))
         if self.started_bar is not None and e.cur_bar - self.started_bar >= self.lifetime:
             nxt = self.choose(exclude=self.current)
             if nxt:

@@ -39,6 +39,38 @@ def seed_population(pop: Population, founders_dir, out=None, seconds: float = 40
     pop.save()
 
 
+def reseed_niches(pop: Population, founders_dir, out=None, seconds: float = 40.0) -> list:
+    """Bring back extinct founders whose niche has room (fewer than its share of the population).
+    A founder is extinct when no living organism descends from it. The returning copy gets a new
+    id and the founder as its parent, and is protected from the cull that makes room for it."""
+    share = pop.pop_max / len(pop.NICHES)
+    alive_roots = set()
+    for g in pop.state["living"]:
+        alive_roots |= pop.founder_roots(g)
+    back = []
+    for f in sorted(founders_dir.glob("*.toml")):
+        g, _ = G.validate(G.load(f))
+        fid = g["id"]
+        if fid in alive_roots:
+            continue
+        F = evaluate(g, seconds)
+        if F.get("gate", 0) == 0:
+            continue
+        g["id"] = pop.next_id()
+        g["generation"], g["parents"] = 1, [fid]
+        pop.record(g, [fid], ["reseeded: its founder line was extinct"], F, "living")
+        if pop.niche_counts().get(pop.niche(g["id"]), 0) >= share:
+            pop.lineage.pop(g["id"])                    # its niche is full: it stays extinct
+            continue
+        pop.add_living(g)
+        pop.cull(_protected(pop) | {g["id"]})
+        back.append(g["id"])
+        if out:
+            out(("born", g["id"], F.get("total", 0.0), [fid], ["reseeded"], "living"))
+    pop.save()
+    return back
+
+
 def pick_parent(pop: Population, rng, k: int, exclude=()):
     alive = [g for g in pop.healthy_living() if g not in exclude]
     if not alive:
@@ -177,6 +209,7 @@ def main(inq, outq, cfg: dict, root=None):
     put = lambda m: outq.put(m)
     seed_population(pop, pop.root / "founders", put, c["prelisten_s"])
     put(("ready",))
+    reseed_niches(pop, pop.root / "founders", put, c["prelisten_s"])
     rng = np.random.default_rng([int(c["seed"]), pop.state["counter"]])
     workers = max(1, int(c.get("workers", 2)))
     pool = ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn"), initializer=_helper_init,

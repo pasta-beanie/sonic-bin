@@ -228,11 +228,35 @@ class Population:
         if gid in self.lineage:
             self.lineage[gid]["bookmarked"] = True
 
+    # --- niches (light quality-diversity, plan 2 December step 4) --------------------------------
+    NICHE_SILENCE = 0.4         # silence ratio below this = sustained, above = percussive
+    NICHE_DENSITY = 5.0         # onsets per second below this = sparse, above = dense
+    NICHES = ("sustained sparse", "sustained dense", "percussive sparse", "percussive dense")
+
+    def niche(self, gid: str) -> str | None:
+        """Which of four aesthetic niches an organism lives in, from its latest Ears pre-listen."""
+        d = self.latest_prelisten(gid).get("descriptors")
+        if not d:
+            return None
+        texture = "sustained" if (d.get("silence") or 0) < self.NICHE_SILENCE else "percussive"
+        return f"{texture} {'sparse' if (d.get('density') or 0) < self.NICHE_DENSITY else 'dense'}"
+
+    def niche_counts(self) -> dict:
+        out = {}
+        for g in self.state["living"]:
+            n = self.niche(g)
+            out[n] = out.get(n, 0) + 1
+        return out
+
     def cull(self, protect: set):
-        """Keep the population bounded: retire the weakest, never the protected."""
+        """Keep the population bounded: retire the weakest of the MOST CROWDED niche, never the
+        protected. So an offspring only displaces organisms that sound like it, and a lone
+        organism in its own niche is never retired to make room for a crowd."""
         while len(self.state["living"]) > self.pop_max:
             cands = [g for g in self.state["living"] if g not in protect]
             if not cands:
                 return
-            worst = min(cands, key=self.selection)
-            self.archive(worst)
+            counts = self.niche_counts()
+            crowd = max(counts[self.niche(g)] for g in cands)
+            pool = [g for g in cands if counts[self.niche(g)] == crowd]
+            self.archive(min(pool, key=self.selection))

@@ -461,6 +461,7 @@ class Cyber:
             r.direction = -r.direction
             what = "reversed"
         self._finish_step(r, t, old, what)
+        self._rupture(t)                       # audible with or without memory
 
     def _settle(self, t: float):
         """Recovery made audible: when a rewired regulator has proved itself (its sensor mostly

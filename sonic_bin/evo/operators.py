@@ -321,6 +321,71 @@ def mutate(parent: dict, rng, n_ops: int | None = None) -> tuple[dict, list[str]
     return validate(copy.deepcopy(parent))[0], ["no viable mutation (copy)"]
 
 
+EFFECTOR_POOL = (4, 6)          # a child keeps this many effectors (if its parents had them) to rewire to
+
+
+def _rename(name: str, ren: dict):
+    """A parent's sensor or effector name as it is called in the child, None if its layer was left out."""
+    if name.startswith("gain:"):
+        n = ren.get(name[5:])
+        return None if n is None else f"gain:{n}"
+    if "." in name:
+        layer, rest = name.split(".", 1)
+        n = ren.get(layer)
+        return None if n is None else f"{n}.{rest}"
+    return name
+
+
+def _cross_cyber(ca: dict, cb: dict, ren: tuple, rng) -> dict:
+    """Self-regulation of a crossover child. References to layers follow each parent's layers
+    under their names in the child; targets are inherited per sensor; regulators from both
+    parents are kept where their sensor and effector survive; the child keeps a POOL of
+    effectors (the wired ones plus unwired ones from both parents) so ultrastability has
+    something to rewire to; both parents' memories are merged (successes and trials added)."""
+    side = (ca, cb)
+    first = 0 if rng.random() < 0.5 else 1
+    out = copy.deepcopy(side[first])
+    tg = {}
+    for i in (0, 1):
+        for s_, v in side[i]["targets"].items():
+            n = _rename(s_, ren[i])
+            if n is not None and (n not in tg or rng.random() < 0.5):
+                tg[n] = list(v)
+    tg = {k: v for k, v in tg.items() if rng.random() < 0.75} or tg
+    effs = {}
+    for i in (first, 1 - first):
+        for e, v in side[i]["effectors"].items():
+            n = _rename(e, ren[i])
+            if n is not None:
+                effs.setdefault(n, list(v))
+    regs, seen = [], set()
+    for i in (first, 1 - first):
+        for r in side[i]["regulators"]:
+            s_, e = _rename(r[0], ren[i]), _rename(r[1], ren[i])
+            if s_ in tg and e in effs and (s_, e) not in seen:
+                seen.add((s_, e))
+                regs.append([s_, e] + list(r[2:]))
+    used = [r[1] for r in regs]
+    spare = [e for e in effs if e not in used]
+    rng.shuffle(spare)
+    size = int(rng.integers(EFFECTOR_POOL[0], EFFECTOR_POOL[1] + 1))
+    keep = list(dict.fromkeys(used)) + spare[:max(0, size - len(set(used)))]
+    mem = {}
+    for i in (0, 1):
+        for key, (succ, n) in (side[i].get("memory") or {}).items():
+            s_, e, d = (key.split("|") + ["", "", ""])[:3]
+            s_, e = _rename(s_, ren[i]), _rename(e, ren[i])
+            if s_ is None or e is None:
+                continue
+            k2 = f"{s_}|{e}|{d}"
+            m0 = mem.get(k2, [0, 0])
+            mem[k2] = [m0[0] + int(succ), m0[1] + int(n)]
+    out.update(targets=tg, effectors={e: effs[e] for e in keep}, regulators=regs, memory=mem)
+    if "rewire" in out:
+        out["rewire"] = {s_: [e for e in es if e in keep] for s_, es in out["rewire"].items() if s_ in tg}
+    return out
+
+
 def crossover(a: dict, b: dict, rng) -> tuple[dict, list[str]]:
     for _attempt in range(12):
         g = copy.deepcopy(a if rng.random() < 0.5 else b)
@@ -330,40 +395,25 @@ def crossover(a: dict, b: dict, rng) -> tuple[dict, list[str]]:
                 g[sec] = copy.deepcopy(other[sec])
         if rng.random() < 0.5:
             g["bpm"] = other["bpm"]
-        pool = [copy.deepcopy(L) for L in a["layer"]] + [copy.deepcopy(L) for L in b["layer"]]
+        pool = [(0, copy.deepcopy(L)) for L in a["layer"]] + [(1, copy.deepcopy(L)) for L in b["layer"]]
         rng.shuffle(pool)
         k = int(rng.integers(max(1, min(len(a["layer"]), len(b["layer"]))), min(7, len(pool)) + 1))
-        layers, names = [], set()
-        for L in pool[:k]:
+        layers, names, ren = [], set(), ({}, {})          # ren[parent][old layer name] = name in the child
+        for src, L in pool[:k]:
             base = L["name"]
             n = base
             i = 1
             while n in names:
                 n = f"{base[:13]}{i}"
                 i += 1
+            ren[src].setdefault(base, n)
             L["name"] = n
             names.add(n)
             layers.append(L)
         g["layer"] = layers
-        ca, cb = a["cyber"], b["cyber"]
-        tg = {}
-        for s in set(ca["targets"]) | set(cb["targets"]):
-            src = ca if (s in ca["targets"] and (s not in cb["targets"] or rng.random() < 0.5)) else cb
-            if rng.random() < 0.75:
-                tg[s] = list(src["targets"][s])
-        tg = {k2: v for k2, v in tg.items() if "." not in k2 or k2.split(".")[0] in names}
-        effs = {**cb["effectors"], **ca["effectors"]}
-        effs = {k2: v for k2, v in effs.items() if not k2.startswith("gain:") or k2[5:] in names}
-        regs = [list(r) for r in ca["regulators"] + cb["regulators"] if r[0] in tg and r[1] in effs]
-        seen, uniq = set(), []
-        for r in regs:
-            key = (r[0], r[1])
-            if key not in seen:
-                seen.add(key)
-                uniq.append(r)
-        used = {r[1] for r in uniq}
-        g["cyber"] = dict(copy.deepcopy(g["cyber"]), targets=tg, effectors={k2: v for k2, v in effs.items() if k2 in used},
-                          regulators=uniq)
+        g["cyber"] = _cross_cyber(a["cyber"], b["cyber"], ren, rng)
+        tg = g["cyber"]["targets"]
+        ca = a["cyber"]
         if not tg and ca["targets"]:
             continue
         try:

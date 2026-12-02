@@ -6,8 +6,11 @@ See docs/fitness.md for the reasoning. Every component is 0-1:
   structure    self-similarity at several timescales (< 2 s, 2-8 s, > 8 s)
   recovery     after a disturbance (one is forced at 15 s) it finds its way back, quickly
   form         sections are audible, contrast, and return
-  sound        timbral motion: how far the brightness moves over the listen (s2, checked
+  sound        timbral motion: how far the brightness moves over the listen (s3, checked
                against the reference set; see sound_score)
+s3 (2 December): recovery is timed from the tension peak; homeostasis is judged against
+the target the organism was pursuing (section retargets, drift); the sound scale no longer
+tops out at 5 octaves, so it still separates organisms (16/16 living scored 1.00 under s2).
 A gate sets fitness to 0 for anything unhealthy (non-finite, safety mute, too quiet,
 too loud, almost all silence). total = gate * weighted sum (WEIGHTS).
 """
@@ -19,9 +22,12 @@ import numpy as np
 
 PRELISTEN_S = 40.0
 FORCED_DISTURBANCE_S = 15.0
-SCORING_VERSION = "s2"          # bump on any change to the rules; recorded with every pre-listen
+SCORING_VERSION = "s3"          # bump on any change to the rules; recorded with every pre-listen
 WEIGHTS = {"sound": 0.25, "homeostasis": 0.15, "novelty": 0.15, "structure": 0.15, "recovery": 0.10, "form": 0.20}
 STRUCTURE_PROMINENCE = 0.2      # how much clearer than usual a repeat must be to count (journal exp. 1)
+SOUND_FULL_OCT = 8.5             # brightness range (octaves) that scores sound = 1 (s3; s2 used 5)
+SOUND_CURVE = 0.6                # < 1 lifts small ranges, so sustained tones are not pushed further behind than in s2
+SETTLED_HOLD_S = 2.0             # ... and must stay there this long (s3: a passing dip is not recovery)
 SETTLED = 0.2                   # tension at or below this counts as recovered (journal exp. 1)
 
 
@@ -75,14 +81,7 @@ def evaluate(genome: dict, seconds: float = PRELISTEN_S) -> dict:
     # --- homeostasis ---
     targets = (inst.cyber_spec.targets if has_cyber else {})
     if targets and cyb:
-        fr = []
-        for name, (tgt, tol) in targets.items():
-            d = np.array(cyb.get("sensor", {}).get(name, []))
-            if len(d):
-                d = d[d[:, 0] > 8.0]
-                if len(d):
-                    fr.append(float(np.mean(np.abs(d[:, 1] - tgt) <= tol)))
-        f = float(np.mean(fr)) if fr else 0.0
+        f = in_band(cyb, targets)
         out["in_band"] = f
         h = _tri(f, 0.75, 0.5)
     else:
@@ -114,23 +113,9 @@ def evaluate(genome: dict, seconds: float = PRELISTEN_S) -> dict:
     # --- recovery ---
     rec = 0.3
     if has_cyber and cyb.get("tension"):
-        ten = np.array(cyb["tension"])
         dist_t = [t for t, txt in r.engine.cyber.log if "disturbance" in txt]
-        scores = []
-        for td in dist_t:
-            if td > seconds - 10:
-                continue
-            after = ten[(ten[:, 0] > td + 0.5) & (ten[:, 0] < td + 25)]
-            before = ten[(ten[:, 0] > td - 5) & (ten[:, 0] < td)]
-            pre = float(before[:, 1].mean()) if len(before) else 0.0
-            peak = float(after[after[:, 0] < td + 8, 1].max()) if len(after) else pre
-            if peak < pre + 0.05:
-                scores.append(0.6)              # barely felt it: neither credit nor blame
-                continue
-            ok = np.flatnonzero(after[:, 1] <= SETTLED)
-            scores.append(0.0 if not len(ok) else 1.0 - 0.6 * min(1.0, (after[ok[0], 0] - td) / 25.0))
-        rec = float(np.mean(scores)) if scores else 0.3
-        out["disturbances_heard"] = len(scores)
+        rec, heard = recovery_score(np.array(cyb["tension"]), dist_t, seconds)
+        out["disturbances_heard"] = heard
     fm, form_info = form_score(music, F, seconds)
     out["form"] = form_info
     snd, sound_info = sound_score(F)
@@ -146,9 +131,72 @@ def evaluate(genome: dict, seconds: float = PRELISTEN_S) -> dict:
     return out
 
 
+def in_band(cyb: dict, targets: dict, settle_s: float = 8.0) -> float:
+    """Share of the time each regulated sensor sat within tolerance of the target the
+    organism was actually pursuing at that moment: its base target, moved by section
+    retargets and slow drift (the `target` events). Mean over sensors; the first
+    `settle_s` seconds are skipped."""
+    fr = []
+    for name, (tgt, tol) in targets.items():
+        d = np.array(cyb.get("sensor", {}).get(name, []), float)
+        if not len(d):
+            continue
+        d = d[d[:, 0] > settle_s]
+        if not len(d):
+            continue
+        ev = np.array(sorted(cyb.get("target", {}).get(name, [])), float).reshape(-1, 2)
+        goal = np.full(len(d), float(tgt))
+        if len(ev):
+            i = np.searchsorted(ev[:, 0], d[:, 0], side="right") - 1
+            goal = np.where(i >= 0, ev[np.maximum(i, 0), 1], goal)
+        fr.append(float(np.mean(np.abs(d[:, 1] - goal) <= tol)))
+    return float(np.mean(fr)) if fr else 0.0
+
+
+def _settled_at(ten: np.ndarray):
+    """Time at which tension first falls to SETTLED and stays there for SETTLED_HOLD_S, or None."""
+    start = None
+    for t, v in ten:
+        if v <= SETTLED:
+            start = t if start is None else start
+            if t - start >= SETTLED_HOLD_S:
+                return float(start)
+        else:
+            start = None
+    return None
+
+
+def recovery_score(ten: np.ndarray, dist_times: list, seconds: float) -> tuple[float, int]:
+    """How quickly tension settles after each disturbance, timed from the tension PEAK
+    (not from the disturbance: a disturbance that builds slowly is not yet recovered
+    from while it is still building), to the moment tension falls to SETTLED and stays
+    there for SETTLED_HOLD_S (a passing dip is not a recovery). 1.0 = settled at once, 0.4 = took 25 s, 0 = never.
+    A disturbance that barely raised tension scores a neutral 0.6. Returns (score, heard)."""
+    scores = []
+    for td in dist_times:
+        if td > seconds - 10:
+            continue
+        before = ten[(ten[:, 0] > td - 5) & (ten[:, 0] < td)]
+        pre = float(before[:, 1].mean()) if len(before) else 0.0
+        win = ten[(ten[:, 0] >= td) & (ten[:, 0] < td + 8)]
+        if not len(win) or float(win[:, 1].max()) < pre + 0.05:
+            scores.append(0.6)              # barely felt it: neither credit nor blame
+            continue
+        t_peak = float(win[int(np.argmax(win[:, 1])), 0])
+        after = ten[(ten[:, 0] > t_peak) & (ten[:, 0] < t_peak + 25 + SETTLED_HOLD_S)]
+        t_ok = _settled_at(after)
+        scores.append(0.0 if t_ok is None or t_ok - t_peak > 25 else 1.0 - 0.6 * min(1.0, (t_ok - t_peak) / 25.0))
+    return (float(np.mean(scores)) if scores else 0.3), len(scores)
+
+
 def sound_score(F: dict) -> tuple[float, dict]:
-    """Does it sound alive? Version s2: timbral motion, the range of brightness over the
-    listen (spectral centroid, 10th to 90th percentile, in octaves; 5 octaves or more = 1).
+    """Does it sound alive? Timbral motion, the range of brightness over the listen
+    (spectral centroid, 10th to 90th percentile, in octaves). s2 gave 1 at 5 octaves and
+    saturated; s3 rises to 1 only at SOUND_FULL_OCT, about the widest range the analysis can
+    report (silence counts as 50 Hz), along a gentle curve (SOUND_CURVE). Same order as s2,
+    so the same 86 % agreement with the reference labels, and no ceiling. Against the
+    reference set, sustained tones keep about half the score of the best-treated aesthetic,
+    as under s2 (a straight line would have dropped them to a third).
     Silent moments count as dark, so moving between sound and silence is motion too.
 
     Chosen against the reference set (evo/reference, JOURNAL experiment 8): it separates the
@@ -159,7 +207,7 @@ def sound_score(F: dict) -> tuple[float, dict]:
     s = F["series"]
     cen = np.log2(np.maximum(np.nan_to_num(np.asarray(s["centroid"], float), nan=100.0), 50.0))
     rng = float(np.percentile(cen, 90) - np.percentile(cen, 10)) if len(cen) > 10 else 0.0
-    motion = min(1.0, rng / 5.0)
+    motion = min(1.0, (rng / SOUND_FULL_OCT) ** SOUND_CURVE)
     return motion, {"timbral_motion": round(motion, 3), "brightness_range_oct": round(rng, 2)}
 
 

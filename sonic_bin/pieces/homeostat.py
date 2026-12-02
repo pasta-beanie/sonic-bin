@@ -32,6 +32,8 @@ AIR_HZ = (8000, 12500)         # high sine blips
 AIR_LEVEL = 0.06
 
 # ---- cybernetics ------------------------------------------------------------
+RUPTURE = "cut"                # each rewiring is heard: a short silence cut ("cut", "revoice", "throw", "none")
+RUPTURE_STRENGTH = 0.4
 TARGETS = {                    # sensor: (target, tolerance +/-)
     "density": (0.30, 0.06),
     "brightness": (0.40, 0.07),

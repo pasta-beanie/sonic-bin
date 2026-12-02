@@ -1,9 +1,9 @@
 # Fitness: what "alive" means here
 
-Every offspring is pre-listened offline for 40 s through the same engine and analysed with Ears before it may play live. A disturbance is forced at 15 s. The score is between 0 and 1:
+Every offspring is pre-listened offline for 40 s through the same engine and analysed with Ears before it may play live. A disturbance is forced at 15 s. Organisms with a form are listened to for one whole pass of it (up to 90 s). Scoring version **s3** (2 December 2026). The score is between 0 and 1:
 
 ```
-total = gate × (0.30·homeostasis + 0.25·novelty + 0.25·structure + 0.20·recovery)
+total = gate × (0.25·sound + 0.20·form + 0.15·homeostasis + 0.15·novelty + 0.15·structure + 0.10·recovery)
 ```
 
 ## The gate (health)
@@ -17,7 +17,7 @@ Offspring scoring below `min_fitness` (0.3) are also rejected. Rejected genomes 
 
 ## Homeostasis: "within bounds most of the time, but not all the time"
 
-This is the share of time (after 8 s) that each regulated sensor spends inside its target band. The best score is 75%, falling to 0 at 25% and to 0.5 at 100%. Never leaving its bands means the organism is effectively frozen. Never reaching them means the self-regulation has failed.
+This is the share of time (after 8 s) that each regulated sensor spends inside its target band, measured against the target the organism was pursuing at that moment: its own target moved by section retargets and slow drift (s3; s2 compared against the base target, so following its own form counted as failure). The best score is 75%, falling to 0 at 25% and to 0.5 at 100%. Never leaving its bands means the organism is effectively frozen. Never reaching them means the self-regulation has failed.
 
 ## Novelty: "without collapsing into noise or freezing into repetition"
 
@@ -29,14 +29,15 @@ Ears' self-similarity is checked at three timescales, under 2 s, 2–8 s, and fr
 
 ## Recovery: "recovery from disturbances"
 
-For each disturbance (one forced, plus the genome's own): did tension fall to settled (≤ 0.2) within 25 s, and how fast? A disturbance that barely moves the organism scores a neutral 0.6. Pieces without self-regulation get 0.3.
+For each disturbance (one forced, plus the genome's own): after the tension **peak**, did tension fall to settled (≤ 0.2) and **stay there for 2 s** within 25 s, and how fast? (s3. s2 timed from the disturbance itself and accepted any passing dip, so a slowly building disturbance or a flickering organism looked instantly recovered.) A disturbance that barely moves the organism scores a neutral 0.6. Pieces without self-regulation get 0.3.
 
-## Sound: "does it sound alive?" (weight 0.25, scoring version s2)
+## Sound: "does it sound alive?" (weight 0.25, scoring version s3)
 
 A fitness rule is a compositional opinion, so it is checked against listening before it counts. The reference set in `evo/reference/` holds 14 clips across five aesthetics (sparse clicks, sustained tones, dense noise, clear pulse, slow transformation), labelled like / dislike / neither by listening. `python -m sonic_bin.evo.reference score` reports how often liked clips outscore disliked ones, and whether any aesthetic is penalised as a whole.
 
 - **s1** (spectral spread, loudness range, first-vs-last development): 67 % agreement. It penalised sparse and sub-heavy music, scoring the liked *primes* lowest of all.
-- **s2** (now): **timbral motion**, how far the brightness moves over the listen (spectral centroid, 10th–90th percentile, in octaves; silence counts as dark). 86 % agreement, no penalty on sparse clicks. Known weakness: sustained tones with a deliberately fixed timbre score low, so this opinion carries only a modest weight.
+- **s2**: **timbral motion**, how far the brightness moves over the listen (spectral centroid, 10th–90th percentile, in octaves; silence counts as dark). 86 % agreement, no penalty on sparse clicks. Known weakness: sustained tones with a deliberately fixed timbre score low, so this opinion carries only a modest weight.
+- **s3** (now): the same measure without the ceiling. s2 gave 1.0 from 5 octaves, and by 2 December all 16 living organisms scored 1.00, so it no longer selected. s3 reaches 1.0 only at 8.5 octaves, along a gentle curve (exponent 0.6). Same order as s2, so the same 86 % agreement. Sustained tones keep about half the score of the best-treated aesthetic, as under s2 (`evo/reference/reports/s3.md`).
 
 Weights: form 0.20, sound 0.25, novelty 0.15, structure 0.15, homeostasis 0.15, recovery 0.10. Every pre-listen records its scoring version. After a rule change, `rescore_living` in `evo/breeder.py` pre-listens the living population again; selection always reads each organism's latest pre-listen.
 
