@@ -83,7 +83,7 @@ Here `g` is the mean saturation (`r` is hue, `b` is value). If your build has no
 2. **Math CHOP** per channel, Range page: From Range = what you actually see (for example motion 0 … 0.12, edges 0 … 0.3), To Range **0 … 1**. Watch each value for a minute with your real visuals before you set From Range. A channel that sits at 0 or 1 tells sonic-bin nothing.
 3. **Limit CHOP**: Type **Clamp**, 0 … 1. sonic-bin clamps too, but clean numbers are easier to read.
 4. **Merge CHOP** `td_merge`: all four channels.
-5. **Lag CHOP** (or **Filter CHOP**, width 0.2 s): Lag 0.15 / 0.15. Flicker is removed here. sonic-bin smooths again by 2–4 s per wire, so don't over-smooth here.
+5. **Lag CHOP** (or **Filter CHOP**, width 0.2 s): Lag 0.15 / 0.15. Flicker is removed here. sonic-bin smooths again by 8 s per wire (slow enough that a picture mirroring each breath of the sound does not trip the damper), so don't over-smooth here.
 6. **Rename CHOP** `td_names`: From `*` (in merge order), To
    `td/brightness td/motion td/edges td/colour`
 7. **OSC Out CHOP** `td_out`: Network Address **127.0.0.1**, Network Port **7001**, Active on. Each channel is sent with its name as the address (`/td/motion`, …).
@@ -101,7 +101,7 @@ It does nothing until a wire uses it. Wires live:
 - for a hand-written piece, at the top of the piece file, `COUPLING = [...]`.
 
 ```toml
-"custom/swarm -> loudness, gain 0.5, smoothing 2s",
+"custom/swarm -> loudness, gain 0.5, smoothing 8s",
 ```
 
 `gain` runs from −1 to 1, and a negative gain inverts the wire. `smoothing` is in seconds (at least 0.5). The sound sensors you can aim at are loudness, density, brightness, roughness, silence and novelty. A wire only has an effect if the playing organism has a target for that sensor. Most organisms regulate density and novelty, many also roughness, silence or loudness.

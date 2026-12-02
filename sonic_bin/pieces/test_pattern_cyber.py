@@ -28,8 +28,8 @@ NOISE_LEVEL = 0.3
 
 # ---- cybernetics: what it listens for and what it may move ----------------
 COUPLING = [                      # Phase 7: the TouchDesigner picture shifts these targets
-    "motion -> density, gain 0.6, smoothing 2s",
-    "brightness -> brightness, gain 0.5, smoothing 3s",
+    "motion -> density, gain 0.6, smoothing 8s",
+    "brightness -> brightness, gain 0.5, smoothing 8s",
 ]
 TARGETS = {                       # sensor: (target, tolerance band +/-)
     "density": (0.58, 0.04),

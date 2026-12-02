@@ -6,7 +6,7 @@ those into shifts of the playing piece's SET POINTS (its TARGETS), never into ra
 effector moves: the regulators, with their own rate limits and dampers, still do
 all the acting. So the image changes what the organism pursues, not its hands.
 
-    motion -> density, gain 0.6, smoothing 2s
+    motion -> density, gain 0.6, smoothing 8s
 
 means: more motion in the picture raises the density target. A wire's shift is
     coupling x gain x damp x 2 (value - 0.5) x SPAN          (SPAN = 0.2)
@@ -53,10 +53,10 @@ MIN_DAMP = 0.1
 SEND_EVERY_S = 0.2
 
 DEFAULT_WIRES = [
-    "motion -> density, gain 0.6, smoothing 2s",
-    "edges -> roughness, gain 0.5, smoothing 3s",
-    "brightness -> silence, gain -0.5, smoothing 3s",
-    "colour -> novelty, gain 0.4, smoothing 4s",
+    "motion -> density, gain 0.6, smoothing 8s",
+    "edges -> roughness, gain 0.5, smoothing 8s",
+    "brightness -> silence, gain -0.5, smoothing 8s",
+    "colour -> novelty, gain 0.4, smoothing 8s",
 ]
 
 _WIRE = re.compile(r"^\s*([\w/]+)\s*->\s*(\w+)\s*(?:,\s*gain\s*([-+\d.]+))?\s*(?:,\s*smoothing\s*([\d.]+)\s*s?)?\s*$")
@@ -99,7 +99,7 @@ class Wire:
     source: str          # TD channel: motion, brightness, edges, colour, custom/<name>
     sensor: str          # the sound sensor whose target it shifts
     gain: float = 0.5
-    smoothing: float = 2.0
+    smoothing: float = 8.0
     damp: float = 1.0
     value: float = 0.5   # smoothed TD input
     td_rev: Reversals = field(default_factory=lambda: Reversals(TD_HYST))
@@ -114,9 +114,9 @@ class Wire:
     def parse(cls, text: str) -> "Wire":
         m = _WIRE.match(text)
         if not m:
-            raise ValueError(f"cannot read coupling wire {text!r} (expected 'motion -> density, gain 0.6, smoothing 2s')")
+            raise ValueError(f"cannot read coupling wire {text!r} (expected 'motion -> density, gain 0.6, smoothing 8s')")
         gain = max(-1.0, min(1.0, float(m.group(3)) if m.group(3) else 0.5))
-        smooth = max(MIN_SMOOTHING_S, float(m.group(4)) if m.group(4) else 2.0)
+        smooth = max(MIN_SMOOTHING_S, float(m.group(4)) if m.group(4) else 8.0)
         return cls(m.group(1), m.group(2), gain, smooth)
 
 

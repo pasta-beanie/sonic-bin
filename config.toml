@@ -42,10 +42,10 @@ loop_on = false        # starts off (your choice, 2026-12-02): press C to let th
 # wires for organisms and for pieces without their own COUPLING = [...]:
 #   "<td channel> -> <sound sensor whose target it shifts>, gain -1..1, smoothing seconds"
 wires = [
-  "motion -> density, gain 0.6, smoothing 2s",        # a busy picture asks for more events
-  "edges -> roughness, gain 0.5, smoothing 3s",       # a sharp, edgy picture asks for rougher sound
-  "brightness -> silence, gain -0.5, smoothing 3s",   # a dark picture asks for more silence
-  "colour -> novelty, gain 0.4, smoothing 4s",        # saturated colour asks for more change
+  "motion -> density, gain 0.6, smoothing 8s",        # a busy picture asks for more events
+  "edges -> roughness, gain 0.5, smoothing 8s",       # a sharp, edgy picture asks for rougher sound
+  "brightness -> silence, gain -0.5, smoothing 8s",   # a dark picture asks for more silence
+  "colour -> novelty, gain 0.4, smoothing 8s",        # saturated colour asks for more change
 ]
 
 [evolution]            # python3 run.py   (add --fast to hear many generations quickly)

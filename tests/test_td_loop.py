@@ -48,11 +48,11 @@ class TestCoupling(unittest.TestCase):
 
     def test_shift_direction_limit_and_rate(self):
         bus, cp, _ = loop(["motion -> density, gain 1, smoothing 0.5", "edges -> density, gain 1"])
-        out, _ = run(bus, cp, 20, lambda t: {"motion": 1.0, "edges": 1.0})
+        out, _ = run(bus, cp, 45, lambda t: {"motion": 1.0, "edges": 1.0})
         shifts = [r["density"] for _, r in out]
         self.assertGreater(shifts[-1], 0)
         self.assertLessEqual(max(shifts), MAX_SHIFT + 1e-9)                 # two wires, one limit
-        self.assertAlmostEqual(shifts[-1], MAX_SHIFT, places=3)
+        self.assertAlmostEqual(shifts[-1], MAX_SHIFT, delta=2e-3)                # sends only on changes > 2e-3
         steps = np.diff([0.0] + shifts) / np.diff([0.0] + [t for t, _ in out])
         self.assertLessEqual(steps.max(), 0.1 + 1e-6)                       # rate limit 0.1 / s
         bus, cp, _ = loop(["brightness -> silence, gain -0.5"])
@@ -69,7 +69,7 @@ class TestCoupling(unittest.TestCase):
         self.assertIn(("/sonicbin/td_link", [0]), sent)
         out3, t = run(bus, cp, 3.0, lambda t: None, t0=t)
         self.assertLess(abs(cp.values["motion"] - 0.5), 0.05)               # ~3 s to neutral
-        out4, t = run(bus, cp, 20, lambda t: None, t0=t)
+        out4, t = run(bus, cp, 60, lambda t: None, t0=t)
         self.assertEqual(out4[-1][1], {})                                    # back on the piece's own target
 
     def test_damper_catches_a_chase_but_not_slow_drift(self):
