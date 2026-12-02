@@ -15,6 +15,11 @@ from .genome import validate
 MAX_HZ = 17500.0
 
 
+def metric_strength(i_bar: int, n: int) -> int:
+    """How strong a step is in the bar: 3 downbeat, 2 half bar, 1 beat, 0 between beats."""
+    return 3 if i_bar == 0 else 2 if i_bar % max(1, n // 2) == 0 else 1 if i_bar % max(1, n // 4) == 0 else 0
+
+
 def ratio_of(tuning: dict, degree: int) -> float:
     sysname = tuning.get("system", "just")
     rs = tuning.get("ratios") or [1.0]
@@ -232,8 +237,7 @@ def build_module(genome: dict) -> types.ModuleType:
             if L["voice"] == "kick":
                 # the kick thins by the metre, never at random: off-beats go first, then it halves
                 # to beats 1 and 3, then only the downbeat is left, so the pulse stays a pulse
-                n = g["steps"]
-                strength = 3 if i_bar == 0 else 2 if i_bar % max(1, n // 2) == 0 else 1 if i_bar % max(1, n // 4) == 0 else 0
+                strength = metric_strength(i_bar, g["steps"])
                 on = on and strength >= (0 if act >= 0.9 else 1 if act >= 0.6 else 2 if act >= 0.35 else 3)
             elif on and act < 1.0 and rng.random() > act:
                 on = False
@@ -246,16 +250,31 @@ def build_module(genome: dict) -> types.ModuleType:
                 continue
             v = L["voice"]
             ms = max(0.5, L["length_ms"] * lenf)
-            if v == "click":
-                p.click(L["name"], L["level"], pan=pan_of(p, i, L, rng), offset=int(L.get("offset", 0)))
-            elif v == "noise":
-                p.noise(L["name"], ms=ms, amp=L["level"], pan=pan_of(p, i, L, rng),
-                        band=tuple(L["band"]) if L.get("band") else None)
-            elif v == "blip":
-                p.state.deg[i] += 1
-                p.blip(L["name"], pitch(p, L, p.state.deg[i]), ms=ms, amp=L["level"], pan=pan_of(p, i, L, rng),
-                       ramp=min(p.ms(1), int(ms * 48 / 4)))
+            if v in ("click", "noise", "blip"):
+                # groove (user's taste, 2 December): accents lean on the metre; a roll turns one
+                # hit into 2-6 fast repeats inside the step. Without a groove gene: exactly as before.
+                gr = L.get("groove")
+                amp, hits = L["level"], 1
+                if gr:
+                    amp *= 1 + gr["accent"] * (metric_strength(i_bar, g["steps"]) / 3 - 0.5)
+                    if gr["roll"] > 0 and rng.random() < gr["roll"]:
+                        hits = int(gr["roll_n"])
+                        ms = min(ms, 0.9 * 1000 * p.step_samples / p.sr / hits)
+                pan = pan_of(p, i, L, rng)
+                for k in range(hits):
+                    d, a = int(k * p.step_samples / hits), amp * 0.9 ** k
+                    if v == "click":
+                        p.click(L["name"], a, pan=pan, delay=d, offset=int(L.get("offset", 0)))
+                    elif v == "noise":
+                        p.noise(L["name"], ms=ms, amp=a, pan=pan, delay=d,
+                                band=tuple(L["band"]) if L.get("band") else None)
+                    else:
+                        p.state.deg[i] += 1                  # a blip roll runs along the layer's notes
+                        p.blip(L["name"], pitch(p, L, p.state.deg[i]), ms=ms, amp=a, pan=pan, delay=d,
+                               ramp=min(p.ms(1), int(ms * 48 / 4)))
             elif v in ("kick", "bass", "arp"):
+                if v == "kick":                              # the backbone: regulation may lengthen it, never
+                    ms = max(ms, L["length_ms"])             # shrink it to a tick (its decay follows its length)
                 chip(p, i, L, ms, i_bar)
             elif v == "train":
                 reg = fx(p, "register", 0.0) + p.disturbance.get("register", 0.0)

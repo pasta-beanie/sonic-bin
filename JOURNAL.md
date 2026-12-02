@@ -253,3 +253,17 @@ Ears, g00885 against g00885 with the backbone (`ears/compare/20261202-184450_g00
 Only "building" was added. It is the simplest feature, it scored best, and it is the user's own description of a favourite ("the layers really build"). Six candidates were tried on 97 votes, so part of the gain may be luck; more votes will tell. "Has a beat" cannot show yet, because nearly every vote came before the backbone existed.
 
 The gate opens: taste steers selection at weight 0.10 (of 0.8). The model now says the votes favour less silence, wider stereo, less form and layers that build up across sections. "Less form" alongside "building" probably means a simple build is liked, not many separate sections.
+
+## Experiment 14: groove, rhythm that knows the metre (2026-12-02, night)
+
+The second rhythm step after the beat backbone (the user's Aphex Twin direction). One new gene, `groove`, on click, noise and blip layers. A mutation (`op_groove`, weight 0.10) adds or reshapes it. Layers without it play exactly as before.
+- **accent** (0–1): a hit is scaled by 1 + accent × (strength/3 − 0.5), where strength is 3 on the downbeat, 2 at the half bar, 1 on the beats and 0 between. Strong beats get louder and weak steps softer, so the layer leans on the metre.
+- **roll** (0–0.6) and **roll_n** (2–6): the chance a hit becomes a fast burst of roll_n repeats inside its own step, each 10 % softer, with lengths cut to fit. A blip roll runs along the layer's notes. These are the ratchets and drills.
+
+**Ears.** g00885 with its backbone, against the same with groove on its click and two blip layers (accents 0.35–0.65, rolls 6–14 %, roll_n 2–6): `ears/compare/20261202-204822_g00885b2_vs_g00885bg2`.
+- Rhythm: onsets heard 15 → 31 per second, steadier timing, spikier (crest +3 dB), more mid.
+- Loudness: −4.5 LU, because the organism's own density regulation answered the extra activity by shortening every note (its length control fell from 2.5 to its minimum, 0.5).
+
+**Found and fixed: the backbone was being regulated away.** The kick's decay follows the length control, so the kick's low band fell 19 dB while it still fired the same 50 times. The kick may now be lengthened by regulation but never shortened below its own length. After the fix it is 9 dB lower in absolute terms and about 3 dB lower relative to the mix; the strokes show through the whole render.
+
+**Open.** Whether the user hears this as the intended direction; the clip page will tell. The doubled onset count also changes what the density sensor sees, so grooved organisms tend to settle shorter and tighter.

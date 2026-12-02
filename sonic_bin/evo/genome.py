@@ -166,6 +166,13 @@ def validate(genome: dict) -> tuple[dict, list[str]]:
         L["length_ms"] = _clamp(L.get("length_ms", 20.0), *LIMITS["length_ms"], f"{nm}.length_ms", rep)
         L["octave"] = int(_clamp(L.get("octave", 0), -3, 5, f"{nm}.octave", rep))
         L["degrees"] = [int(d) % 12 for d in (L.get("degrees") or [0])][:8]
+        if L.get("groove") and L["voice"] in ("click", "noise", "blip"):
+            gr = L["groove"]
+            L["groove"] = {"accent": _clamp(gr.get("accent", 0.0), 0.0, 1.0, f"{nm}.groove.accent", rep),
+                           "roll": _clamp(gr.get("roll", 0.0), 0.0, 0.6, f"{nm}.groove.roll", rep),
+                           "roll_n": int(_clamp(gr.get("roll_n", 2), 2, 6, f"{nm}.groove.roll_n", rep))}
+        else:
+            L.pop("groove", None)
         if L["voice"] == "train":
             L["rate_hz"] = _clamp(L.get("rate_hz", 60.0), *LIMITS["rate_hz"], f"{nm}.rate_hz", rep)
         if L["voice"] in CHIP_VOICES:

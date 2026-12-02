@@ -349,6 +349,39 @@ SCALE_NOTES = (3, 9)            # how small and how large an evolved scale may b
 PITCHED = ("blip", "drone", "bass", "arp")
 
 
+GROOVE_VOICES = ("click", "noise", "blip")
+
+
+def random_groove(rng) -> dict:
+    return {"accent": round(_r(rng, 0.3, 0.9), 3), "roll": round(_r(rng, 0.04, 0.25), 3),
+            "roll_n": int(rng.choice([2, 3, 4, 4, 6]))}
+
+
+def op_groove(g, rng):
+    """Rhythm that knows the metre (user's taste, 2 December): give a layer a groove, or reshape one.
+    accent: strong beats louder, weak steps softer; roll: the chance a hit becomes a fast burst of
+    roll_n repeats inside its step (ratchets, drills)."""
+    layers = [L for L in g["layer"] if L["voice"] in GROOVE_VOICES]
+    if not layers:
+        return "groove: no percussive layer"
+    L = layers[int(rng.integers(len(layers)))]
+    if not L.get("groove"):
+        L["groove"] = random_groove(rng)
+        return f"{L['name']} groove {L['groove']}"
+    gr = L["groove"]
+    key = str(rng.choice(["accent", "roll", "roll_n", "off"]))
+    if key == "accent":
+        gr["accent"] = round(min(1.0, max(0.0, gr["accent"] + rng.choice([-0.2, 0.2]))), 3)
+    elif key == "roll":
+        gr["roll"] = round(min(0.6, max(0.0, gr["roll"] * _r(rng, 0.5, 1.8) + 0.01)), 3)
+    elif key == "roll_n":
+        gr["roll_n"] = int(rng.choice([2, 3, 4, 6]))
+    else:
+        L.pop("groove")
+        return f"{L['name']} groove off"
+    return f"{L['name']} groove.{key} -> {gr.get(key)}"
+
+
 def op_harmony(g, rng):
     """Small harmonic steps: a note added to, dropped from or swapped in the scale (just and equal
     tunings), or a note added to, dropped from or moved in one pitched layer's chord / melody."""
@@ -395,7 +428,7 @@ def op_harmony(g, rng):
 
 
 OPERATORS = [(op_drift, 0.34), (op_rewire, 0.13), (op_add_layer, 0.07), (op_remove_layer, 0.05), (op_pattern, 0.10),
-             (op_tuning, 0.06), (op_harmony, 0.08), (op_add_target, 0.05), (op_remove_target, 0.05), (op_form, 0.15)]
+             (op_tuning, 0.06), (op_harmony, 0.08), (op_groove, 0.10), (op_add_target, 0.05), (op_remove_target, 0.05), (op_form, 0.15)]
 
 
 def mutate(parent: dict, rng, n_ops: int | None = None) -> tuple[dict, list[str]]:

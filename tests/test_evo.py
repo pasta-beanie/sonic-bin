@@ -139,6 +139,35 @@ class TestVariation(unittest.TestCase):
                 if sec["layers"]:
                     self.assertTrue(set(kicks) & set(sec["layers"]), f"offspring {i}: section {sec['name']} drops the beat")
 
+    def test_groove_accents_the_metre_and_rolls_fill_the_step(self):
+        base = copy.deepcopy(founders()[0])
+        base["form"] = {"sections": []}
+        base["cyber"]["regulators"] = []                   # nothing moves activity: every step fires
+        base["cyber"]["targets"] = {}
+        base["layer"] = [{"name": "hat", "voice": "click", "level": 0.2, "pan": "alternate",
+                          "pattern": {"kind": "prob", "p": 1.0}}]
+        plain = G.validate(dict(base, id="plain"))[0]
+        grooved = copy.deepcopy(plain)
+        grooved["id"] = "grooved"
+        grooved["layer"][0]["groove"] = {"accent": 1.0, "roll": 0.6, "roll_n": 4}
+        grooved = G.validate(grooved)[0]
+
+        def onsets(g):
+            r = play(g, 6.0)
+            return [(e[0], e[3]) for e in r.events if len(e) > 3 and e[1] == "onset" and e[4] == "hat"], r
+
+        a, ra = onsets(plain)
+        b, rb = onsets(grooved)
+        self.assertGreater(len(b), len(a) * 1.5)          # rolls add repeats
+        step = rb.engine.transport.step_len
+        gaps = np.diff([t for t, _ in b])
+        self.assertTrue(np.any(gaps < step * 0.4))          # some hits sit inside one step (a roll of 4)
+        self.assertTrue(np.isfinite(rb.audio).all())
+        amps = {round(v, 4) for _, v in b}
+        self.assertGreater(max(amps), 0.2 * 1.4)            # downbeats louder ...
+        self.assertLess(min(amps), 0.2 * 0.6)              # ... weak steps and roll tails softer
+        self.assertEqual(len({round(v, 4) for _, v in a}), 1)   # without a groove every hit is the same
+
     def test_an_offspring_still_sounds_safe(self):
         rng = np.random.default_rng(9)
         g, _ = mutate(founders()[4], rng, 3)
