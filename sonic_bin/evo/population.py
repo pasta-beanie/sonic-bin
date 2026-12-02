@@ -70,6 +70,7 @@ def disk_mb(root: Path = EVO) -> float:
 class Population:
     def __init__(self, root: Path = EVO, pop_max: int = 16):
         self.root = Path(root)
+        self._pulse: dict = {}       # gid -> has a kick/bass/arp layer (genomes never change under an id)
         self.living_dir = self.root / "genomes"
         self.archive_dir = self.root / "archive"
         self.bookmark_dir = self.root / "bookmarks"
@@ -235,10 +236,23 @@ class Population:
     # --- niches (light quality-diversity, plan 2 December step 4) --------------------------------
     NICHE_SILENCE = 0.4         # silence ratio below this = sustained, above = percussive
     NICHE_DENSITY = 5.0         # onsets per second below this = sparse, above = dense
-    NICHES = ("sustained sparse", "sustained dense", "percussive sparse", "percussive dense")
+    NICHES = ("sustained sparse", "sustained dense", "percussive sparse", "percussive dense", "pulse")
+    PULSE_VOICES = ("kick", "bass", "arp")
 
-    def niche(self, gid: str) -> str | None:
-        """Which of four aesthetic niches an organism lives in, from its latest Ears pre-listen."""
+    def niche(self, gid: str, genome: dict | None = None) -> str | None:
+        """Which aesthetic niche an organism lives in: 'pulse' if it has a kick, bass or arp (the
+        chip style, a niche of its own), otherwise one of four from its latest Ears pre-listen."""
+        if gid not in self._pulse:
+            try:
+                g = genome or self.genome(gid)
+                self._pulse[gid] = any(L.get("voice") in self.PULSE_VOICES for L in g.get("layer", []))
+            except KeyError:
+                return self._listened_niche(gid)            # no genome on disk (yet): not cached
+        if self._pulse[gid]:
+            return "pulse"
+        return self._listened_niche(gid)
+
+    def _listened_niche(self, gid: str) -> str | None:
         d = self.latest_prelisten(gid).get("descriptors")
         if not d:
             return None

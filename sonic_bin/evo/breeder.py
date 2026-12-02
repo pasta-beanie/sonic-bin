@@ -59,7 +59,7 @@ def reseed_niches(pop: Population, founders_dir, out=None, seconds: float = 40.0
         g["id"] = pop.next_id()
         g["generation"], g["parents"] = 1, [fid]
         pop.record(g, [fid], ["reseeded: its founder line was extinct"], F, "living")
-        if pop.niche_counts().get(pop.niche(g["id"]), 0) >= share:
+        if pop.niche_counts().get(pop.niche(g["id"], g), 0) >= share:
             pop.lineage.pop(g["id"])                    # its niche is full: it stays extinct
             continue
         pop.add_living(g)

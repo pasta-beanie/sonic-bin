@@ -63,11 +63,12 @@ def random_layer(rng, name: str) -> dict:
         L.update(level=round(_r(rng, 0.05, 0.2), 3), length_ms=round(_r(rng, 8, 120), 1), octave=int(rng.integers(-2, 5)),
                  degrees=[int(x) for x in rng.integers(0, 6, int(rng.integers(1, 5)))], pan="spread")
     elif voice == "kick":
-        L.update(level=round(_r(rng, 0.3, 0.5), 3), length_ms=round(_r(rng, 120, 300), 1), octave=-2, degrees=[0],
+        # chip layers start quiet so they don't swamp their host's balance; evolution can turn them up
+        L.update(level=round(_r(rng, 0.08, 0.16), 3), length_ms=round(_r(rng, 120, 300), 1), octave=-2, degrees=[0],
                  pattern={"kind": "euclid", "k": int(rng.choice([2, 3, 4])), "n": 16, "rotate": 0}, partials=int(rng.integers(3, 9)))
     elif voice in ("bass", "arp"):
         bass = voice == "bass"
-        L.update(level=round(_r(rng, 0.12, 0.3) if bass else _r(rng, 0.06, 0.15), 3),
+        L.update(level=round(_r(rng, 0.05, 0.1) if bass else _r(rng, 0.03, 0.06), 3),
                  length_ms=round(_r(rng, 80, 300) if bass else _r(rng, 40, 140), 1),
                  octave=int(rng.integers(-2, 0)) if bass else int(rng.integers(1, 3)),
                  degrees=[int(x) for x in rng.integers(0, 6, int(rng.integers(2, 6)))], pan="centre" if bass else "spread",

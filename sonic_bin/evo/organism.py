@@ -230,7 +230,11 @@ def build_module(genome: dict) -> types.ModuleType:
                 continue
             on = pt.fires(p.step, i_bar, rng)
             if L["voice"] == "kick":
-                pass                                         # the kick holds the pulse: activity never thins it
+                # the kick thins by the metre, never at random: off-beats go first, then it halves
+                # to beats 1 and 3, then only the downbeat is left, so the pulse stays a pulse
+                n = g["steps"]
+                strength = 3 if i_bar == 0 else 2 if i_bar % max(1, n // 2) == 0 else 1 if i_bar % max(1, n // 4) == 0 else 0
+                on = on and strength >= (0 if act >= 0.9 else 1 if act >= 0.6 else 2 if act >= 0.35 else 3)
             elif on and act < 1.0 and rng.random() > act:
                 on = False
             elif not on and act > 1.0 and rng.random() < (act - 1.0) * 0.3:

@@ -8,6 +8,7 @@ import numpy as np
 
 from sonic_bin.config import ROOT, defaults
 from sonic_bin.engine.piece import PieceInstance
+from sonic_bin.evo import genome as G
 from sonic_bin.evo.breeder import reseed_niches, seed_population
 from sonic_bin.evo.fitness import SETTLED, in_band, recovery_score
 from sonic_bin.evo.live import LIFETIME_RANGE, lifetime_bars, live_score
@@ -101,7 +102,16 @@ class TestNiches(unittest.TestCase):
         fake(p, "b", 0.1, 9, 0.5)
         fake(p, "c", 0.8, 2, 0.5)
         fake(p, "d", 0.8, 9, 0.5)
-        self.assertEqual([p.niche(g) for g in "abcd"], list(p.NICHES))
+        self.assertEqual([p.niche(g) for g in "abcd"], list(p.NICHES[:4]))
+
+    def test_a_kick_bass_or_arp_makes_the_pulse_niche(self):
+        p = self.pop
+        fake(p, "k", 0.8, 9, 0.5)
+        G.save({"id": "k", "layer": [{"name": "kick", "voice": "kick"}]}, p.living_dir / "k.toml")
+        fake(p, "n", 0.8, 9, 0.5)
+        G.save({"id": "n", "layer": [{"name": "t", "voice": "blip"}]}, p.living_dir / "n.toml")
+        self.assertEqual(p.niche("k"), "pulse")
+        self.assertEqual(p.niche("n"), "percussive dense")
 
     def test_an_offspring_displaces_its_own_kind_not_a_lone_niche(self):
         p = self.pop
