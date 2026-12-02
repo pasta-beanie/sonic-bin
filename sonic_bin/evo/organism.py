@@ -171,6 +171,23 @@ def build_module(genome: dict) -> types.ModuleType:
             if breath:
                 p.tone(L["name"], amp=0.0, voice=v, ramp=fall, delay=max(rise, sound - fall))
 
+    def chip(p, i, L, ms, i_bar):
+        """Additive chip roles: a pitch-swept kick, a bassline that restarts on the root each
+        bar, and an arpeggio that runs up and down the layer's degrees."""
+        v = L["voice"]
+        if v == "kick":
+            hz, sweep, decay = pitch(p, L, 0), 4.0, ms / 3
+        elif v == "bass":
+            p.state.deg[i] = 0 if i_bar == 0 else p.state.deg[i] + 1
+            hz, sweep, decay = pitch(p, L, p.state.deg[i]), 1.0, ms
+        else:
+            k = len(L["degrees"])
+            p.state.deg[i] += 1
+            j = p.state.deg[i] % max(1, 2 * k - 2)
+            hz, sweep, decay = pitch(p, L, j if j < k else 2 * k - 2 - j), 1.0, ms / 2
+        p.chip(L["name"], hz, ms=ms, amp=L["level"], pan=0.0 if v != "arp" else pan_of(p, i, L, p.rng),
+               wave=L["wave"], duty=L["duty"], partials=max(1, round(L["partials"] * fx(p, "partials", 1.0))), sweep=sweep, decay_ms=decay)
+
     def step(p):
         i_bar, rng = p.step_in_bar, p.rng
         act = fx(p, "activity", 1.0)
@@ -212,7 +229,9 @@ def build_module(genome: dict) -> types.ModuleType:
                 pt.fires(p.step, i_bar, rng)                 # keep the pattern's own clock running
                 continue
             on = pt.fires(p.step, i_bar, rng)
-            if on and act < 1.0 and rng.random() > act:
+            if L["voice"] == "kick":
+                pass                                         # the kick holds the pulse: activity never thins it
+            elif on and act < 1.0 and rng.random() > act:
                 on = False
             elif not on and act > 1.0 and rng.random() < (act - 1.0) * 0.3:
                 on = True
@@ -232,6 +251,8 @@ def build_module(genome: dict) -> types.ModuleType:
                 p.state.deg[i] += 1
                 p.blip(L["name"], pitch(p, L, p.state.deg[i]), ms=ms, amp=L["level"], pan=pan_of(p, i, L, rng),
                        ramp=min(p.ms(1), int(ms * 48 / 4)))
+            elif v in ("kick", "bass", "arp"):
+                chip(p, i, L, ms, i_bar)
             elif v == "train":
                 reg = fx(p, "register", 0.0) + p.disturbance.get("register", 0.0)
                 p.train(L["name"], min(400.0, L["rate_hz"] * 2 ** (reg / 12)), ms=ms, amp=L["level"],

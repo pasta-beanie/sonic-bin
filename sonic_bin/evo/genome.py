@@ -18,7 +18,9 @@ from pathlib import Path
 from ..cyber.effectors import EffectorSpec
 from ..cyber.sensors import SENSORS
 
-VOICES = ("click", "noise", "blip", "train", "drone")
+VOICES = ("click", "noise", "blip", "train", "drone", "kick", "bass", "arp")
+CHIP_VOICES = {"kick": "triangle", "bass": "pulse", "arp": "pulse"}   # role -> default wave
+CHIP_WAVES = ("pulse", "square", "saw", "triangle", "noise")
 PATTERNS = ("euclid", "prob", "bits", "ca", "every", "primes", "logistic")
 TUNINGS = ("just", "equal", "harmonic", "inharmonic")
 PANS = ("alternate", "random", "spread", "centre")
@@ -31,6 +33,7 @@ EFFECTOR_VOCAB = {
     "register": (-12.0, 12.0, 3.0),    # semitones, pitched voices
     "breath_rest": (0.05, 0.8, 0.05),  # share of each breath the drones rest
     "voices": (1.0, 6.0, 0.3),         # how many drone voices sound
+    "partials": (0.25, 4.0, 0.5),      # scales the partial count of chip voices (additive brightness)
     "cutoff": (300.0, 20000.0, 2000.0),
     "delay_mix": (0.0, 0.7, 0.1),
     "delay_feedback": (0.0, 0.85, 0.1),
@@ -165,6 +168,12 @@ def validate(genome: dict) -> tuple[dict, list[str]]:
         L["degrees"] = [int(d) % 12 for d in (L.get("degrees") or [0])][:8]
         if L["voice"] == "train":
             L["rate_hz"] = _clamp(L.get("rate_hz", 60.0), *LIMITS["rate_hz"], f"{nm}.rate_hz", rep)
+        if L["voice"] in CHIP_VOICES:
+            if L.get("wave", CHIP_VOICES[L["voice"]]) not in CHIP_WAVES:
+                raise GenomeError(f"layer {nm}: unknown wave {L.get('wave')!r}")
+            L["wave"] = L.get("wave", CHIP_VOICES[L["voice"]])
+            L["duty"] = _clamp(L.get("duty", 0.25), 0.05, 0.5, f"{nm}.duty", rep)
+            L["partials"] = int(_clamp(L.get("partials", 12), 1, 64, f"{nm}.partials", rep))
         if L["voice"] == "noise" and L.get("band"):
             b = L["band"]
             lo = _clamp(b[0], 30.0, 18000.0, f"{nm}.band", rep)

@@ -48,7 +48,7 @@ def random_pattern(rng) -> dict:
 
 
 def random_layer(rng, name: str) -> dict:
-    voice = str(rng.choice(["click", "click", "noise", "blip", "blip", "train", "drone"]))
+    voice = str(rng.choice(["click", "click", "noise", "blip", "blip", "train", "drone", "kick", "bass", "arp"]))
     L = {"name": name, "voice": voice}
     if voice != "drone":
         L["pattern"] = random_pattern(rng)
@@ -62,6 +62,17 @@ def random_layer(rng, name: str) -> dict:
     elif voice == "blip":
         L.update(level=round(_r(rng, 0.05, 0.2), 3), length_ms=round(_r(rng, 8, 120), 1), octave=int(rng.integers(-2, 5)),
                  degrees=[int(x) for x in rng.integers(0, 6, int(rng.integers(1, 5)))], pan="spread")
+    elif voice == "kick":
+        L.update(level=round(_r(rng, 0.3, 0.5), 3), length_ms=round(_r(rng, 120, 300), 1), octave=-2, degrees=[0],
+                 pattern={"kind": "euclid", "k": int(rng.choice([2, 3, 4])), "n": 16, "rotate": 0}, partials=int(rng.integers(3, 9)))
+    elif voice in ("bass", "arp"):
+        bass = voice == "bass"
+        L.update(level=round(_r(rng, 0.12, 0.3) if bass else _r(rng, 0.06, 0.15), 3),
+                 length_ms=round(_r(rng, 80, 300) if bass else _r(rng, 40, 140), 1),
+                 octave=int(rng.integers(-2, 0)) if bass else int(rng.integers(1, 3)),
+                 degrees=[int(x) for x in rng.integers(0, 6, int(rng.integers(2, 6)))], pan="centre" if bass else "spread",
+                 wave=str(rng.choice(["pulse", "square", "saw", "triangle"])), duty=float(rng.choice([0.125, 0.25, 0.5])),
+                 partials=int(rng.integers(4, 33)))
     elif voice == "train":
         L.update(level=round(_r(rng, 0.05, 0.15), 3), length_ms=round(_r(rng, 30, 300), 1),
                  rate_hz=round(_r(rng, 20, 250), 1), pan="random")
@@ -99,8 +110,17 @@ def op_drift(g, rng):
             what.append(f"root -> {g['tuning']['root_hz']:g} Hz")
         elif roll < 0.6:
             L = g["layer"][int(rng.integers(len(g["layer"])))]
-            key = str(rng.choice(["level", "length_ms", "octave", "pattern", "pan"]))
-            if key == "level":
+            keys = ["level", "length_ms", "octave", "pattern", "pan"]
+            if "wave" in L:
+                keys += ["wave", "duty", "partials"]
+            key = str(rng.choice(keys))
+            if key == "wave":
+                L["wave"] = str(rng.choice(["pulse", "square", "saw", "triangle", "noise"]))
+            elif key == "duty":
+                L["duty"] = float(rng.choice([0.125, 0.25, 0.5]))
+            elif key == "partials":
+                L["partials"] = int(round(L["partials"] * _r(rng, 0.5, 2.0)))
+            elif key == "level":
                 L["level"] = round(L.get("level", 0.2) * _r(rng, 0.7, 1.4), 4)
             elif key == "length_ms":
                 L["length_ms"] = round(L.get("length_ms", 20) * _r(rng, 0.5, 2.0), 2)

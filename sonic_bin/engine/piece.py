@@ -21,6 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..dsp.chip import Chip
 from ..dsp.impulses import Click, Train
 from ..dsp.noise import NoiseBurst, NoiseTables
 from ..dsp.oscillators import Blip, Tone, pan_gains
@@ -209,6 +210,20 @@ class Context:
         n = self._dur(ms, samples, steps, 30)
         a = self._inst.level_for(hz, float(amp))
         v = Blip(self.now + int(delay), n, L, gl, gr, ol, orr, float(hz), self.sr, a, float(ramp), wave, duty)
+        self._add(v, amp)
+        self._engine.events.emit((v.start, "freq", L.index, float(hz)))
+
+    def chip(self, layer, hz, ms=None, samples=None, steps=None, amp=0.3, pan=0.0, delay=0, offset=0,
+             wave="pulse", duty=0.5, partials=16, sweep=1.0, sweep_ms=30.0, decay_ms=0.0):
+        """Additive chip note (see dsp/chip.py): wave = pulse|square|saw|triangle|noise built from
+        `partials` sines; pitch glides from hz*sweep down to hz; level decays with decay_ms."""
+        L = self._inst.layer(layer)
+        gl, gr = pan_gains(pan)
+        ol, orr = self._offsets(offset)
+        n = self._dur(ms, samples, steps, 100)
+        a = self._inst.level_for(hz, float(amp))
+        v = Chip(self.now + int(delay), n, L, gl, gr, ol, orr, float(hz), self.sr, a, wave, duty, partials,
+                 sweep, sweep_ms, self.ms(decay_ms) if decay_ms else 0.0, self.rng if wave == "noise" else None)
         self._add(v, amp)
         self._engine.events.emit((v.start, "freq", L.index, float(hz)))
 

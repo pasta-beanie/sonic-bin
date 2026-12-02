@@ -1,0 +1,72 @@
+id = "chip"
+seed = 8
+bpm = 124.0
+steps = 16
+
+[tuning]
+system = "just"
+root_hz = 55.0
+ratios = [1.0, 1.2, 1.333333, 1.5, 1.8]
+
+[structure]
+cut_per_bar = 0.04
+cut_steps = [1, 2]
+breath_bars = 0
+drift_cents = 0.0
+
+[cyber]
+targets = {density = [0.72, 0.05], "arp.brightness" = [0.66, 0.03]}
+effectors = {activity = [1.0, 0.5, 1.4, 0.12], register = [0.0, -7.0, 7.0, 0.5], length = [1.0, 0.6, 1.6, 0.2], partials = [1.0, 0.25, 3.0, 0.4]}
+regulators = [["density", "activity", 1, 1.2, 0.1], ["arp.brightness", "partials", 1, 1.0, 0.08]]
+ultrastable_after = 30.0
+disturbances_per_minute = 1.0
+disturbance_kinds = ["register", "silence", "kick"]
+rupture = "throw"
+
+[[layer]]
+name = "kick"
+voice = "kick"
+pattern = {kind = "euclid", k = 4, n = 16, rotate = 0}
+level = 0.5
+length_ms = 220.0
+octave = -1
+degrees = [0]
+wave = "triangle"
+partials = 5
+
+[[layer]]
+name = "bass"
+voice = "bass"
+pattern = {kind = "euclid", k = 7, n = 16, rotate = 2}
+level = 0.22
+length_ms = 170.0
+octave = 0
+degrees = [0, 0, 3, 4, 0, 2, 3]
+wave = "pulse"
+duty = 0.25
+partials = 14
+
+[[layer]]
+name = "arp"
+voice = "arp"
+pattern = {kind = "euclid", k = 12, n = 16, rotate = 1}
+level = 0.15
+length_ms = 90.0
+octave = 3
+degrees = [0, 2, 3, 4, 5]
+wave = "pulse"
+duty = 0.125
+partials = 24
+pan = "spread"
+
+[[layer]]
+name = "hat"
+voice = "arp"
+pattern = {kind = "every", n = 4, offset = 2}
+level = 0.1
+length_ms = 30.0
+octave = 5
+degrees = [0]
+wave = "noise"
+partials = 40
+pan = "centre"
