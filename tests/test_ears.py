@@ -137,6 +137,23 @@ class TestKnownSignals(unittest.TestCase):
         self.assertTrue(any(abs(x - 6.0) <= 0.5 for x in b))
 
 
+class TestPrune(unittest.TestCase):
+    def test_old_audio_goes_everything_else_stays(self):
+        from sonic_bin.ears.session import prune
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("20261120-120000_old", "20261201-120000_new"):
+                (root / name).mkdir()
+                (root / name / "audio.wav").write_bytes(b"x" * 1000)
+                (root / name / "summary.md").write_text("s")
+            now = time.mktime(time.strptime("20261202-120000", "%Y%m%d-%H%M%S"))
+            n, mb = prune(7, root, now)
+            self.assertEqual(n, 1)
+            self.assertFalse((root / "20261120-120000_old" / "audio.wav").exists())
+            self.assertTrue((root / "20261120-120000_old" / "summary.md").exists())
+            self.assertTrue((root / "20261201-120000_new" / "audio.wav").exists())
+
+
 class TestCaptureAndSession(unittest.TestCase):
     def test_offline_capture_events_line_up_with_heard_onsets(self):
         from sonic_bin.ears.capture import from_offline

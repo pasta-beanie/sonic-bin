@@ -289,6 +289,7 @@ class Engine:
         for r in cy.pop_ready(s):
             self.fx = r.effectors
             self.disturb = r.disturb
+            cy.heard = r.sensors                  # what a piece reads with ctx.sensor(): same sample live and offline
             self._apply_engine_fx(r.effectors)
             for act in r.actions:
                 at = max(r.apply_at, s if s < self.pos + self.max_block else r.apply_at)

@@ -150,6 +150,7 @@ class Result:
     effectors: dict
     actions: list          # ("burst", ms, amp, pan) / ("silence", ms)
     disturb: dict          # current disturbance values (e.g. register offset)
+    sensors: dict = field(default_factory=dict)   # what the controller heard this tick (for Context.sensor)
 
 
 # --- the controller ---------------------------------------------------------------------
@@ -355,7 +356,7 @@ class Cyber:
         raw = float(np.mean(dists)) if dists else 0.0
         self.tension += (1 - math.exp(-self.dt / 1.0)) * (raw - self.tension)
         self.history.append((t, self.tension))
-        res = Result(k, T + self.delay, dict(self.bank.value), actions, dict(self.disturb))
+        res = Result(k, T + self.delay, dict(self.bank.value), actions, dict(self.disturb), self.bus.snapshot())
         self._emit(T, res)
         self.k += 1
         return res

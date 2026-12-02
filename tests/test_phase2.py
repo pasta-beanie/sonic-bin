@@ -9,8 +9,6 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-from pythonosc.dispatcher import Dispatcher
-from pythonosc.osc_server import ThreadingOSCUDPServer
 
 from sonic_bin.config import defaults
 from sonic_bin.engine.audio import Engine, NullStream
@@ -31,18 +29,42 @@ def free_port():
 
 
 class Listener:
+    """Receives OSC on one dedicated thread and timestamps each datagram the moment recvfrom
+    returns, before parsing. (A ThreadingOSCUDPServer starts a thread per message before its
+    handler can read the clock, which on a busy machine added tens of ms of the test's own
+    delay to what it measured as the sender's timing.)"""
+
     def __init__(self, port=None):
-        self.port = port or free_port()
+        from pythonosc.osc_packet import OscPacket
+        self._packet = OscPacket
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind(("127.0.0.1", port or 0))
+        self.port = self.sock.getsockname()[1]
+        self.sock.settimeout(0.05)
         self.msgs = []
-        d = Dispatcher()
-        d.set_default_handler(lambda addr, *args: self.msgs.append((time.perf_counter(), addr, list(args))))
-        self.server = ThreadingOSCUDPServer(("127.0.0.1", self.port), d)
-        self.t = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self._run = True
+        self.t = threading.Thread(target=self._loop, daemon=True)
         self.t.start()
 
+    def _loop(self):
+        while self._run:
+            try:
+                data, _ = self.sock.recvfrom(65536)
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            now = time.perf_counter()
+            try:
+                for m in self._packet(data).messages:
+                    self.msgs.append((now, m.message.address, list(m.message.params)))
+            except Exception:
+                pass
+
     def close(self):
-        self.server.shutdown()
-        self.server.server_close()
+        self._run = False
+        self.t.join(timeout=1)
+        self.sock.close()
 
     def of(self, addr):
         return [m for m in self.msgs if m[1] == addr]

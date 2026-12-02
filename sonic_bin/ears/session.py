@@ -110,3 +110,26 @@ def resolve(ref: str) -> Path:
     if not hits:
         raise SystemExit(f"no session matching {ref!r}")
     return hits[-1]
+
+
+def prune(days: float = 7.0, root: Path | None = None, now: float | None = None) -> tuple[int, float]:
+    """Drop the audio of sessions older than `days` (by the time stamp in the folder name);
+    summaries, features and images stay, so every session can still be read and compared.
+    Returns (sessions pruned, MB freed)."""
+    root = SESSIONS if root is None else Path(root)
+    now = time.time() if now is None else now
+    n, freed = 0, 0
+    for d in sorted(root.glob("*")):
+        wav = d / "audio.wav"
+        if not wav.exists():
+            continue
+        try:
+            t = time.mktime(time.strptime(d.name[:15], "%Y%m%d-%H%M%S"))
+        except ValueError:
+            t = wav.stat().st_mtime
+        if now - t > days * 86400:
+            freed += wav.stat().st_size
+            wav.unlink()
+            n += 1
+    return n, freed / 1e6
+

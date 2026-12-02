@@ -5,6 +5,7 @@
   python -m sonic_bin.ears listen --wav some.wav
   python -m sonic_bin.ears compare A B                      A, B: session folders, 'latest', 'previous' or part of a name
   python -m sonic_bin.ears ls
+  python -m sonic_bin.ears prune [--days 7]                 drop session audio older than that (summaries and images stay)
 """
 from __future__ import annotations
 
@@ -31,6 +32,8 @@ def main(argv=None):
     co.add_argument("b")
     co.add_argument("--name")
     sub.add_parser("ls", help="list sessions")
+    pr = sub.add_parser("prune", help="drop the audio of old sessions (summaries and images stay)")
+    pr.add_argument("--days", type=float, default=7.0)
     args = ap.parse_args(argv)
 
     if args.cmd == "listen":
@@ -67,6 +70,11 @@ def main(argv=None):
         out = compare(args.a, args.b, args.name)
         print(f"ears: comparison -> {out}")
         print((out / "compare.md").read_text())
+        return 0
+    if args.cmd == "prune":
+        from .session import prune
+        n, mb = prune(args.days)
+        print(f"ears: dropped the audio of {n} session(s) older than {args.days:g} days, {mb:.0f} MB freed")
         return 0
     if args.cmd == "ls":
         from .session import SESSIONS

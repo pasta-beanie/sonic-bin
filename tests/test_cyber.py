@@ -321,6 +321,28 @@ if __name__ == "__main__":
     unittest.main()
 
 
+SENSED = []
+
+
+def sensing_homeostat():
+    """homeostat plus one sound whose level comes from ctx.sensor(): live parity of what a piece reads."""
+    import importlib
+    import types
+    src = importlib.import_module("sonic_bin.pieces.homeostat")
+    m = types.ModuleType("homeostat_sensing")
+    m.__dict__.update({k: v for k, v in vars(src).items() if not k.startswith("__")})
+    m.NAME = "homeostat_sensing"
+
+    def step(p):
+        src.step(p)
+        if p.step % 4 == 0:
+            v = p.sensor("loudness", 0.0)
+            SENSED.append(v)
+            p.click("clicks", 0.05 + 0.3 * v, pan=0.0)
+    m.step = step
+    return m
+
+
 class TestControlProcess(unittest.TestCase):
     def test_live_control_process_matches_offline(self):
         """The real live path: audio rendered in real time, ticks computed in the separate
@@ -336,7 +358,7 @@ class TestControlProcess(unittest.TestCase):
         link.start()
         stream = NullStream(eng, cfg["audio"])
         try:
-            eng.commands.push("play", PieceInstance("homeostat", None, SR, cfg["safety"]))
+            eng.commands.push("play", PieceInstance(sensing_homeostat(), None, SR, cfg["safety"]))
             stream.start()
             _t.sleep(secs + 0.5)
         finally:
@@ -345,9 +367,11 @@ class TestControlProcess(unittest.TestCase):
             st = eng.cyber.state()
             link.stop()
         live = [e for e in eng.events.drain() if e[1] in ("onset", "freq") and e[0] < secs * SR]
-        off = render("homeostat", secs + 1, preroll=0.0, capture_pre=False)
+        off = render(PieceInstance(sensing_homeostat(), None, SR, cfg["safety"]), secs + 1, preroll=0.0,
+                     capture_pre=False)
         ref = [e for e in off.events if e[1] in ("onset", "freq") and e[0] < secs * SR]
         self.assertEqual(late, 0)
         self.assertGreater(st["ticks"], 250)
         self.assertGreater(len(ref), 30)
         self.assertEqual(live, ref)
+        self.assertGreater(max(SENSED), 0.1)           # the piece really heard the loudness sensor

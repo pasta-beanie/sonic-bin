@@ -266,9 +266,11 @@ class Context:
             cy.cmds.append((self.now, ("retarget", dict(shifts or {}))))
 
     def sensor(self, name: str, default: float = 0.0) -> float:
-        """Latest sensor value (0-1) as the controller last heard it."""
+        """Sensor value (0-1) as the controller heard it, arriving with its control result
+        (tick time + the 200 ms control delay), so live and offline read the same value at the
+        same sample. Before the first result: `default`."""
         cy = self._engine.cyber
-        return default if cy is None else cy.bus.get(name, default)
+        return default if cy is None else float(getattr(cy, "heard", {}).get(name, default))
 
     def bits(self, s: str):
         """Publish the current binary pattern (shown in the GUI, sent over OSC)."""

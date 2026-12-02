@@ -1,6 +1,7 @@
-numpy
-scipy
-sounddevice
-python-osc
-pygame-ce
-matplotlib
+# Pinned 2026-12-02 to the versions every test passed with (Python 3.14).
+numpy==2.5.5
+scipy==1.18.1
+sounddevice==0.5.6
+python-osc==1.10.3
+pygame-ce==2.5.8
+matplotlib==3.11.2
