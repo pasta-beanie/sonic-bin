@@ -86,8 +86,9 @@ class Evolution:
         self.xruns0 = 0
         self.played = set()
         self.tensions, self._t_sample = [], 0.0     # tension over the current turn (the live score)
-        self.flash = None                # (time, text) for the window
         self.last_event = ""
+        self.event = None                # (time, plain text): the latest thing worth telling the window
+        self._view = (None, None)        # (key, nodes) cache of the window's ancestry slice
         self.ready = False
         self._pending_id = None
         self.tree = None                 # TreeEmitter: the lineage as OSC for the TouchDesigner tree
@@ -218,9 +219,10 @@ class Evolution:
             pump.announce_organism(gid, lin.get(gid, {}).get("generation", 0), self._fitness(gid, lin, self._state()))
         if self._tree() is not None:
             self.tree.set_playing(gid)
-        chain = self.ancestry(gid, lin)
-        self.flash = (time.time(), f"{why}: {gid}  gen {lin.get(gid, {}).get('generation', 0)}  " + chain)
-        log.info("evolution: %s -> %s (%s)", why, gid, G.describe(g))
+        said = {"first": "first organism", "next": "new organism", "revert": "reverted to a safe organism",
+                "back to": "returned to"}.get(why, why)
+        self.event = (time.time(), f"{said}: {gid}")
+        log.info("evolution: %s -> %s (%s) %s", why, gid, G.describe(g), self.ancestry(gid, lin))
         return True
 
     def ancestry(self, gid, lin, depth=3) -> str:
@@ -265,9 +267,12 @@ class Evolution:
                 gid, fit, parents, notes, status = m[1:]
                 self.last_event = f"{gid} born ({status}, fitness {fit:.2f}) from {' x '.join(parents) or 'founder'}"
                 log.info("evolution: %s; %s", self.last_event, "; ".join(notes)[:200])
+                if status != "rejected":
+                    self.event = (time.time(), f"born: {gid} from {' × '.join(parents) or 'founder'}")
             elif m[0] == "log":
                 log.info("evolution: %s", m[1])
                 self.last_event = m[1]
+                self.event = (time.time(), m[1])
         if self._tree() is not None:
             self.tree.update(self._lineage(), self._state())
             self.tree.pump()
@@ -320,17 +325,17 @@ class Evolution:
             self.tree.vote(self.current, d)
         if d > 0:
             self.lifetime += 16
-            self.flash = (time.time(), f"+  {self.current} (stays longer)")
+            self.event = (time.time(), f"liked {self.current}: it stays longer")
         else:
             if self.started_bar is not None:
                 self.lifetime = min(self.lifetime, self.sess.engine.cur_bar - self.started_bar + 2)
-            self.flash = (time.time(), f"-  {self.current} (leaving soon)")
+            self.event = (time.time(), f"disliked {self.current}: it leaves soon")
         log.info("evolution: vote %+d for %s", d, self.current)
 
     def bookmark(self):
         if self.current:
             self.inq.put(("bookmark", self.current))
-            self.flash = (time.time(), f"bookmarked {self.current}")
+            self.event = (time.time(), f"bookmarked {self.current}")
             log.info("evolution: bookmarked %s", self.current)
 
     def back(self):
@@ -338,19 +343,23 @@ class Evolution:
         if fb:
             self.play(fb, "back to")
 
-    def snapshot(self) -> dict:
+    def turn(self) -> tuple | None:
+        """(bars played, bars in this turn) for the organism sounding now, by the same count
+        poll() ends the turn with (form-dependent lifetime, votes included). None while it
+        has not started yet."""
+        if self.current is None or self.started_bar is None:
+            return None
+        e = self.sess.engine
+        spb = e.piece.steps_per_bar if e.piece is not None else 16
+        done = e.cur_bar - self.started_bar + e.cur_step / max(1, spb)
+        return (round(max(0.0, min(float(self.lifetime), done)), 2), int(self.lifetime))
+
+    def tree_view(self, limit: int = 40) -> list:
+        """The window's bounded slice of the lineage (tree.recent), recomputed only when the
+        lineage, the population state or the playing organism changes."""
         lin, st = self._lineage(), self._state()
-        L = lin.get(self.current, {})
-        living = st.get("living", [])
-        return {
-            "id": self.current, "generation": L.get("generation", 0), "parents": L.get("parents", []),
-            "fitness": round(self._fitness(self.current, lin, st), 3) if self.current else None,
-            "population": len(living), "births": st.get("births", 0), "rejected": st.get("rejected", 0),
-            "bookmarked": self.current in st.get("bookmarks", []),
-            "flash": self.flash[1] if self.flash and time.time() - self.flash[0] < 6 else "",
-            "event": self.last_event, "ready": self.ready,
-            "max_generation": max((lin.get(g, {}).get("generation", 0) for g in living), default=0),
-            "taste": (st.get("taste") or {}).get("summary", ""),
-            "taste_pred": (st.get("taste") or {}).get("pred", {}).get(self.current),
-            "taste_weight": (st.get("taste") or {}).get("weight", 0.0),
-        }
+        key = (id(lin), id(st), self.current, limit)
+        if self._view[0] != key:
+            from .tree import recent, rows
+            self._view = (key, recent(rows(lin, st), self.current, limit))
+        return self._view[1]

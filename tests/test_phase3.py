@@ -9,42 +9,37 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import numpy as np
 
 from sonic_bin.config import defaults
-from sonic_bin.gui.app import GuiState, Renderer
+from sonic_bin.gui.app import GuiState, Renderer, tree_layout
 from sonic_bin.gui.bridge import GuiBridge
 
 
 def snap(**kw):
-    d = dict(piece="test_pattern", seed=1, bpm=120.0, playing=True, panicking=False, steps_per_bar=16,
+    d = dict(piece="test_pattern", bpm=120.0, playing=True, panicking=False,
              layers=["sine", "clicks", "noise"], mutes=[], section=None, pending=None, pieces=["test_pattern"],
-             hold=(0.5, 0.3), rms=(0.1, 0.1), warn=[], xruns=0, cpu=0.04, device="x", osc="osc",
-             scope=np.zeros((2048, 2), np.float32).tobytes(), sr=48000)
+             slot=0, auto=False, bars_left=None, warn=[], evo=None, td=None, tension=None, regulation="", event=None)
     d.update(kw)
     return d
 
 
+EVO = dict(ready=True, id="g00042", generation=7, turn=(12.5, 32), bookmarked=False)
+TREE = [["g00001", "", "", 1, False], ["g00010", "g00001", "", 3, False], ["g00040", "g00010", "", 6, True],
+        ["g00041", "g00010", "g00001", 6, True], ["g00042", "g00040", "", 7, True]]
+
+
 class TestGuiState(unittest.TestCase):
-    def test_onsets_land_on_current_step_and_bars_roll(self):
+    def test_onsets_light_their_layer(self):
         s = GuiState()
         s.on_snap(snap())
-        s.on_osc("/sonicbin/step", [0, 0], 0)
-        s.on_osc("/sonicbin/onset", [1, 0.8], 0)
-        s.on_osc("/sonicbin/step", [5, 0], 0)
-        s.on_osc("/sonicbin/onset", [2, 0.3], 0)
-        self.assertEqual(s.cur[1][0], 0.8)
-        self.assertEqual(s.cur[2][5], 0.3)
-        s.on_osc("/sonicbin/step", [0, 1], 0)       # new bar
-        self.assertEqual(s.prev[1][0], 0.8)
-        self.assertNotIn(1, s.cur)
+        s.on_osc("/sonicbin/onset", [1, 0.8], 2.0)
+        self.assertEqual((s.vel[1], s.flash[1]), (0.8, 2.0))
 
     def test_piece_change_resets(self):
         s = GuiState()
         s.on_osc("/sonicbin/piece", ["a", 1, 120.0], 0)
         s.on_osc("/sonicbin/onset", [0, 0.5], 0)
-        s.on_osc("/sonicbin/bits", ["101"], 0)
         s.on_osc("/sonicbin/piece", ["b", 1, 90.0], 0)
-        self.assertEqual(s.cur, {})
-        self.assertEqual(s.bits, "")
-        self.assertEqual((s.piece, s.bpm), ("b", 90.0))
+        self.assertEqual(s.flash, {})
+        self.assertEqual(s.piece, "b")
 
     def test_cut_and_section(self):
         s = GuiState()
@@ -54,6 +49,20 @@ class TestGuiState(unittest.TestCase):
         self.assertFalse(s.cut)
         s.on_osc("/sonicbin/section", [2, "drift"], 0)
         self.assertEqual(s.section, (2, "drift"))
+
+
+class TestTreeLayout(unittest.TestCase):
+    def test_line_of_descent_shares_a_row_and_siblings_branch_below(self):
+        row, n = tree_layout(TREE)
+        self.assertEqual(n, 2)                                  # two leaves: g00041, g00042
+        self.assertEqual(row["g00001"], row["g00010"])
+        self.assertEqual(row["g00010"], row["g00040"])
+        self.assertEqual(row["g00040"], row["g00042"])
+        self.assertNotEqual(row["g00041"], row["g00042"])
+
+    def test_orphans_are_roots(self):
+        row, n = tree_layout([["a", "gone", "", 4, True], ["b", "", "", 5, True]])
+        self.assertEqual((sorted(row.values()), n), ([0, 1], 2))
 
 
 class TestDraw(unittest.TestCase):
@@ -72,13 +81,27 @@ class TestDraw(unittest.TestCase):
         self.draw(GuiState(), {})                  # window opens before the engine has said anything
 
     def test_all_modes_draw(self):
+        full = dict(evo=EVO, td=dict(linked=True, on=False, coupling=0.5), tension=[0.1, 0.3, 0.2] * 50,
+                    regulation="frozen", event=(12.0, "regulator density rewired"), section=(1, "b", 3))
+        cases = [snap(mutes=["noise"], warn=["something went wrong"], section=(1, "b", 3), pending="next",
+                      auto=True, bars_left=3),
+                 snap(**full), snap(**dict(full, evo=dict(EVO, id=None, turn=None, ready=False))),
+                 snap(**dict(full, evo=dict(EVO, turn=None), playing=False)), snap(layers=[], panicking=True)]
+        for d in cases:
+            st = GuiState()
+            st.on_snap(d)
+            st.on_tree(TREE if d.get("evo") else [])
+            st.on_osc("/sonicbin/onset", [0, 0.25], 0)
+            for ui in ({}, {"hide": True}, {"menu": True}, {"help": True}):
+                for size in ((1280, 720), (640, 400), (1920, 1080), (400, 900)):
+                    self.draw(st, ui, size, accent="#ff2a2a")
+
+    def test_warning_and_panic_stay_through_a_cut(self):
         st = GuiState()
-        st.on_snap(snap(mutes=["noise"], warn=["something went wrong"], section=(1, "b", 3), pending="next"))
-        st.on_osc("/sonicbin/bits", ["1011001"], 0)
-        st.on_osc("/sonicbin/onset", [0, 0.25], 0)
-        for ui in ({}, {"hide": True}, {"menu": True}):
-            for size in ((1280, 720), (640, 400), (1920, 1080)):
-                self.draw(st, ui, size, accent="#ff2a2a")
+        st.on_snap(snap(warn=["MUTED: runaway"]))
+        st.on_osc("/sonicbin/cut", [1], 0)
+        a = self.draw(st, {})
+        self.assertGreater(a.max(), 200)          # the warning is drawn bright
 
     def test_cut_blanks_screen(self):
         st = GuiState()
@@ -140,7 +163,8 @@ class TestSessionCommands(unittest.TestCase):
             self.assertTrue(s.quit_requested)
             d = s.snapshot([])
             self.assertEqual(d["layers"], ["sine", "clicks", "noise"])
-            self.assertEqual(len(d["scope"]), 2048 * 2 * 4)
+            self.assertIsNone(d["evo"])                  # handwritten piece: no organism, no tree
+            self.assertIsNone(s.tree_message(0.0))
         finally:
             s.stop()
 

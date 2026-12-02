@@ -72,6 +72,36 @@ def rows(lineage: dict, state: dict) -> list[dict]:
     return out
 
 
+def recent(rs: list[dict], playing: str | None = None, limit: int = 40) -> list[list]:
+    """A bounded slice of the tree for the window: the living organisms (and the one playing),
+    then their ancestors a generation at a time, newest first, until `limit`. Rejected organisms
+    never appear. Each node is [id, parent, parent2, gen, alive], oldest first; a parent outside
+    the slice is blanked, so the node is drawn as a root."""
+    by_id = {r["id"]: r for r in rs if r["status"] != "rejected"}
+    seeds = [r["id"] for r in rs if r["status"] == "alive"]
+    if playing in by_id and playing not in seeds:
+        seeds.append(playing)
+    keep: list = []
+    seen: set = set()
+    frontier = sorted(seeds, key=lambda g: -by_id[g]["born"])
+    while frontier and len(keep) < limit:
+        nxt = []
+        for g in frontier:
+            if g in seen or len(keep) >= limit:
+                continue
+            seen.add(g)
+            keep.append(g)
+            nxt += [p for p in (by_id[g]["parent"], by_id[g]["parent2"]) if p in by_id and p not in seen]
+        frontier = sorted(dict.fromkeys(nxt), key=lambda g: -by_id[g]["born"])
+    ks = set(keep)
+    out = []
+    for g in sorted(keep, key=lambda g: by_id[g]["born"]):
+        r = by_id[g]
+        out.append([g, r["parent"] if r["parent"] in ks else "", r["parent2"] if r["parent2"] in ks else "",
+                    r["gen"], r["status"] == "alive"])
+    return out
+
+
 def write_tsv(path, rs: list[dict]):
     with open(path, "w") as f:
         f.write("\t".join(COLUMNS) + "\n")

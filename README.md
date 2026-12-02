@@ -29,7 +29,7 @@ Lines marked `note` are information. Lines marked `FAIL` explain what was switch
 | **B** | bookmark it permanently |
 | **0** | go back to the last bookmark, or to the best proven organism |
 
-The window shows the generation, fitness, population size and each new birth. See `docs/fitness.md` and `JOURNAL.md`.
+The window shows the recent family tree, which organism is playing and how far through its turn it is. See `docs/fitness.md` and `JOURNAL.md`.
 
 Useful variations:
 
@@ -57,20 +57,21 @@ Useful variations:
 | **P** | **panic**: fades everything to silence in 20 ms (Space starts again) |
 | **F** | fullscreen on / off |
 | **H** | hide all text, leaving only the visuals |
+| **?** | help: every key, and which ones apply right now |
 | **Esc** | quit |
 
 The terminal accepts the same keys (except M, F and H) as a backup.
 
 ## The window
 
-- **Top:** play state, bar and step. With auto-advance on, how many bars are left of the current piece. Before a switch, which piece comes on the next bar line.
-- **Piece name**, seed, tempo, and section (for pieces that have sections).
-- **Step grid:** one row per layer. A cell lights up when that layer sounds on that step; brighter means louder. Dim cells are last bar's hits that the playhead hasn't reached again yet.
-- **bits:** the binary pattern the piece is reading right now.
-- **L / R:** thin level meters, in dBFS.
-- **Scope** (the last 21 ms of sound) and **spectrum** (20 Hz to 24 kHz).
-- **Bottom:** the setlist, with the current piece in white, and where OSC is going. Notes and errors appear just above it.
-- During a **silence cut** the screen goes dark too.
+- **Top:** play state and the panic key.
+- **Population** (evolve only): the recent family tree. The filled dot is the organism playing, rings are the living, small dots are their ancestors. Only the latest ~40 organisms are drawn.
+- **Now playing:** the organism (or piece), its generation and section, and how many bars of its turn have gone. A like makes the turn longer, a dislike cuts it short. For hand-written pieces with auto-advance on, how many bars are left instead.
+- **Feedback from TouchDesigner:** whether TD is linked, whether feedback is on, and its strength. TD can be linked while feedback is off.
+- **Sound activity:** one square per layer that flashes when it sounds, and the last 60 s of tension (self-regulating pieces and organisms).
+- **Latest event:** the newest organism change, birth, rewiring or settling.
+- **Bottom:** the keys you are most likely to need. Warnings appear just above them and stay on screen, even during a silence cut.
+- **?** opens a help panel listing every other key.
 
 ## The pieces
 
@@ -85,7 +86,7 @@ The terminal accepts the same keys (except M, F and H) as a backup.
 | 7 | homeostat | listens to itself: a breathing just-intonation chord with sparse clicks, grains and air in a feedback delay, keeping density, brightness, loudness, silence and roughness near targets, and rewiring itself when it can't |
 | 8 | test_pattern_cyber | test_pattern listening to itself: it thins its clicks and lengthens its tones until it is as sparse and as dark as it wants to be |
 
-Pieces 7 and 8 are *self-regulating*: see `docs/cyber.md`. The window shows their sensors (with target bands), what they are moving, and a 60-second "tension" line with a red mark each time a regulator is rewired.
+Pieces 7 and 8 are *self-regulating*: see `docs/cyber.md`. The window shows their 60-second "tension" line, and each rewiring as the latest event.
 
 ## The files you might touch
 

@@ -1,12 +1,14 @@
 """Presentation window (runs in its own process; see bridge.py).
 
 Black background, white monospace, 1 px lines, no colour except one optional
-accent. Shows piece / seed / BPM / section, a step grid per layer, the live
-bit pattern, a thin stereo level meter, an oscilloscope and a spectrum strip.
+accent. One glance: which organism plays and where it came from, how far its
+turn has gone, whether TouchDesigner is feeding back, what the sound is doing,
+and the latest thing that happened. Everything else lives behind ? (help).
 
-Keys: Space play/stop · 1-9 piece (next bar) · <- -> section · R new seed ·
-      M mute menu · P panic · F fullscreen · H hide text · A auto-advance ·
-      Z freeze self-regulation · X reset it to defaults · Esc quit
+Keys: Space play/stop · P panic · + / - like / dislike · B bookmark · 0 return ·
+      C TD feedback on/off · [ ] feedback strength · Z freeze · X reset regulation ·
+      1-9 piece · <- -> section · R new seed · A auto-advance · M mute menu
+      (handwritten pieces) · F fullscreen · H hide text · ? help · Esc quit
 """
 from __future__ import annotations
 
@@ -15,10 +17,9 @@ import os
 import queue
 import time
 
-import numpy as np
-
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
+PULSE_S = 0.3            # how long a layer's pulse takes to fade
 
 
 def gray(v: float):
@@ -36,85 +37,88 @@ def parse_colour(s: str):
         return None
 
 
+def tree_layout(nodes: list) -> tuple[dict, int]:
+    """nodes: [id, parent, parent2, gen, alive], oldest first (evo.tree.recent).
+    Returns ({id: row}, number of rows). A parent shares the row of its first child, so a
+    line of descent reads straight across (o──o──●); later children open rows below (└──o)."""
+    ids = {n[0] for n in nodes}
+    kids: dict = {}
+    roots = []
+    for n in nodes:
+        if n[1] in ids:
+            kids.setdefault(n[1], []).append(n[0])
+        else:
+            roots.append(n[0])
+    row: dict = {}
+    stack = [(g, False) for g in reversed(roots)]
+    nxt = 0
+    while stack:                           # depth-first, children before their parent's row is known
+        g, done = stack.pop()
+        ks = kids.get(g, [])
+        if done:
+            row[g] = row[ks[0]]
+        elif ks:
+            stack.append((g, True))
+            stack.extend((k, False) for k in reversed(ks))
+        else:
+            row[g] = nxt
+            nxt += 1
+    return row, nxt
+
+
+def ago(s: float) -> str:
+    s = max(0.0, float(s))
+    if s < 5:
+        return "just now"
+    if s < 90:
+        return f"{s:.0f} s ago"
+    return f"{s / 60:.0f} min ago"
+
+
 class GuiState:
     """Everything the window shows; updated from messages only (no drawing here)."""
 
     def __init__(self):
         self.snap: dict = {}
+        self.tree: list = []          # ancestry slice: [id, parent, parent2, gen, alive]
         self.piece = ""
-        self.seed = 0
-        self.bpm = 0.0
-        self.step = 0
-        self.bar = 0
-        self.bits = ""
         self.cut = False
         self.section: tuple | None = None
-        self.steps = 16
-        self.cur: dict = {}       # layer -> velocities this bar
-        self.prev: dict = {}      # layer -> velocities last bar
-        self.vmax: dict = {}      # layer -> loudest velocity seen (for brightness)
-        self.flash: dict = {}     # layer -> time of last onset
-        self.freq: dict = {}
-        self.scope = np.zeros((2048, 2), np.float32)
-        self.sr = 48000
-
-    def _row(self, d, layer):
-        r = d.get(layer)
-        if r is None or len(r) != self.steps:
-            r = np.zeros(self.steps)
-            d[layer] = r
-        return r
-
-    def _roll(self):
-        self.prev = self.cur
-        self.cur = {}
+        self.vel: dict = {}           # layer -> velocity of its last onset
+        self.vmax: dict = {}          # layer -> loudest velocity seen (for brightness)
+        self.flash: dict = {}         # layer -> time of last onset
 
     def on_osc(self, addr: str, args: list, now: float):
-        if addr == "/sonicbin/step":
-            st, bar = int(args[0]), int(args[1])
-            if bar != self.bar or st < self.step:
-                self._roll()
-            self.step, self.bar = st, bar
-        elif addr == "/sonicbin/onset":
+        if addr == "/sonicbin/onset":
             layer, v = int(args[0]), float(args[1])
-            row = self._row(self.cur, layer)
-            i = self.step % self.steps
-            row[i] = max(row[i], v)
+            self.vel[layer] = v
             self.vmax[layer] = max(self.vmax.get(layer, 0.0), v)
             self.flash[layer] = now
-        elif addr == "/sonicbin/bits":
-            self.bits = str(args[0])
         elif addr == "/sonicbin/cut":
             self.cut = bool(int(args[0]))
         elif addr == "/sonicbin/section":
             self.section = (int(args[0]), str(args[1]))
-        elif addr == "/sonicbin/freq":
-            self.freq[int(args[0])] = float(args[1])
         elif addr == "/sonicbin/piece":
             name = str(args[0])
-            if name != self.piece or int(args[1]) != self.seed:
-                self.cur, self.prev, self.vmax, self.freq = {}, {}, {}, {}
-                self.bits = ""
+            if name != self.piece:
+                self.vel, self.vmax, self.flash = {}, {}, {}
                 self.section = None
-            self.piece, self.seed, self.bpm = name, int(args[1]), float(args[2])
+            self.piece = name
 
     def on_snap(self, d: dict):
         self.snap = d
-        spb = int(d.get("steps_per_bar", 16))
-        if spb != self.steps:
-            self.steps = spb
-            self.cur, self.prev = {}, {}
-        self.sr = d.get("sr", 48000)
-        sc = d.get("scope")
-        if sc:
-            self.scope = np.frombuffer(sc, np.float32).reshape(-1, 2)
         if not self.piece:
             self.piece = d.get("piece", "")
-            self.seed = d.get("seed", 0)
-        if d.get("section") is not None and self.section is None:
-            self.section = tuple(d["section"][:2])
+        sec = d.get("section")
+        if sec is None:
+            self.section = None
+        elif self.section is None or self.section[0] != sec[0]:
+            self.section = tuple(sec[:2])
         if not d.get("playing"):
             self.cut = False
+
+    def on_tree(self, nodes: list):
+        self.tree = list(nodes or [])
 
 
 class Renderer:
@@ -126,7 +130,6 @@ class Renderer:
         self.accent = parse_colour(accent)
         self._fonts: dict = {}
         self._text: dict = {}
-        self._spec_map = None
 
     # --- text -------------------------------------------------------------------------
     def font(self, px: int):
@@ -137,7 +140,21 @@ class Renderer:
             self._fonts[px] = f
         return f
 
-    def text(self, surf, s, x, y, px, colour=WHITE, anchor="tl"):
+    def fit(self, s: str, px: int, maxw: float) -> str:
+        f = self.font(px)
+        if maxw <= 0:
+            return ""
+        while s and f.size(s)[0] > maxw:
+            s = s[:-2] + "…"
+            if s == "…":
+                return ""
+        return s
+
+    def text(self, surf, s, x, y, px, colour=WHITE, anchor="tl", maxw=None):
+        if maxw is not None:
+            s = self.fit(s, px, maxw)
+        if not s:
+            return 0, 0
         key = (s, int(px), colour)
         img = self._text.get(key)
         if img is None:
@@ -153,323 +170,310 @@ class Renderer:
         surf.blit(img, (int(x), int(y)))
         return w, h
 
+    def rule(self, surf, y, m, W):
+        self.pg.draw.line(surf, gray(0.35), (m, int(y)), (W - m, int(y)), 1)
+
     # --- frame ----------------------------------------------------------------------------
     def draw(self, surf, st: GuiState, ui: dict):
-        pg = self.pg
         W, H = surf.get_size()
         surf.fill(BLACK)
         hide = ui.get("hide", False)
         now = ui.get("now", time.perf_counter())
-        acc = self.accent or WHITE
-        m = int(min(W, H) * 0.04)
-        fs = max(11, int(H * 0.019))       # small text
-        fm = max(13, int(H * 0.028))       # medium
-        fb = max(18, int(H * 0.058))       # big
         snap = st.snap
+        self.acc = self.accent or WHITE
+        m = int(min(W, H) * 0.04)
+        fs = max(11, int(H * 0.02))        # small text
+        fm = max(13, int(H * 0.028))       # labels / header
+        fb = max(18, int(min(H * 0.06, W * 0.04)))   # organism id
+        lh = int(fs * 1.6)
+        warn = snap.get("warn") or []
 
         if st.cut:
-            # silence cut: the screen goes dark too, only the frame remains
-            pg.draw.rect(surf, gray(0.25), (m // 2, m // 2, W - m, H - m), 1)
+            # silence cut: the screen goes dark too; the frame, panic and warnings remain
+            self.pg.draw.rect(surf, gray(0.25), (m // 2, m // 2, W - m, H - m), 1)
+            self._header(surf, snap, m, W, fm, hide, dim=True)
+            self._warnings(surf, warn, m, W, H - m, fs)
             return
 
-        # header ------------------------------------------------------------
+        y = self._header(surf, snap, m, W, fm, hide)
+        evo = snap.get("evo")
+        # bottom-up: footer, warnings, the TD and activity sections; the rest goes to the top section
+        foot_y = H - m
+        n_foot = 2 if evo is not None else 1
+        warn_y = foot_y - n_foot * lh
+        bottom = warn_y - (lh if warn else 0)
+        td_h = int(lh * 3.2)
+        ev_h = lh
+        free = bottom - y - td_h - ev_h - lh * 2.5
+        top_h = max(lh * 4, int(free * 0.62) if evo is not None else min(int(free * 0.4), lh * 6))
+        act_h = max(lh * 2, free - top_h)
+
+        self._top(surf, st, (m, y, W - 2 * m, top_h), evo, fs, fm, fb, lh, hide, now)
+        y += top_h
+        self.rule(surf, y, m, W)
+        y += int(lh * 0.6)
+        self._td(surf, snap.get("td"), (m, y, W - 2 * m, td_h), fs, fm, lh, hide)
+        y += td_h
+        self.rule(surf, y, m, W)
+        y += int(lh * 0.6)
+        self._activity(surf, st, (m, y, W - 2 * m, act_h + ev_h + lh), fs, fm, lh, hide, now)
+        self.rule(surf, bottom - lh * 0.4, m, W)
+        self._warnings(surf, warn, m, W, bottom + lh * 0.1 + fs, fs)
+        if not hide:
+            self._footer(surf, snap, evo, m, W, foot_y, fs, lh)
+        if ui.get("menu"):
+            self._mute_menu(surf, st, fm, fs)
+        if ui.get("help"):
+            self._help(surf, snap, fm, fs)
+
+    def _header(self, surf, snap, m, W, fm, hide, dim=False):
         y = m
+        col = gray(0.3) if dim else WHITE
+        if snap.get("panicking"):
+            state, scol = "PANIC", self.acc
+        else:
+            state, scol = ("PLAYING" if snap.get("playing") else "STOPPED"), col
         if not hide:
-            self.text(surf, "sonic-bin", m, y, fm)
-            state = "PANIC" if snap.get("panicking") else ("PLAY" if snap.get("playing") else "STOP")
-            right = f"{state}   bar {st.bar:04d}   step {st.step + 1:02d}/{st.steps:02d}"
-            self.text(surf, right, W - m, y, fm, acc if state == "PANIC" else WHITE, "tr")
-            sub = []
-            if snap.get("auto"):
-                left = snap.get("bars_left")
-                sub.append("auto" + (f"  {left} bar{'s' if left != 1 else ''} left" if left is not None else ""))
-            if snap.get("pending"):
-                sub.append(f"next bar -> {snap['pending']}")
-            if sub:
-                self.text(surf, "   ".join(sub), W - m, y + fm * 1.4, fs, gray(0.7), "tr")
+            self.text(surf, "SONIC-BIN", m, y, fm, col)
+        pw, _ = self.text(surf, "P Panic", W - m, y, fm, gray(0.3) if dim else gray(0.6), "tr")
+        self.text(surf, state, W - m - pw - fm * 2, y, fm, scol, "tr")
         y += int(fm * 1.6)
-        pg.draw.line(surf, gray(0.5), (m, y), (W - m, y), 1)
-        y += int(fm * 0.9)
+        if not dim:
+            self.rule(surf, y, m, W)
+        return y + int(fm * 0.8)
 
-        # piece info ---------------------------------------------------------------
+    def _warnings(self, surf, warn, m, W, y_bottom, fs):
+        if warn:
+            msg = "! " + "   ".join(warn)
+            self.text(surf, msg, m, y_bottom, fs, self.acc if self.accent else WHITE, "bl", maxw=W - 2 * m)
+
+    # --- population + now playing ----------------------------------------------------------
+    def _top(self, surf, st, box, evo, fs, fm, fb, lh, hide, now):
+        x, y, w, h = box
+        snap = st.snap
+        if evo is not None:
+            tw = int(w * 0.55)
+            if not hide:
+                self.text(surf, "POPULATION", x, y, fs, gray(0.55))
+            self._ancestry(surf, st.tree, evo.get("id"), (x, y + lh, tw - fs * 2, h - lh * 2.2), fs, hide)
+            if not hide and st.tree:
+                self.text(surf, "●  playing   ○  living   ·  ancestor", x, y + h - lh, max(9, fs - 2), gray(0.45),
+                          maxw=tw - fs * 2)
+            nx, nw = x + tw, w - tw
+        else:
+            nx, nw = x, w
+        if hide:
+            if evo is not None and evo.get("turn"):
+                self._progress(surf, evo["turn"], nx, y + lh * 4, nw, fs, hide)
+            return
+        self.text(surf, "NOW PLAYING", nx, y, fs, gray(0.55))
+        yy = y + lh
+        if evo is not None and not evo.get("id"):
+            self.text(surf, "pre-listening", nx, yy, fb, maxw=nw)
+            yy += int(fb * 1.4)
+            self.text(surf, "the founders are being heard before the first organism plays", nx, yy, fs,
+                      gray(0.6), maxw=nw)
+            return
+        name = evo["id"] if evo is not None else (st.piece or snap.get("piece", ""))
+        self.text(surf, name, nx, yy, fb, maxw=nw)
+        yy += int(fb * 1.4)
+        info = []
+        if evo is not None:
+            info.append(f"generation {evo.get('generation', 0)}")
+        elif snap.get("bpm"):
+            info.append(f"{snap['bpm']:g} bpm")
+        sec = snap.get("section")
+        if sec is not None and st.section is not None:
+            info.append(f"section {st.section[0] + 1}/{sec[2]} {st.section[1]}")
+        if evo is not None and evo.get("bookmarked"):
+            info.append("bookmarked")
+        self.text(surf, " · ".join(info), nx, yy, fs, gray(0.8), maxw=nw)
+        yy += lh * 1.5
+        if evo is not None:
+            if evo.get("turn"):
+                self._progress(surf, evo["turn"], nx, yy, nw, fs, hide)
+            else:
+                self.text(surf, "starting on the next bar", nx, yy, fs, gray(0.55), maxw=nw)
+        else:
+            # handwritten piece: the setlist's own clock, if it has one
+            if snap.get("auto") and snap.get("bars_left") is not None:
+                left = snap["bars_left"]
+                self.text(surf, f"auto-advance in {left} bar{'s' if left != 1 else ''}", nx, yy, fs, gray(0.7),
+                          maxw=nw)
+                yy += lh
+            if snap.get("pending"):
+                self.text(surf, f"next bar → {snap['pending']}", nx, yy, fs, gray(0.7), maxw=nw)
+
+    def _progress(self, surf, turn, x, y, w, fs, hide):
+        done, of = turn
         if not hide:
-            self.text(surf, st.piece or snap.get("piece", ""), m, y, fb)
-            sec = ""
-            if st.section is not None:
-                total = snap.get("section", (0, "", 0))
-                n = total[2] if total else 0
-                sec = f"   section {st.section[0] + 1}/{n}  {st.section[1]}"
-            info = f"seed {st.seed}   {st.bpm:g} bpm{sec}"
-            evo = snap.get("evo")
-            if evo:
-                if evo.get("id"):
-                    info = (f"generation {evo['generation']}   fitness {evo['fitness']}   "
-                            f"population {evo['population']}   born {evo['births']}"
-                            + ("   bookmarked" if evo.get("bookmarked") else ""))
-                else:
-                    info = "evolution: pre-listening the founders..."
-                if evo.get("flash"):
-                    self.text(surf, evo["flash"][:120], W - m, y + fb * 0.35, fs, acc if self.accent else WHITE, "tr")
-            self.text(surf, info, m, y + fb * 1.25, fs, gray(0.7))
-        y += int(fb * 1.25 + fs * 2.6)
+            self.text(surf, f"turn  {int(done)} of {of} bars", x, y, fs, gray(0.7), maxw=w)
+        by = int(y + fs * 1.8)
+        x1 = x + max(10, int(w - fs))
+        self.pg.draw.line(surf, gray(0.25), (x, by), (x1, by), 1)
+        frac = max(0.0, min(1.0, done / of)) if of else 0.0
+        if frac > 0:
+            self.pg.draw.line(surf, WHITE, (x, by), (int(x + frac * (x1 - x)), by), 3)
 
-        # step grid ------------------------------------------------------------------------
+    def _ancestry(self, surf, nodes, playing, box, fs, hide):
+        pg = self.pg
+        x, y, w, h = box
+        if not nodes:
+            if not hide:
+                self.text(surf, "no lineage yet", x, y + fs, fs, gray(0.4))
+            return
+        row, n_rows = tree_layout(nodes)
+        col = {g: i for i, g in enumerate(sorted({n[3] for n in nodes}))}   # gaps between generations close up
+        r = max(2, int(fs * 0.3))
+        pad = r * 2 + 2
+        sx = min(fs * 3, (w - 2 * pad) / max(1, len(col) - 1))
+        sy = min(fs * 1.3, (h - 2 * pad) / max(1, n_rows - 1)) if n_rows > 1 else 0
+        pos = {n[0]: (int(x + pad + col[n[3]] * sx), int(y + pad + row[n[0]] * sy)) for n in nodes}
+        for n in nodes:                    # second parents (crossover): a faint straight line
+            if n[2] in pos:
+                pg.draw.line(surf, gray(0.2), pos[n[2]], pos[n[0]], 1)
+        for n in nodes:                    # first parents: an elbow, down then across
+            if n[1] in pos:
+                (px, py), (cx, cy) = pos[n[1]], pos[n[0]]
+                if py != cy:
+                    pg.draw.line(surf, gray(0.45), (px, py), (px, cy), 1)
+                pg.draw.line(surf, gray(0.45), (px, cy), (cx, cy), 1)
+        for n in nodes:
+            p = pos[n[0]]
+            if n[0] == playing:
+                pg.draw.circle(surf, self.acc, p, r + 2, 0)
+            elif n[4]:
+                pg.draw.circle(surf, BLACK, p, r, 0)
+                pg.draw.circle(surf, WHITE, p, r, 1)
+            else:
+                pg.draw.circle(surf, gray(0.5), p, max(1, r // 2), 0)
+
+    # --- TouchDesigner ------------------------------------------------------------------------
+    def _td(self, surf, td, box, fs, fm, lh, hide):
+        x, y, w, h = box
+        if hide:
+            return
+        self.text(surf, "FEEDBACK FROM TOUCHDESIGNER", x, y, fs, gray(0.55), maxw=w)
+        y += lh
+        if td is None:
+            self.text(surf, "not listening (port busy, or [td] enabled = false)", x, y, fs, gray(0.5), maxw=w)
+            return
+        col = w / 3
+        fm = fm if col > fm * 10 else fs              # narrow window: smaller, so nothing is cut
+        self.text(surf, "Linked" if td.get("linked") else "Not linked", x, y, fm,
+                  WHITE if td.get("linked") else gray(0.5), maxw=col - fs)
+        on = td.get("on")
+        self.text(surf, f"Feedback {'ON' if on else 'OFF'}", x + col, y, fm, WHITE if on else gray(0.5), maxw=col - fs)
+        self.text(surf, f"Strength {td.get('coupling', 0.0):.2f}", x + 2 * col, y, fm,
+                  WHITE if on else gray(0.5), maxw=col - fs)
+        y += int(fm * 1.5)
+        self.text(surf, "C Toggle", x + col, y, fs, gray(0.45), maxw=col - fs)
+        self.text(surf, "[ ] Adjust", x + 2 * col, y, fs, gray(0.45), maxw=col - fs)
+
+    # --- sound activity ----------------------------------------------------------------------
+    def _activity(self, surf, st, box, fs, fm, lh, hide, now):
+        pg = self.pg
+        x, y, w, h = box
+        snap = st.snap
+        if not hide:
+            self.text(surf, "SOUND ACTIVITY", x, y, fs, gray(0.55))
+        gy = y + lh
+        gh = max(lh, h - lh * 2.3)
+        tension = snap.get("tension")
+        pw = w if tension is None else int(w * 0.5)
+        # pulses: one square per layer, lit by its latest onset and fading
         layers = snap.get("layers", [])
         mutes = set(snap.get("mutes", []))
-        n_rows = max(1, len(layers))
-        label_w = 0 if hide else int(W * 0.17)
-        gx0 = m + label_w
-        gw = W - m - gx0
-        steps = st.steps
-        cw = gw / steps
-        grid_bottom = int(H * 0.62)
-        rh = min((grid_bottom - y) / n_rows, cw * 0.9, H * 0.085)
-        cell_h = max(3, int(rh * 0.66))
-        gap = max(2, int(cw * 0.12))
-        for r, name in enumerate(layers):
-            ry = int(y + r * rh)
-            muted = name in mutes
-            base = 0.35 if muted else 1.0
-            if not hide:
-                fl = now - st.flash.get(r, -10)
-                lab_col = gray(base * (1.0 if fl < 0.06 else 0.75))
-                self.text(surf, f"{r}", m, ry + (cell_h - fs) // 2, fs, gray(0.5 * base))
-                self.text(surf, name + ("  (muted)" if muted else ""), m + fs * 1.6, ry + (cell_h - fs) // 2, fs, lab_col)
-            cur = st.cur.get(r)
-            prev = st.prev.get(r)
-            vmax = st.vmax.get(r, 1.0) or 1.0
-            for i in range(steps):
-                cx = int(gx0 + i * cw)
-                rect = (cx, ry, max(1, int(cw - gap)), cell_h)
-                v = 0.0
-                ghost = False
-                if cur is not None and len(cur) == steps and cur[i] > 0:
-                    v = cur[i]
-                elif prev is not None and len(prev) == steps and prev[i] > 0 and i > st.step:
-                    v, ghost = prev[i], True       # last bar's hit, not yet reached this bar
-                if v > 0:
-                    b = (0.35 + 0.65 * min(1.0, v / vmax)) * base * (0.28 if ghost else 1.0)
-                    pg.draw.rect(surf, gray(b), rect, 0)
-                else:
-                    pg.draw.rect(surf, gray(0.18 * base), rect, 1)
-        # playhead
         if layers:
-            px = int(gx0 + (st.step % steps) * cw)
-            yb = int(y + n_rows * rh)
-            pg.draw.line(surf, acc, (px, yb), (px + max(1, int(cw - gap)), yb), 1)
-            pg.draw.line(surf, acc, (px, y - 6), (px + max(1, int(cw - gap)), y - 6), 1)
-        y = int(y + n_rows * rh) + int(fs * 1.4)
-
-        # bit pattern ---------------------------------------------------------------------
-        bits = st.bits
-        if bits:
-            bx = gx0
+            cw = min(fs * 7, (pw - fs) / len(layers))
+            sq = max(4, int(min(cw * 0.5, gh * 0.45, fs * 1.4)))
+            for i, name in enumerate(layers):
+                cx = int(x + i * cw)
+                vmax = st.vmax.get(i, 1.0) or 1.0
+                b = (st.vel.get(i, 0.0) / vmax) * math.exp(-max(0.0, now - st.flash.get(i, -1e9)) / PULSE_S)
+                base = 0.4 if name in mutes else 1.0
+                rect = (cx, int(gy), sq, sq)
+                if b > 0.02:
+                    pg.draw.rect(surf, gray((0.2 + 0.8 * b) * base), rect, 0)
+                pg.draw.rect(surf, gray(0.3 * base), rect, 1)
+                if not hide:
+                    self.text(surf, name, cx, gy + sq + fs * 0.4, max(9, fs - 2), gray(0.6 * base), maxw=cw - fs * 0.5)
+        # tension: the last 60 s
+        if tension is not None:
+            tx, tw = x + pw + fs, w - pw - fs
+            ty, th = gy, max(lh, gh)
+            pg.draw.line(surf, gray(0.25), (tx, ty + th), (tx + tw, ty + th), 1)
+            if len(tension) > 1:
+                n = len(tension)
+                pts = [(max(tx, tx + tw - (n - 1 - k) * tw / 300), ty + th - max(0.0, min(1.0, v)) * th)
+                       for k, v in enumerate(tension)]
+                pg.draw.lines(surf, WHITE, False, pts, 1)
             if not hide:
-                self.text(surf, "bits", m, y, fs, gray(0.5))
-                self.text(surf, bits, m + fs * 4, y, fs, WHITE)
-            bw = min(cw, gw / max(1, len(bits)))
-            bh = max(3, int(fs * 0.8))
-            for i, c in enumerate(bits):
-                rect = (int(bx + i * bw), y + 2, max(1, int(bw - gap)), bh)
-                pg.draw.rect(surf, WHITE if c == "1" else gray(0.25), rect, 0 if c == "1" else 1)
-        y += int(fs * 1.9)
+                reg = snap.get("regulation") or ""
+                self.text(surf, "tension, last 60 s" + (f"   regulation {reg}" if reg else ""), tx, ty - lh, fs,
+                          gray(0.55), maxw=tw)
+        ev = snap.get("event")
+        if ev and not hide:
+            self.text(surf, f"Latest event: {ev[1]}  ·  {ago(ev[0])}", x, y + h - lh, fs, gray(0.8), maxw=w)
 
-        # level meters ----------------------------------------------------------------------
-        hold = snap.get("hold", (0.0, 0.0))
-        sp = max(8, int(fs * 0.75))
-        for ch, lv in enumerate(hold):
-            my = y + ch * sp
-            if not hide:
-                self.text(surf, "LR"[ch], m, my - (fs - 3) // 2 - 1, max(9, fs - 3), gray(0.5))
-            x0, x1 = gx0, W - m
-            pg.draw.line(surf, gray(0.2), (x0, my), (x1, my), 1)
-            db = 20 * math.log10(max(lv, 1e-9))
-            frac = max(0.0, min(1.0, (db + 60) / 60))
-            if frac > 0:
-                over = db > -1.5
-                pg.draw.line(surf, acc if over else WHITE, (x0, my), (int(x0 + frac * (x1 - x0)), my), 3)
-        if not hide:
-            for d in (-48, -24, -12, -6, 0):
-                tx = int(gx0 + (d + 60) / 60 * (W - m - gx0))
-                pg.draw.line(surf, gray(0.35), (tx, y + sp + 4), (tx, y + sp + 7), 1)
-                self.text(surf, f"{d}", tx, y + sp + 8, max(9, fs - 3), gray(0.4), "tr" if d == 0 else "tl")
-        y += int(sp + fs * 2.2)
+    # --- footer, overlays --------------------------------------------------------------------
+    def _footer(self, surf, snap, evo, m, W, y, fs, lh):
+        if evo is not None and evo.get("id"):
+            col = (W - 2 * m) / 4
+            for i, s in enumerate(("+ Like", "− Dislike", "B Bookmark", "0 Return")):
+                self.text(surf, s, m + i * col, y - lh, fs, gray(0.75), "bl", maxw=col - fs)
+        self.text(surf, "Space Play/stop", m, y, fs, gray(0.6), "bl")
+        self.text(surf, "? Help", W - m, y, fs, gray(0.6), "br")
 
-        # cybernetics panel (pieces that listen to themselves) ------------------------------
-        cyb = snap.get("cyber")
-        if cyb:
-            ph = int(H * 0.17)
-            self._cyber_panel(surf, cyb, (m, y, W - 2 * m, ph), hide, fs, acc)
-            y += ph + int(fs * 1.0)
-
-        # scope + spectrum ---------------------------------------------------------------------
-        warn = [] if hide else (snap.get("warn") or [])
-        foot = 0 if hide else int(fs * (3.6 if warn else 2.2))
-        sy0, sy1 = y, H - m - foot
-        if sy1 - sy0 > 20:
-            mid = W // 2
-            self._scope(surf, st, (m, sy0, mid - m - m // 2, sy1 - sy0), hide, fs)
-            self._spectrum(surf, st, (mid + m // 2, sy0, W - m - mid - m // 2, sy1 - sy0), hide, fs)
-
-        # footer -------------------------------------------------------------------------------
-        if not hide:
-            fy = H - m
-            pieces = snap.get("pieces", [])
-            x = m
-            slot = snap.get("slot")
-            if snap.get("evo"):
-                ev = snap["evo"]
-                pieces = []
-                line = ev.get("event") or ""
-                if ev.get("taste") and ev.get("taste_pred") is not None and not ev["taste"].startswith("no votes"):
-                    line = f"taste: {ev['taste']}   (this one: {ev['taste_pred']:.0%})"
-                    if not ev.get("taste_weight"):
-                        line += "   not steering yet"
-                self.text(surf, ("evolving   " + line)[:120], m, fy, fs, gray(0.55), "bl")
-            for i, p in enumerate(pieces[:9]):
-                current = (i == slot) if slot is not None else (p == st.piece)
-                col = WHITE if current else gray(0.45)
-                w, _ = self.text(surf, f"{i + 1} {p}", x, fy, fs, col, "bl")
-                x += w + fs * 2
-            self.text(surf, snap.get("osc", "")[:90], W - m, fy, fs, gray(0.4), "br")
-            if warn:
-                # notes / errors get their own line above the footer, cut to fit the width
-                msg = warn[0]
-                maxw = W - 2 * m
-                while msg and self.font(fs).size(msg)[0] > maxw:
-                    msg = msg[:-4] + "…"
-                self.text(surf, msg, W - m, fy - int(fs * 1.4), fs, acc if self.accent else WHITE, "br")
-
-        if ui.get("menu"):
-            self._mute_menu(surf, st, fm, fs, acc)
-
-    def _scope(self, surf, st, box, hide, fs):
-        pg = self.pg
-        x, y, w, h = box
-        pg.draw.rect(surf, gray(0.3), box, 1)
-        if not hide:
-            self.text(surf, "scope 21 ms", x + 4, y + 3, max(9, fs - 3), gray(0.4))
-        n = 1024
-        sc = st.scope[-n:]
-        cols = max(2, w - 2)
-        k = max(1, n // cols)
-        cols = n // k
-        cy = y + h / 2
-        amp = h / 2 - 2
-        for ch, col in ((1, gray(0.45)), (0, WHITE)):
-            seg = sc[:cols * k, ch].reshape(cols, k)
-            lo, hi = seg.min(axis=1), seg.max(axis=1)
-            xs = x + 1 + np.arange(cols) * (w - 2) / cols
-            pts = np.empty((cols * 2, 2))
-            pts[0::2, 0] = xs
-            pts[1::2, 0] = xs
-            pts[0::2, 1] = cy - np.clip(hi, -1, 1) * amp
-            pts[1::2, 1] = cy - np.clip(lo, -1, 1) * amp
-            pg.draw.lines(surf, col, False, pts.tolist(), 1)
-
-    def _spectrum(self, surf, st, box, hide, fs):
-        pg = self.pg
-        x, y, w, h = box
-        pg.draw.rect(surf, gray(0.3), box, 1)
-        sr = st.sr
-        N = 2048
-        mono = st.scope[-N:].astype(np.float64).mean(axis=1)
-        if self._spec_map is None or self._spec_map[0] != (w, sr):
-            win = np.hanning(N)
-            cols = max(2, w - 2)
-            f = 20.0 * (sr / 2 / 20.0) ** (np.arange(cols + 1) / cols)
-            b = np.clip((f / sr * N).astype(int), 1, N // 2)
-            self._spec_map = ((w, sr), win, b, f)
-        _, win, b, f = self._spec_map
-        mag = np.abs(np.fft.rfft(mono * win)) / (N / 4)
-        db = 20 * np.log10(np.maximum(mag, 1e-9))
-        # loudest bin in each pixel column's frequency range (log scale, 20 Hz - Nyquist)
-        cm = np.maximum.reduceat(db, b[:-1])
-        vals = np.clip((cm + 110) / 100, 0, 1)
-        xs = x + 1 + np.arange(len(vals)) * (w - 2) / len(vals)
-        ys = y + h - 1 - vals * (h - 2)
-        pg.draw.lines(surf, WHITE, False, np.column_stack([xs, ys]).tolist(), 1)
-        # frequency ticks (16 kHz marks the reduced-level zone)
-        for fq, lab in ((100, "100"), (1000, "1k"), (10000, "10k"), (16000, "16k")):
-            if fq >= sr / 2:
-                continue
-            tx = x + 1 + math.log(fq / 20.0) / math.log(sr / 2 / 20.0) * (w - 2)
-            pg.draw.line(surf, gray(0.3), (tx, y + h - 4), (tx, y + h - 1), 1)
-            if not hide:
-                self.text(surf, lab, tx + 2, y + h - 3, max(9, fs - 3), gray(0.4), "bl")
-        if not hide:
-            self.text(surf, "spectrum", x + 4, y + 3, max(9, fs - 3), gray(0.4))
-
-    def _cyber_panel(self, surf, cyb, box, hide, fs, acc):
-        """Sensors (bar + target band), effectors (small bars), 60 s tension line with step changes."""
-        pg = self.pg
-        x, y, w, h = box
-        small = max(9, fs - 3)
-        colw = w // 3
-        # sensors
-        sens = cyb.get("sensors", {})
-        tg = cyb.get("targets", {})
-        names = list(sens)
-        rowh = h / max(1, len(names))
-        lab = 0 if hide else int(fs * 6)
-        for i, name in enumerate(names):
-            ry = int(y + i * rowh + rowh / 2)
-            if not hide:
-                self.text(surf, name, x, ry - small // 2 - 1, small, gray(0.55))
-            x0, x1 = x + lab, x + colw - fs
-            pg.draw.line(surf, gray(0.2), (x0, ry), (x1, ry), 1)
-            v = max(0.0, min(1.0, sens[name]))
-            pg.draw.line(surf, WHITE, (x0, ry), (int(x0 + v * (x1 - x0)), ry), 3)
-            if name in tg:
-                t, tol = tg[name]
-                a, b = int(x0 + max(0, t - tol) * (x1 - x0)), int(x0 + min(1, t + tol) * (x1 - x0))
-                inside = abs(v - t) <= tol
-                col = gray(0.7) if inside else acc
-                pg.draw.line(surf, col, (a, ry - 5), (a, ry + 5), 1)
-                pg.draw.line(surf, col, (b, ry - 5), (b, ry + 5), 1)
-                pg.draw.line(surf, col, (a, ry - 5), (b, ry - 5), 1)
-        # effectors
-        effs = cyb.get("effectors", {})
-        ex = x + colw
-        n = max(1, len(effs))
-        rowh2 = h / n
-        lab2 = 0 if hide else int(fs * 8)
-        for i, (name, v) in enumerate(effs.items()):
-            ry = int(y + i * rowh2 + rowh2 / 2)
-            if not hide:
-                self.text(surf, name[:14], ex, ry - small // 2 - 1, small, gray(0.55))
-            x0, x1 = ex + lab2, ex + colw - fs
-            pg.draw.rect(surf, gray(0.25), (x0, ry - 2, x1 - x0, 5), 1)
-            pg.draw.rect(surf, gray(0.8), (x0, ry - 2, max(1, int(v * (x1 - x0))), 5), 0)
-        # tension over the last 60 s
-        tx, tw = x + 2 * colw, colw
-        pg.draw.rect(surf, gray(0.3), (tx, y, tw, h), 1)
-        ten = cyb.get("tension", [])
-        if len(ten) > 1:
-            pts = [(tx + 1 + (tw - 2) * (1 - (len(ten) - 1 - k) * 0.2 / 60), y + h - 2 - v * (h - 4))
-                   for k, v in enumerate(ten)]
-            pts = [(max(tx + 1, px), py) for px, py in pts]
-            pg.draw.lines(surf, WHITE, False, pts, 1)
-        for ago in cyb.get("marks", []):
-            mx = int(tx + tw - 1 - ago / 60 * (tw - 2))
-            pg.draw.line(surf, acc, (mx, y + 1), (mx, y + h - 2), 1)
-        if not hide:
-            state = "FROZEN" if cyb.get("frozen") else ("RESET" if cyb.get("resetting") else "")
-            self.text(surf, "tension 60 s" + (f"   {state}" if state else ""), tx + 4, y + 3, small, gray(0.5))
-            last = cyb.get("last", "")
-            if last:
-                self.text(surf, last[:int(tw / (small * 0.62))], tx + 4, y + h - small - 3, small, gray(0.5))
-
-    def _mute_menu(self, surf, st, fm, fs, acc):
-        pg = self.pg
+    def _box(self, surf, bw, bh):
         W, H = surf.get_size()
+        bw, bh = min(bw, W - 8), min(bh, H - 8)
+        bx, by = (W - bw) // 2, (H - bh) // 2
+        self.pg.draw.rect(surf, BLACK, (bx, by, bw, bh), 0)
+        self.pg.draw.rect(surf, WHITE, (bx, by, bw, bh), 1)
+        return bx, by, bw, bh
+
+    def _help(self, surf, snap, fm, fs):
+        W, H = surf.get_size()
+        evo = snap.get("evo") is not None
+        rows = [("Space", "play / stop", True), ("P", "panic: fade everything out", True),
+                ("+  −", "like / dislike the organism playing", evo), ("B", "bookmark it", evo),
+                ("0", "return to the last bookmark", evo),
+                ("C", "TouchDesigner feedback on / off", True), ("[  ]", "feedback strength down / up", True),
+                ("Z", "freeze self-regulation (again: release)", True),
+                ("X", "reset self-regulation to its defaults", True),
+                ("1-9", "play setlist piece (next bar)", not evo), ("←  →", "previous / next section", not evo),
+                ("R", "new seed", not evo), ("A", "auto-advance through the setlist", not evo),
+                ("M", "mute layers", not evo),
+                ("F", "fullscreen", True), ("H", "hide text", True), ("?", "this help", True), ("Esc", "quit", True)]
+        lh = int(fs * 1.55)
+        pieces = snap.get("pieces") or []
+        bw = int(max(W * 0.6, fs * 46))
+        plines = ["  ".join(f"{i + 1}{'*' if i == snap.get('slot') else ''} {p}" for i, p in enumerate(pieces[j:j + 5], j))
+                  for j in range(0, min(9, len(pieces)), 5)]
+        bh = int(fs * 2 + fm * 2 + (len(rows) + (len(plines) + 0.5 if plines else 0)) * lh + fs)
+        bx, by, bw, bh = self._box(surf, bw, bh)
+        self.text(surf, "HELP", bx + fs, by + fs, fm)
+        self.text(surf, "? or Esc to close", bx + bw - fs, by + fs, fs, gray(0.5), "tr")
+        yy = by + fs + fm * 2
+        kw = fs * 6
+        for key, what, on in rows:
+            c = WHITE if on else gray(0.4)
+            self.text(surf, key, bx + fs, yy, fs, c)
+            self.text(surf, what + ("" if on else "   (handwritten pieces only)" if evo else "   (evolve only)"),
+                      bx + fs + kw, yy, fs, c, maxw=bw - kw - fs * 2)
+            yy += lh
+        yy += lh * 0.5
+        for i, line in enumerate(plines):
+            self.text(surf, ("setlist " if i == 0 else "") + line, bx + fs + (0 if i == 0 else kw), yy, fs, gray(0.6),
+                      maxw=bw - fs * 2)
+            yy += lh
+
+    def _mute_menu(self, surf, st, fm, fs):
         layers = st.snap.get("layers", [])
         mutes = set(st.snap.get("mutes", []))
-        bw = int(W * 0.34)
-        bh = int(fm * 3 + (len(layers) + 2) * fs * 1.6)
-        bx, by = (W - bw) // 2, (H - bh) // 2
-        pg.draw.rect(surf, BLACK, (bx, by, bw, bh), 0)
-        pg.draw.rect(surf, WHITE, (bx, by, bw, bh), 1)
+        W, _ = surf.get_size()
+        bx, by, bw, bh = self._box(surf, int(W * 0.34), int(fm * 3 + (len(layers) + 2) * fs * 1.6))
         self.text(surf, "MUTE", bx + fs, by + fs, fm)
         yy = by + fs + fm * 1.8
         for i, name in enumerate(layers[:9]):
@@ -520,7 +524,7 @@ def main(to_gui, from_gui, cfg: dict, max_frames: int | None = None):
     pygame.mouse.set_visible(not full)
     rend = Renderer(cfg.get("accent", ""))
     st = GuiState()
-    ui = {"hide": False, "menu": False}
+    ui = {"hide": False, "menu": False, "help": False}
     clock = pygame.time.Clock()
     fps = int(cfg.get("fps", 60))
     parent = os.getppid()
@@ -539,7 +543,8 @@ def main(to_gui, from_gui, cfg: dict, max_frames: int | None = None):
         script.append((float(t), name))
     shots_dir = os.environ.get("SONICBIN_GUI_SHOTS")
     shots = [(t + 0.3, f"{i:02d}_{name}") for i, (t, name) in enumerate(script)] if shots_dir else []
-    keymap = {"space": pygame.K_SPACE, "esc": pygame.K_ESCAPE, "left": pygame.K_LEFT, "right": pygame.K_RIGHT}
+    keymap = {"space": pygame.K_SPACE, "esc": pygame.K_ESCAPE, "left": pygame.K_LEFT, "right": pygame.K_RIGHT,
+              "help": pygame.K_SLASH}
     t_start = time.perf_counter()
 
     frames = 0
@@ -549,7 +554,8 @@ def main(to_gui, from_gui, cfg: dict, max_frames: int | None = None):
         while script and now - t_start >= script[0][0]:
             name = script.pop(0)[1]
             key = keymap.get(name) or pygame.key.key_code(name)
-            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode=name))
+            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key, mod=0,
+                                                 unicode="?" if name == "help" else name))
         # 1. messages from the engine (never block)
         last_snap = None
         for _ in range(20000):
@@ -564,6 +570,8 @@ def main(to_gui, from_gui, cfg: dict, max_frames: int | None = None):
                 st.on_osc(item[1], item[2], now)
             elif item[0] == "snap":
                 last_snap = item[1]
+            elif item[0] == "tree":
+                st.on_tree(item[1])
             elif item[0] == "quit":
                 running = False
         if last_snap is not None:
@@ -587,10 +595,15 @@ def main(to_gui, from_gui, cfg: dict, max_frames: int | None = None):
                         if digit < len(layers):
                             name = layers[digit]
                             send(("mute", name, name not in set(st.snap.get("mutes", []))))
-                    elif k in (pygame.K_m, pygame.K_ESCAPE):
+                        continue
+                    if k in (pygame.K_m, pygame.K_ESCAPE):
                         ui["menu"] = False
-                    continue
-                if k == pygame.K_ESCAPE:
+                        continue
+                if ev.unicode == "?" or k == pygame.K_SLASH:
+                    ui["help"] = not ui["help"]
+                elif k == pygame.K_ESCAPE and ui["help"]:
+                    ui["help"] = False
+                elif k == pygame.K_ESCAPE:
                     send(("quit",))
                     running = False
                 elif k == pygame.K_SPACE:

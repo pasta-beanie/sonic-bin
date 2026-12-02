@@ -6,18 +6,19 @@ two bounded queues, and the main side only ever uses non-blocking calls; if
 the window stops reading, messages are dropped, never waited on.
 
 to_gui:   ("osc", address, args)   events, delivered at the moment they are heard
-          ("snap", dict)           ~30 Hz status snapshot (meters, scope samples, state)
+          ("snap", dict)           ~30 Hz compact status (Session.snapshot)
+          ("tree", nodes)          the bounded ancestry slice, only when it changes (and every 10 s)
           ("quit",)
 from_gui: ("play_toggle",) ("panic",) ("seed",) ("piece", index) ("section", +1|-1)
-          ("mute", layer_name, on) ("quit",)
+          ("mute", layer_name, on) ("auto",) ("vote", +1|-1) ("bookmark",) ("back",)
+          ("freeze",) ("reset",) ("td", "toggle"|"up"|"down") ("quit",)
 """
 from __future__ import annotations
 
 import multiprocessing as mp
 import queue
 
-FORWARD = {"/sonicbin/onset", "/sonicbin/step", "/sonicbin/section", "/sonicbin/bits",
-           "/sonicbin/cut", "/sonicbin/piece", "/sonicbin/freq"}
+FORWARD = {"/sonicbin/onset", "/sonicbin/section", "/sonicbin/cut", "/sonicbin/piece"}
 
 
 def _gui_entry(to_gui, from_gui, gui_cfg):

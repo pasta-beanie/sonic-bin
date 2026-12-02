@@ -446,43 +446,94 @@ class Session:
         self.pump.listeners.append(self.gui.on_event)
 
     def snapshot(self, warn: list[str]) -> dict:
+        """The window's compact status, ~30 times a second (the ancestry slice goes separately,
+        only when it changes: see tree_message)."""
         e = self.engine
         p = e.piece
-        med, _ = self.stream.load_stats()
         sec = None
         if p is not None and p.sections:
             sec = (e.sec_idx, p.sections[e.sec_idx][0], len(p.sections))
+        cyb = self.cyber_snapshot()
+        cp = getattr(self, "coupling", None)
+        evo = None
+        if self.evo is not None:
+            ev = self.evo
+            st = ev._state()
+            evo = {"ready": ev.ready, "id": ev.current,
+                   "generation": ev._lineage().get(ev.current, {}).get("generation", 0) if ev.current else 0,
+                   "turn": ev.turn(), "bookmarked": ev.current in st.get("bookmarks", [])}
         return {
             "piece": p.name if p else self.piece_name,
-            "seed": p.seed if p else self.seed,
             "bpm": e.transport.bpm if e.transport else 0.0,
             "playing": e.playing and not e.panicking,
             "panicking": e.panicking,
-            "steps_per_bar": p.steps_per_bar if p else 16,
             "layers": [l.name for l in p.layers] if p else [],
             "mutes": sorted(e.mutes),
             "section": sec,
             "pending": e.pending.name if e.pending is not None and e.pending.name != (p.name if p else None)
                        else None,
-            "pieces": self.pieces(),
+            "pieces": self.pieces() if self.evo is None else [],
             "slot": self.slot,
             "auto": self.auto,
             "bars_left": self.bars_left(),
-            "hold": (e.bus.hold_l, e.bus.hold_r),
-            "rms": (e.bus.rms_l, e.bus.rms_r),
             "warn": warn,
-            "xruns": self.stream.xruns,
-            "cpu": med,
-            "device": self.stream.device_name,
-            "osc": (f"osc {self.cfg['osc']['host']}:{self.cfg['osc']['port']}"
-                    + (f" / {self.pump.osc.mirror_port}" if self.pump and self.pump.osc and self.pump.osc.mirror else "")
-                    if self.pump and self.pump.osc else "osc off")
-                   + (f"   {self.coupling.label()}" if getattr(self, "coupling", None) else ""),
-            "scope": e.bus.scope_tail(2048).tobytes(),
-            "cyber": self.cyber_snapshot(),
-            "evo": self.evo.snapshot() if self.evo is not None else None,
-            "sr": self.sr,
+            "evo": evo,
+            "td": {k: cp.state()[k] for k in ("linked", "on", "coupling")} if cp is not None else None,
+            "tension": list(cyb.get("tension", [])) if cyb else None,
+            "regulation": ("frozen" if cyb.get("frozen") else "resetting" if cyb.get("resetting") else "")
+                          if cyb else "",
+            "event": self.latest_event(cyb),
         }
+
+    def tree_message(self, now: float):
+        """("tree", nodes) for the window when the ancestry slice changed (and every 10 s, in
+        case a message was dropped); else None."""
+        if self.evo is None:
+            return None
+        nodes = self.evo.tree_view()
+        sent = getattr(self, "_tree_sent", (None, 0.0))
+        if nodes is sent[0] and now - sent[1] < 10.0:
+            return None
+        self._tree_sent = (nodes, now)
+        return ("tree", nodes)
+
+    @staticmethod
+    def _plain_event(src: str, text: str) -> str | None:
+        """The window's wording for a regulator or TD-loop note; None = not worth showing."""
+        if src == "cyber":
+            if text.startswith("step change: "):
+                return "regulator " + text[len("step change: "):].split(" (")[0]
+            if text.startswith("settled: "):
+                return text.split(" back in its band")[0] + " back in its band"
+            if text.startswith(("damped", "freeze", "reset")):
+                return text.split(":")[0]
+            return None
+        if text.startswith("TD loop "):
+            return "feedback " + text[len("TD loop "):]
+        if text.startswith("coupling "):
+            return "feedback strength " + text[len("coupling "):]
+        return text.split(":")[0]
+
+    def latest_event(self, cyb: dict | None) -> tuple | None:
+        """(seconds ago, text): the newest of the evolution's, the regulators' and the TD loop's
+        events. Notes from the other two carry no time, so a note is dated when it first appears."""
+        now = time.time()
+        seen = self.__dict__.setdefault("_ev_seen", {})
+        found = []
+        cp = getattr(self, "coupling", None)
+        for src, text in (("cyber", (cyb or {}).get("last", "")), ("td", cp.log[-1] if cp is not None and cp.log else "")):
+            if not text:
+                continue
+            if src not in seen or seen[src][0] != text:
+                seen[src] = (text, now, self._plain_event(src, text))
+            if seen[src][2]:
+                found.append((seen[src][1], seen[src][2]))
+        if self.evo is not None and self.evo.event:
+            found.append(self.evo.event)
+        if not found:
+            return None
+        t, text = max(found, key=lambda x: x[0])
+        return (round(now - t, 1), text)
 
     # --- audio watchdog ----------------------------------------------------------
     def watchdog(self):
@@ -754,6 +805,9 @@ def run(argv: list[str]) -> int:
                 last_poll = now
             warn = sess.check()
             if sess.gui is not None and gui_was_alive and now - last_snap > 1 / 30:
+                tree = sess.tree_message(now)
+                if tree is not None:
+                    sess.gui.send(tree)
                 sess.gui.send(("snap", sess.snapshot(warn)))
                 last_snap = now
             if now - last_line > 0.1:

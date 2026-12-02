@@ -240,6 +240,40 @@ class TestLiveEvolution(unittest.TestCase):
         gid = self.evo.current
         self.assertEqual(msgs, [("vote", gid, 1), ("vote", gid, -1), ("bookmark", gid)])
 
+    def test_turn_progress_follows_the_lifetime_and_votes(self):
+        e = self.sess.engine
+        self.evo.poll()
+        self.assertIsNone(self.evo.turn())                  # chosen, not sounding yet
+        for _ in range(40):
+            e.render(512)
+        self.evo.poll()
+        done, of = self.evo.turn()
+        self.assertEqual(of, self.evo.lifetime)            # the form-dependent lifetime poll() ends it by
+        self.assertTrue(0 <= done <= of)
+        self.evo.vote(+1)
+        self.assertEqual(self.evo.turn()[1], of + 16)      # a like makes the turn longer
+        self.evo.vote(-1)
+        self.assertLessEqual(self.evo.turn()[1], int(done) + 2)   # a dislike cuts it short
+
+
+class TestTreeSlice(unittest.TestCase):
+    def test_recent_is_bounded_newest_first_and_skips_rejected(self):
+        from sonic_bin.evo.tree import recent
+
+        def r(gid, parent, born, status, parent2=""):
+            return {"id": gid, "parent": parent, "parent2": parent2, "gen": born, "born": born, "status": status}
+        rs = [r("a", "", 0, "archived"), r("b", "a", 1, "archived"), r("c", "b", 2, "archived"),
+              r("d", "c", 3, "alive", parent2="a"), r("e", "c", 4, "alive"), r("x", "c", 5, "rejected"),
+              r("old", "", 0.5, "archived")]
+        full = recent(rs, playing="old")
+        self.assertNotIn("x", [n[0] for n in full])
+        self.assertIn(["old", "", "", 0.5, False], full)    # the playing organism always shows
+        self.assertEqual([n[0] for n in full], sorted([n[0] for n in full], key=lambda g: [q for q in rs if q["id"] == g][0]["born"]))
+        small = recent(rs, limit=3)
+        self.assertEqual({n[0] for n in small}, {"c", "d", "e"})   # the living, then the nearest ancestors
+        self.assertEqual([n for n in small if n[0] == "c"][0][1], "")      # its parent is cut off: a root
+        self.assertEqual([n for n in small if n[0] == "d"][0][4], True)
+
 
 if __name__ == "__main__":
     unittest.main()
