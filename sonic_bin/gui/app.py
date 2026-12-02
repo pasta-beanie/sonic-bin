@@ -5,7 +5,7 @@ accent. One glance: which organism plays and where it came from, how far its
 turn has gone, whether TouchDesigner is feeding back, what the sound is doing,
 and the latest thing that happened. Everything else lives behind ? (help).
 
-Keys: Space play/stop · P panic · + / - like / dislike · N next · B bookmark · 0 return ·
+Keys: Space play/stop · P panic · + / - like / dislike · N next · T training · B bookmark · 0 return ·
       C TD feedback on/off · [ ] feedback strength · Z freeze · X reset regulation ·
       1-9 piece · <- -> section · R new seed · A auto-advance · M mute menu
       (handwritten pieces) · F fullscreen · H hide text · ? help · Esc quit
@@ -236,7 +236,9 @@ class Renderer:
         if not hide:
             self.text(surf, "SONIC-BIN", m, y, fm, col)
         pw, _ = self.text(surf, "P Panic", W - m, y, fm, gray(0.3) if dim else gray(0.6), "tr")
-        self.text(surf, state, W - m - pw - fm * 2, y, fm, scol, "tr")
+        sw, _ = self.text(surf, state, W - m - pw - fm * 2, y, fm, scol, "tr")
+        if (snap.get("evo") or {}).get("training"):
+            self.text(surf, "TRAINING", W - m - pw - sw - fm * 4, y, fm, col if dim else self.acc, "tr")
         y += int(fm * 1.6)
         if not dim:
             self.rule(surf, y, m, W)
@@ -437,7 +439,8 @@ class Renderer:
         W, H = surf.get_size()
         evo = snap.get("evo") is not None
         rows = [("Space", "play / stop", True), ("P", "panic: fade everything out", True),
-                ("+  −", "like / dislike the organism playing", evo), ("N", "next: move on at the next bar, no vote", evo), ("B", "bookmark it", evo),
+                ("+  −", "like / dislike the organism playing", evo), ("N", "next: move on at the next bar, no vote", evo),
+                ("T", "training mode: short turns, unheard organisms first", evo), ("B", "bookmark it", evo),
                 ("0", "return to the last bookmark", evo),
                 ("C", "TouchDesigner feedback on / off", True), ("[  ]", "feedback strength down / up", True),
                 ("Z", "freeze self-regulation (again: release)", True),
@@ -630,6 +633,8 @@ def main(to_gui, from_gui, cfg: dict, max_frames: int | None = None):
                     send(("bookmark",))
                 elif k == pygame.K_n:
                     send(("next",))
+                elif k == pygame.K_t:
+                    send(("training",))
                 elif k in (pygame.K_0, pygame.K_KP0):
                     send(("back",))
                 elif k == pygame.K_z:

@@ -10,7 +10,7 @@ to_gui:   ("osc", address, args)   events, delivered at the moment they are hear
           ("tree", nodes)          the bounded ancestry slice, only when it changes (and every 10 s)
           ("quit",)
 from_gui: ("play_toggle",) ("panic",) ("seed",) ("piece", index) ("section", +1|-1)
-          ("mute", layer_name, on) ("auto",) ("vote", +1|-1) ("next",) ("bookmark",) ("back",)
+          ("mute", layer_name, on) ("auto",) ("vote", +1|-1) ("next",) ("training",) ("bookmark",) ("back",)
           ("freeze",) ("reset",) ("td", "toggle"|"up"|"down") ("quit",)
 """
 from __future__ import annotations

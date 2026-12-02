@@ -435,6 +435,8 @@ class Session:
             self.evo.bookmark()
         elif op == "next" and self.evo is not None:
             self.evo.skip()
+        elif op == "training" and self.evo is not None:
+            self.evo.toggle_training()
         elif op == "back" and self.evo is not None:
             self.evo.back()
         elif op == "quit":
@@ -463,7 +465,7 @@ class Session:
             st = ev._state()
             evo = {"ready": ev.ready, "id": ev.current,
                    "generation": ev._lineage().get(ev.current, {}).get("generation", 0) if ev.current else 0,
-                   "turn": ev.turn(), "bookmarked": ev.current in st.get("bookmarks", [])}
+                   "turn": ev.turn(), "bookmarked": ev.current in st.get("bookmarks", []), "training": ev.training}
         return {
             "piece": p.name if p else self.piece_name,
             "bpm": e.transport.bpm if e.transport else 0.0,
@@ -739,7 +741,7 @@ def run(argv: list[str]) -> int:
     keys = Keys(enabled=not args.no_keys)
     print()
     if sess.evo is not None:
-        print("sonic-bin evolve — +: like   -: dislike   n: next   b: bookmark   0: back to bookmark   space: play/stop   p: panic   z/x: freeze/reset   c: TD loop   [ ]: coupling   esc/q: quit")
+        print("sonic-bin evolve — +: like   -: dislike   n: next   t: training   b: bookmark   0: back to bookmark   space: play/stop   p: panic   z/x: freeze/reset   c: TD loop   [ ]: coupling   esc/q: quit")
     else:
         print("sonic-bin — space: play/stop   p: panic   r: new seed   1-9: piece   arrows: section   a: auto-advance   z: freeze   x: reset   c: TD loop   [ ]: coupling   esc/q: quit")
     print(f"output: {sess.stream.device_name}  ({1000 * sess.stream.output_latency_samples / sess.sr:.1f} ms latency)")
@@ -776,6 +778,8 @@ def run(argv: list[str]) -> int:
                 sess.evo.bookmark()
             elif k == "n" and sess.evo is not None:
                 sess.evo.skip()
+            elif k == "t" and sess.evo is not None:
+                sess.evo.toggle_training()
             elif k == "0" and sess.evo is not None:
                 sess.evo.back()
             elif k == "z":

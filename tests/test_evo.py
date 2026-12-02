@@ -306,6 +306,26 @@ class TestLiveEvolution(unittest.TestCase):
         self.evo.poll()
         self.assertNotEqual(self.evo.current, gid)
 
+    def test_training_mode_auditions_unheard_organisms_briefly(self):
+        from sonic_bin.evo.live import TRAINING_BARS
+        e = self.sess.engine
+        self.evo.poll()
+        first = self.evo.current
+        self.evo.toggle_training()
+        for _ in range(40):
+            e.render(512)
+        self.evo.poll()
+        self.assertLessEqual(self.evo.lifetime, max(TRAINING_BARS, e.cur_bar - self.evo.started_bar + 1))
+        self.evo.vote(+1)
+        self.assertLessEqual(self.evo.turn()[1], TRAINING_BARS)      # a like rates, it does not extend
+        heard = {first}
+        for _ in range(2):                                         # the other two living, each heard once
+            nxt = self.evo.choose(exclude=self.evo.current)
+            self.assertNotIn(nxt, heard)
+            self.evo.play(nxt, "next")
+            heard.add(nxt)
+            self.assertEqual(self.evo.lifetime, TRAINING_BARS)
+
 
 class TestTreeSlice(unittest.TestCase):
     def test_recent_is_bounded_newest_first_and_skips_rejected(self):

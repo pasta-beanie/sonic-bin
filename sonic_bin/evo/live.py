@@ -31,6 +31,7 @@ log = logging.getLogger("sonic-bin")
 LIVE_DEFAULTS = {"lifetime_bars": 32, "xrun_limit": 3}
 LIFETIME_RANGE = (16, 48)        # bars; an organism with a form plays 1-2 whole passes of it within this
 TENSION_EVERY_S = 0.5            # how often the live score samples tension over a turn
+TRAINING_BARS = 8                # training mode (T): a short audition per organism
 
 
 def lifetime_bars(g: dict, default: int) -> int:
@@ -91,6 +92,7 @@ class Evolution:
         self._view = (None, None)        # (key, nodes) cache of the window's ancestry slice
         self.ready = False
         self._pending_id = None
+        self.training = False            # T: rate quickly; unheard organisms first, short turns
         self.tree = None                 # TreeEmitter: the lineage as OSC for the TouchDesigner tree
 
     def _tree(self):
@@ -174,7 +176,7 @@ class Evolution:
         if not living:
             return None
         fresh = [g for g in living if g not in self.played]
-        if fresh and self.rng.random() < 0.5:
+        if fresh and (self.training or self.rng.random() < 0.5):
             return max(fresh, key=lambda g: lin.get(g, {}).get("born", 0))      # newest offspring gets a turn
         pred = (st.get("taste") or {}).get("pred", {})
         tw = (st.get("taste") or {}).get("weight", 0.0)
@@ -209,7 +211,7 @@ class Evolution:
         self.current = gid
         self.played.add(gid)
         self.started_bar = None
-        self.lifetime = lifetime_bars(g, self.cfg["lifetime_bars"])
+        self.lifetime = TRAINING_BARS if self.training else lifetime_bars(g, self.cfg["lifetime_bars"])
         self.tensions, self._t_sample = [], 0.0
         self.xruns0 = self.sess.stream.xruns
         self.inq.put(("playing", gid))
@@ -324,13 +326,25 @@ class Evolution:
         if self.tree is not None:
             self.tree.vote(self.current, d)
         if d > 0:
-            self.lifetime += 16
+            if not self.training:                  # in training a like is a rating, not "play more"
+                self.lifetime += 16
             self.event = (time.time(), f"liked {self.current}: it stays longer")
         else:
             if self.started_bar is not None:
                 self.lifetime = min(self.lifetime, self.sess.engine.cur_bar - self.started_bar + 2)
             self.event = (time.time(), f"disliked {self.current}: it leaves soon")
         log.info("evolution: vote %+d for %s", d, self.current)
+
+    def toggle_training(self):
+        """T: training mode on/off. On: every turn is a short audition of an organism not heard
+        yet this session (newest first), and + rates without extending the turn."""
+        self.training = not self.training
+        if self.training and self.started_bar is not None:
+            done = self.sess.engine.cur_bar - self.started_bar
+            self.lifetime = min(self.lifetime, max(done + 1, TRAINING_BARS))
+        self.event = (time.time(), "training mode " + ("on: short turns, unheard organisms first"
+                                                       if self.training else "off"))
+        log.info("evolution: training mode %s", "on" if self.training else "off")
 
     def skip(self):
         """N (next): move on at the next bar line, without a vote. Liking something and wanting
