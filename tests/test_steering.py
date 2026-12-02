@@ -253,5 +253,22 @@ class TestFeedbackDelay(unittest.TestCase):
         self.assertLess(moved, 1.5 * steady)            # a jump of 0.06 s used to step the waveform
 
 
+class TestClipRatings(unittest.TestCase):
+    def test_page_ratings_become_the_users_votes_and_skips_count_for_nothing(self):
+        import json
+        from sonic_bin.evo.clips import ingest
+        from sonic_bin.evo.review import take_inbox
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            (tmp / "r").mkdir()
+            for gid, v in (("g1", 1), ("g2", -1), ("g3", 0)):
+                (tmp / "r" / f"{gid}.json").write_text(json.dumps({"v": v, "t": 1}))
+            self.assertEqual(ingest(tmp / "r", tmp), {"like": 1, "dislike": 1, "skip": 1})
+            got = sorted((m[1], m[2], m[3]) for m in take_inbox(tmp))
+            self.assertEqual(got, [("g1", 1, "user"), ("g2", -1, "user")])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()
