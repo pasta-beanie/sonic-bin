@@ -254,6 +254,11 @@ class TestFeedbackDelay(unittest.TestCase):
 
 
 class TestClipRatings(unittest.TestCase):
+    def test_the_least_certain_organisms_come_first(self):
+        from sonic_bin.evo.clips import by_uncertainty
+        p = {"sure_like": 0.95, "sure_dislike": 0.05, "unsure": 0.52, "leaning": 0.7}
+        self.assertEqual(by_uncertainty(list(p), p.get), ["unsure", "leaning", "sure_like", "sure_dislike"])
+
     def test_page_ratings_become_the_users_votes_and_skips_count_for_nothing(self):
         import json
         from sonic_bin.evo.clips import ingest

@@ -9,7 +9,8 @@
                                                  clips from PAGE, breed and clip until PAGE holds TARGET unrated
                                                  ones; prints what changed as JSON (for the republish)
 
-Each clip climbs into the organism's fullest section (LEAD_S before it starts, then the arrival),
+The page leads with the organisms the taste model is least sure about: a rating where it was
+50/50 teaches it the most. Each clip climbs into the organism's fullest section (LEAD_S before it starts, then the arrival),
 so an organism that builds is heard building. The first batch used the first 20 s, and the
 ratings showed the cost: organisms that build sounded thin there and were disliked for it.
 
@@ -52,6 +53,7 @@ def window(r, g) -> float:
 
 
 TARGET = 60           # unrated clips the page should hold
+POOL = 2              # breed until there are this many candidates per free slot, so there is a choice
 LEDGER = "clip_ledger.json"
 
 
@@ -123,6 +125,33 @@ def ingest(folder: Path, root: Path = EVO, skip_ids=()) -> dict:
 
 
 
+def by_uncertainty(ids: list, predict) -> list:
+    """Most informative first: the organisms the taste model is least sure about (P(like) nearest
+    0.5) lead, so each rating teaches it the most. Ties keep their order (newest first)."""
+    return sorted(ids, key=lambda g: abs(predict(g) - 0.5))
+
+
+def taste_predictor(pop):
+    from . import taste as T
+    X, y, sw, _ = T.votes(pop)
+    m = T.TasteModel().fit(X, y, sw)
+    return lambda gid: m.predict(T.features(pop, gid))
+
+
+def apply_inbox(root: Path = EVO):
+    """With no live session, pass the inbox to the population now (the breeder's own handling), so
+    the taste model and the choice of clips already know the new ratings."""
+    from .breeder import _handle
+    from .review import take_inbox
+    pop = Population(root)
+    msgs = take_inbox(root)
+    for m in msgs:
+        _handle(pop, m)
+    if msgs:
+        pop.save()
+    return len(msgs)
+
+
 def live_session_running() -> bool:
     """A sonic-bin run owns the population (its breeder is the only writer): don't breed beside it."""
     r = subprocess.run(["pgrep", "-f", "run.py"], capture_output=True, text=True)
@@ -164,22 +193,34 @@ def refill(page: Path, ratings: Path, root: Path = EVO) -> dict:
     ledger_path.write_text(json.dumps(sorted(done | rated)))
     lst = page / "clips.json"
     items = json.loads(lst.read_text()) if lst.exists() else []
+    before = [c["id"] for c in items]
     removed = [c["id"] for c in items if c["id"] in rated]
     items = [c for c in items if c["id"] not in rated]
+    live = live_session_running()
+    if not live:
+        apply_inbox(root)
     added, bred = [], 0
     need = TARGET - len(items)
+    exclude = done | rated | {c["id"] for c in items}
     if need > 0:
-        exclude = done | rated | {c["id"] for c in items}
-        have = len(candidates(Population(root), need, exclude))
-        if have < need and not live_session_running():
-            bred = breed(need - have)
-        added = make(page, need, exclude=exclude, write_list=False)
-        items += added
+        have = len(candidates(Population(root), 10 ** 6, exclude))
+        if have < POOL * need and not live:
+            bred = breed(POOL * need - have)
+    pop = Population(root)
+    predict = taste_predictor(pop)
+    if need > 0:
+        pool = [gid for _, gid, _ in candidates(pop, 10 ** 6, exclude)]
+        pick = by_uncertainty(pool, predict)[:need]
+        if pick:
+            added = make(page, only=pick, write_list=False)
+            items += added
+    order = by_uncertainty([c["id"] for c in items], predict)
+    items.sort(key=lambda c: order.index(c["id"]))
     lst.write_text(json.dumps(items))
     for gid in removed:
         (page / "clips" / f"{gid}.mp3").unlink(missing_ok=True)
     files = {}
-    if added or removed:
+    if added or removed or [c["id"] for c in items] != before:
         files = {"clips.json": "clips.json", **{f"clips/{c['id']}.mp3": f"clips/{c['id']}.mp3" for c in added},
                  **{f"clips/{g}.mp3": None for g in removed}}
     return {"new_ratings": len(new), **counts, "bred": bred, "added": [c["id"] for c in added],
