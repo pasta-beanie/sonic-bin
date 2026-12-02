@@ -7,7 +7,7 @@
 //   a hit drops a bright burst from the boundary, as long as the hit is strong,
 //   which then shrinks back: you see it pass into the history above;
 //   tension bends the lanes in bands; a silence cut blacks everything out.
-// Bottom band (1080x1920 phone layout): a step ruler (one cell per step, the current one lit),
+// Readout band (1080x1920 phone layout, above the bottom 380 px Instagram covers): a step ruler (one cell per step, the current one lit),
 // six labelled sensor bars (loudness, density, brightness, roughness, silence, novelty)
 // and the organism's id, generation and fitness (text_organism, laid over this).
 // A new organism sends one scanline sweeping down the screen.
@@ -32,18 +32,23 @@ void main()
 	vec2 res = uTDOutputInfo.res.zw;
 	float px = 1.0 / res.x;
 	float py = 1.0 / res.y;
-	const float SPLIT = 1.0 / 3.0;
-	float v;
+	// phone layout, bottom up: SAFE px left black (under Instagram's caption and buttons),
+	// READ px of readouts, the present lanes, then the history above SPLIT
+	const float SAFE = 380.0, READ = 300.0;
+	const float SPLIT = 1020.0 / 1920.0;
+	float y0p = (SAFE + READ) * py;                                         // bottom of the present
+	float v = 0.0;
 
 	if (uv.y > SPLIT) {
 		// --- the history ---
 		v = texture(sTD2DInputs[0], vec2(uv.x, (uv.y - SPLIT) / (1.0 - SPLIT))).r;
 		v = max(v, 0.5 * (1.0 - step(py, abs(uv.y - SPLIT - py))));
-	} else {
+	} else if (uv.y > y0p) {
 		// --- the present ---
-		float depth = 1.0 - uv.y / SPLIT;                                   // 0 at the boundary
+		float yrel = (uv.y - y0p) / (SPLIT - y0p);
+		float depth = 1.0 - yrel;                                           // 0 at the boundary
 		float tension = uB.z;
-		float band = floor(uv.y / SPLIT * 6.0);
+		float band = floor(yrel * 6.0);
 		float bend = tension * tension * 0.025 * (1.0 - uE.y);                // settling straightens
 		float tear = (Hash(band * 3.1 + floor(uC.w * 30.0)) - 0.5) * 0.12 * uE.x * uE.x;   // rewiring tears
 		float x = uv.x + (Hash(band + floor(uC.w * 12.0) * 7.0) - 0.5) * bend + tear;
@@ -57,7 +62,7 @@ void main()
 		float on = step(mix(0.8, 0.35, uA.y), Hash(seed));
 		float inLine = step(fract(lx * cols), mix(0.45, 0.1, uA.z));
 		v = on * inLine * (0.15 + 0.3 * uD.x);
-		float burst = (1.0 - step(0.38 * h, depth)) * inLine * step(0.25, Hash(seed + 0.7));
+		float burst = (1.0 - step(0.6 * h, depth)) * inLine * step(0.25, Hash(seed + 0.7));
 		v = max(v, burst * (0.55 + 0.45 * h)) * edge;
 		v *= 1.0 - step(0.5, uC.x);                                         // silence cut: black
 	}
@@ -66,11 +71,11 @@ void main()
 	float scan = uD.y;
 	v = max(v, scan * (1.0 - step(2.0 * py, abs(uv.y - scan))));
 
-	// --- readouts: a black band along the bottom (layout for a 1080x1920 phone frame) ---
-	if (uv.y < 300.0 * py)
+	// --- readouts, above the safe zone ---
+	if (uv.y < y0p)
 		v = 0.0;
 	// step ruler: one cell per step of the bar, the current one lit
-	float rx0 = 40.0 * px, rx1 = 1.0 - 40.0 * px, ry = 100.0 * py;
+	float rx0 = 40.0 * px, rx1 = 900.0 * px, ry = (SAFE + 100.0) * py;   // clear of the buttons on the right
 	if (uv.x >= rx0 && uv.x <= rx1 && abs(uv.y - ry) < 4.0 * py) {
 		float n = max(uSteps, 1.0);
 		float f = (uv.x - rx0) / (rx1 - rx0) * n;
@@ -79,7 +84,7 @@ void main()
 	}
 	// six sensor bars (labels from text_labels sit to their left)
 	float barW = 600.0 * px;
-	vec2 p0 = vec2(200.0 * px, 150.0 * py);
+	vec2 p0 = vec2(200.0 * px, (SAFE + 150.0) * py);
 	float sens[6] = float[6](uA.x, uA.y, uA.z, uA.w, uB.x, uB.y);
 	for (int i = 0; i < 6; i++) {
 		float y0 = p0.y + float(5 - i) * 24.0 * py;
