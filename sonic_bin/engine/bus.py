@@ -115,8 +115,27 @@ class Bus:
         self.muted = True
         self.mute_reason = reason
 
+    def cut_gain(self, bstart: int, n: int):
+        """Phase 8 depth: the silence cuts as a gain (n,) of 1s and 0s for this block, or None
+        when no cut touches it. Consumes cuts that end inside the block, like process() does."""
+        if not self.cuts:
+            return None
+        bend = bstart + n
+        g = None
+        keep = []
+        for c in self.cuts:
+            a, b = c
+            if a < bend and b > bstart:
+                if g is None:
+                    g = np.ones(n)
+                g[max(a, bstart) - bstart:min(b, bend) - bstart] = 0.0
+            if b > bend:
+                keep.append(c)
+        self.cuts = keep
+        return g
+
     # --- processing ------------------------------------------------------------
-    def process(self, x: np.ndarray, bstart: int) -> np.ndarray:
+    def process(self, x: np.ndarray, bstart: int, cuts: bool = True) -> np.ndarray:
         n = x.shape[0]
         out = self.out[:n]
         L = self.latency
@@ -141,8 +160,8 @@ class Bus:
         # 2. DC removal
         y, self.dc_zi = lfilter(self.dc_b, self.dc_a, x, axis=0, zi=self.dc_zi)
 
-        # 3. full-mix silence cuts (hard, sample-exact)
-        if self.cuts:
+        # 3. full-mix silence cuts (hard, sample-exact); with depth on, the engine applies them itself
+        if cuts and self.cuts:
             bend = bstart + n
             keep = []
             for c in self.cuts:

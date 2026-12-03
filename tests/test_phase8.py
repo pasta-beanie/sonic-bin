@@ -1,0 +1,58 @@
+"""Phase 8: depth. Four layers around the playing piece; the bed never goes silent (not even
+in a hard cut, which drops everything else); the piece's own sensors still hear the piece
+alone, so homeostasis is unchanged."""
+import types
+import unittest
+
+import numpy as np
+
+from sonic_bin.config import defaults
+from sonic_bin.engine.piece import PieceInstance
+from sonic_bin.tools.offline import render
+
+SR = 48000
+
+
+def clicking_piece():
+    """Loud clicks on every step, and one 500 ms cut starting on bar 1."""
+    m = types.ModuleType("clicks_and_a_cut")
+    m.NAME, m.BPM, m.STEPS_PER_BAR, m.LAYERS = "clicks", 120, 8, ["c"]
+
+    def step(p):
+        p.click("c", 0.9)
+        if p.bar == 1 and p.step_in_bar == 0:
+            p.cut(ms=500)
+    m.step = step
+    return PieceInstance(m, 1, SR, defaults()["safety"])
+
+
+def windows_db(x, seconds=0.05):
+    n = int(seconds * SR)
+    w = x[: len(x) // n * n].reshape(-1, n, 2)
+    return 20 * np.log10(np.sqrt((w ** 2).mean(axis=(1, 2))) + 1e-12)
+
+
+class TestDepth(unittest.TestCase):
+    def test_bed_never_silent_and_a_cut_drops_everything_else(self):
+        r = render(clicking_piece(), 5.0, depth=True, capture_pre=False, preroll=0.0)
+        a = r.audio.astype(float)
+        self.assertGreater(windows_db(a[SR // 2:]).min(), -45.0)        # never near silence after the fade-in
+        cut = a[int(2.05 * SR):int(2.45 * SR)]                         # bar 1 starts at 2.0 s; 500 ms cut
+        self.assertLess(np.abs(cut).max(), 0.1)                         # no clicks, no pulse, no grains ...
+        self.assertGreater(np.sqrt((cut ** 2).mean()), 10 ** (-45 / 20))  # ... but the bed plays on
+        kinds = {e[1] for e in r.events}
+        self.assertIn("depth", kinds)                                   # per-layer levels go out as events
+
+    def test_piece_sensors_hear_the_piece_alone(self):
+        def sensors(depth):
+            r = render("test_pattern_cyber", 12.0, depth=depth, capture_pre=False)
+            return {(e[0], e[2]): e[3] for e in r.events if e[1] == "sensor"}
+        off, on = sensors(False), sensors(True)
+        common = sorted(set(off) & set(on))
+        self.assertGreater(len(common), 100)
+        diff = max(abs(off[k] - on[k]) for k in common)
+        self.assertEqual(diff, 0.0)                     # the bed, pulse and texture are not heard by the piece
+
+
+if __name__ == "__main__":
+    unittest.main()

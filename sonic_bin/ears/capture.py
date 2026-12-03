@@ -58,6 +58,8 @@ def _event_dict(e, t0_engine: int, latency: int, sr: int) -> dict:
         d.update(regulator=args[0])
     elif kind == "state":
         d.update(tension=args[0])
+    elif kind == "depth":
+        d.update(levels=dict(args[0]))
     return d
 
 
@@ -118,12 +120,13 @@ def from_live(seconds: float, progress=True) -> Capture:
     return Capture(audio, c.sr, "live", name, events, st0, st1, notes={"cyber": cyb} if cyb else {})
 
 
-def from_offline(piece: str, seconds: float, seed=None, solo=None, mutes=(), skip: float = 0.0) -> Capture:
+def from_offline(piece: str, seconds: float, seed=None, solo=None, mutes=(), skip: float = 0.0,
+                 depth: bool = False) -> Capture:
     """Render through the engine and capture it exactly like a live listen.
     skip: seconds of the piece to render first and leave out (to listen later in a piece)."""
     from ..ears.tap import engine_state
     from ..tools.offline import render
-    r = render(piece, seconds + skip, seed=seed, solo=solo, mutes=mutes, capture_pre=False, preroll=0.1)
+    r = render(piece, seconds + skip, seed=seed, solo=solo, mutes=mutes, capture_pre=False, preroll=0.1, depth=depth)
     # (piece may be a name or a ready PieceInstance, e.g. an evolved genome)
     sr = r.sr
     start = int(round((0.1 + skip) * sr))

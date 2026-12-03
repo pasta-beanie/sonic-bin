@@ -107,6 +107,11 @@ class Session:
         self.reloader = Reloader(self.sr, cfg["safety"])
         cy = cfg.get("cyber", {})
         self.engine.cyber_enabled = bool(cy.get("enabled", True))
+        dp = cfg.get("depth", {})
+        if dp.get("enabled", True):              # phase 8: bed, pulse and texture around the organism
+            from .engine.depth import Depth
+            self.engine.set_depth(Depth(self.sr, self.engine.max_block, dp, seed=int(time.time()),
+                                        events=self.engine.events))
         self.engine.cyber_inline = False        # live: control ticks run in their own thread
         self.osc_in = None
         self._cyber_log_seen = 0
@@ -699,6 +704,7 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--no-gui", action="store_true", help="no window (terminal only)")
     ap.add_argument("--auto", action="store_true", help="start with auto-advance on (lengths from setlist.toml)")
     ap.add_argument("--no-cyber", action="store_true", help="self-regulating pieces play on their defaults, not listening")
+    ap.add_argument("--no-depth", action="store_true", help="play the organism alone, without bed, pulse and texture")
     ap.add_argument("--fast", action="store_true", help="evolve: fast mode (more helpers, shorter listens and lifetimes)")
     ap.add_argument("--coupling", type=float, help="TouchDesigner loop: start with the loop ON at this coupling 0-1 "
                          "(without it the loop starts off; C turns it on)")
@@ -728,6 +734,8 @@ def run(argv: list[str]) -> int:
         cfg["td"]["loop_on"] = True
     if args.no_cyber:
         cfg.setdefault("cyber", {})["enabled"] = False
+    if args.no_depth:
+        cfg.setdefault("depth", {})["enabled"] = False
     setup_logging()
     if args.piece == "setlist":
         args.piece = None                         # the hand-written pieces, in setlist order

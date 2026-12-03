@@ -26,6 +26,7 @@ def main(argv=None):
     li.add_argument("--wav", help="analyse a WAV file instead")
     li.add_argument("--genome", help="render an evolved genome (by id) instead of a piece")
     li.add_argument("--name", help="label for the session folder")
+    li.add_argument("--depth", action="store_true", help="offline/genome: with bed, pulse and texture, as live")
     li.add_argument("--no-images", action="store_true")
     co = sub.add_parser("compare", help="compare two sessions")
     co.add_argument("a")
@@ -50,11 +51,12 @@ def main(argv=None):
                 print(f"ears: no genome {args.genome!r}")
                 return 1
             inst = PieceInstance(build_module(g), args.seed, 48000, defaults()["safety"])
-            cap = capture.from_offline(inst, args.seconds, skip=args.skip)
+            cap = capture.from_offline(inst, args.seconds, skip=args.skip, depth=args.depth)
         elif args.offline:
             solo = args.solo.split(",") if args.solo else None
             mutes = args.mute.split(",") if args.mute else ()
-            cap = capture.from_offline(args.offline, args.seconds, seed=args.seed, solo=solo, mutes=mutes, skip=args.skip)
+            cap = capture.from_offline(args.offline, args.seconds, seed=args.seed, solo=solo, mutes=mutes, skip=args.skip,
+                                       depth=args.depth)
         else:
             try:
                 cap = capture.from_live(args.seconds)

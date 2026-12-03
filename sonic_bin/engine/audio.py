@@ -64,6 +64,8 @@ class Engine:
         self.fx_lowpass = None
         self.layer_buf = np.zeros((16, max_block, 2))
         self.out_full = np.zeros((max_block, 2), np.float32)
+        self.depth = None                       # phase 8: bed / pulse / events / texture (set_depth; live only)
+        self.sense_bus = None                   # ... and the organism-only master chain its sensors hear
         self.cyber_rings = None                 # live: shared-memory rings read by the control process
         self.inline_control_s = 0.0             # offline: time spent computing control ticks inline
         self._cyber_gen = 0
@@ -71,6 +73,11 @@ class Engine:
         self.s1 = np.zeros(max_block)
         self.s2 = np.zeros(max_block)
         self.s3 = np.zeros(max_block)
+
+    def set_depth(self, depth) -> None:
+        """Phase 8: play bed, pulse and texture around the piece (engine/depth.py)."""
+        self.sense_bus = Bus(self.sr, self.max_block, self.safety) if depth is not None else None
+        self.depth = depth
 
     # --- public helpers (for analysis / other threads) -----------------------------
     @property
@@ -124,11 +131,21 @@ class Engine:
                 self.fx_delay.process(mix)
             if self.fx_lowpass is not None:
                 self.fx_lowpass.process(mix)
-        out = self.bus.process(mix, bstart)
+        if self.depth is not None:
+            # phase 8: the organism becomes the events layer of four. Its own sensors hear the
+            # organism alone through their own copy of the master chain, exactly as before
+            # depth existed, so homeostasis (and live = offline) is unchanged.
+            cg = self.bus.cut_gain(bstart, n)
+            if cg is not None:
+                mix *= cg[:, None]
+            heard = self.sense_bus.process(mix, bstart, cuts=False)    # runs every block, in step with the main bus
+            out = self.bus.process(self.depth.process(mix, bstart, n, self.playing, cg), bstart, cuts=False)
+        else:
+            out = heard = self.bus.process(mix, bstart)
         if self.ears_tap is not None:
             self.ears_tap.write(out, bend)
         if cy is not None and cy is self.cyber:
-            cy.write(out, self.layer_buf[:nl, :n].mean(axis=2), n)
+            cy.write(heard, self.layer_buf[:nl, :n].mean(axis=2), n)
             if self.cyber_inline:
                 t_c = time.perf_counter()
                 while cy.due():
@@ -148,10 +165,11 @@ class Engine:
             inst = cmd[1] if len(cmd) > 1 and cmd[1] is not None else self.piece
             if inst is None:
                 return
-            if self.bus.muted:
-                self.bus.reset_safety()
-            if self.bus.master_target == 0.0:
-                self.bus.fade_in()
+            for bus in self._buses():
+                if bus.muted:
+                    bus.reset_safety()
+                if bus.master_target == 0.0:
+                    bus.fade_in()
             self.panicking = False
             self.pending_stop = False
             self._start(inst, at, keep_bar=cmd[2] if len(cmd) > 2 else None)
@@ -163,7 +181,8 @@ class Engine:
         elif op == "stop_at_bar":     # end of a setlist: stop exactly on the next bar line
             self.pending_stop = True
         elif op == "panic":
-            self.bus.panic()
+            for bus in self._buses():
+                bus.panic()
             self.panicking = True
             self.pending = None
         elif op in ("swap", "reload"):   # switch piece at the next bar boundary
@@ -183,10 +202,14 @@ class Engine:
         elif op == "section":         # +1 / -1: jump at the next bar
             self.section_jump += int(cmd[1])
         elif op == "reset_safety":
-            self.bus.reset_safety()
+            for bus in self._buses():
+                bus.reset_safety()
         elif op == "cyber":            # ("cyber", "freeze" | "reset")
             if self.cyber is not None:
                 self.cyber.cmds.append((at, cmd[1]))
+
+    def _buses(self):
+        return (self.bus,) if self.sense_bus is None else (self.bus, self.sense_bus)
 
     def _apply_layer_flags(self, inst=None):
         for p in (inst, self.piece):
@@ -367,6 +390,8 @@ class Engine:
                 ctx.tick, ctx.grid = k, "step"
                 self.cur_step, self.cur_bar = sib, bar
                 self.events.emit((s, "step", sib, bar))
+                if self.depth is not None:
+                    self.depth.on_step(s, sib, tr)
                 handler = inst.handlers["step"]
             else:
                 ctx.now, ctx.tick, ctx.grid = s, k, g.name

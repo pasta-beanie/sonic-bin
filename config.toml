@@ -34,6 +34,16 @@ tree_resend_s = 30.0   # resend the whole tree this often so a patch opened late
 [cyber]
 enabled = true         # pieces with TARGETS listen to themselves and regulate (Z freeze, X reset)
 
+[depth]                # Phase 8: four layers around the playing organism (python3 run.py --no-depth: organism alone)
+enabled = true
+bed_floor_db = -36.0   # bed: continuous pad on the chord; never quieter than this (RMS dBFS) while playing
+bed_under_db = -9.0    # ...rides this far under the organism's loudness
+bed_max_db = -20.0     # ...never louder than this
+pulse_db = -24.0       # pulse: soft plucks on the organism's beat (downbeat level)
+events_db = 0.0        # events: the organism itself
+texture_db = 0.0       # texture: grains of the last 30 s, relative to what they were taken from
+texture_grains_per_s = 5.0
+
 [td]                   # Phase 7: the TouchDesigner loop (docs/touchdesigner_loop.md). C toggles it, [ ] nudge coupling
 enabled = true         # listen for /td/brightness, /td/motion, /td/edges, /td/colour, /td/custom/<name> (0-1)
 port = 7001

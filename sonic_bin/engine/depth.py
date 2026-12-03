@@ -1,0 +1,320 @@
+"""Depth (phase 8): four layers with fixed roles around whatever is playing.
+
+  bed      a continuous pad on the current chord: never silent, changes slowly
+  pulse    a steady grid of short plucks on the playing organism's own beat, on the chord
+  events   the playing organism (or piece) itself, untouched
+  texture  grains of sonic-bin's own last 30 s, band-passed
+
+Each layer has its own level. The mixer keeps the bed audible: it rides the bed a fixed
+distance under the events' loudness and never lets it fall below a floor. A hard silence
+cut drops everything except the bed.
+
+Evolution and homeostasis do not change: only the live session switches depth on
+(config.toml [depth]). The organism's own sensors still hear the organism alone, and
+offline renders (breeder, Ears --offline, tests) play it alone, exactly as before.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+from scipy import signal
+
+from ..dsp.oscillators import pan_gains
+
+TWO_PI = 2.0 * math.pi
+DEFAULTS = {
+    "enabled": True,
+    "bed_floor_db": -36.0,      # the bed's quietest level (RMS dBFS): never below this while playing
+    "bed_under_db": -9.0,       # ... and it rides this far under the events' loudness
+    "bed_max_db": -20.0,        # ... but never above this
+    "pulse_db": -24.0,          # peak level of a downbeat pluck
+    "events_db": 0.0,           # the organism, as it is
+    "texture_db": 0.0,          # grain level relative to the sound they are taken from
+    "texture_grains_per_s": 5.0,
+}
+CHORD = (1.0, 1.5, 2.0, 2.5)    # just intonation: root, fifth, octave, major tenth (phase 8 step 3 moves it)
+ROOT_HZ = 110.0
+METER_EVERY_S = 1.0 / 30.0      # per-layer levels go out as a "depth" event this often
+
+
+def db(x: float) -> float:
+    return 10.0 ** (x / 20.0)
+
+
+class Bed:
+    """Four sine voices with a few harmonics each. Every voice breathes on its own slow
+    cycle (23-47 s), so the pad keeps changing without ever stopping."""
+
+    H = 4                                   # harmonics per voice
+
+    def __init__(self, sr: int, rng):
+        self.sr = sr
+        self.n = len(CHORD)
+        self.hz = np.array([ROOT_HZ * r for r in CHORD])
+        self.phase = np.zeros((self.n, self.H))
+        self.period = rng.uniform(23.0, 47.0, self.n)
+        self.offset = rng.uniform(0, TWO_PI, self.n)
+        pans = np.linspace(-0.6, 0.6, self.n)
+        g = np.array([pan_gains(p) for p in pans])
+        self.gl, self.gr = g[:, 0], g[:, 1]
+        self.bright = 0.25                  # 0 = pure sines, 1 = strong upper harmonics
+        self.harm = np.arange(1, self.H + 1, dtype=float)
+
+    def amps(self, t: float) -> np.ndarray:
+        return 0.55 + 0.45 * np.sin(TWO_PI * t / self.period + self.offset)
+
+    def render(self, n: int, t0: float, out: np.ndarray) -> None:
+        """Unit-RMS bed (before its level) into out (n, 2)."""
+        sr = self.sr
+        f = self.hz[:, None] * self.harm[None, :]                       # (V, H)
+        w = np.where(f < 0.45 * sr, self.bright ** (self.harm - 1), 0.0)  # (V, H) harmonic weights
+        k = np.arange(n)
+        ph = self.phase[:, :, None] + (TWO_PI / sr) * f[:, :, None] * k  # (V, H, n)
+        voice = (np.sin(ph) * w[:, :, None]).sum(axis=1)                # (V, n)
+        self.phase = (self.phase + TWO_PI * f * n / sr) % TWO_PI
+        a0, a1 = self.amps(t0), self.amps(t0 + n / sr)
+        ramp = a0[:, None] + (a1 - a0)[:, None] * (k / max(1, n))[None, :]
+        voice *= ramp
+        # unit RMS: each voice's mean power is a^2 * sum(w^2) / 2
+        pw = float(((0.5 * (a0 + a1)) ** 2 * (w ** 2).sum(axis=1)).sum() / 2.0)
+        norm = 1.0 / math.sqrt(max(pw, 1e-9))
+        out[:, 0] = (voice * self.gl[:, None]).sum(axis=0) * norm
+        out[:, 1] = (voice * self.gr[:, None]).sum(axis=0) * norm
+
+
+class Pulse:
+    """A steady grid of short plucks locked to the playing piece's own bar: 2-16 per bar,
+    whichever lands closest to four a second. The downbeat plays the root, the other hits
+    walk up the chord. Accents follow the metre."""
+
+    DECAY_S = 0.09
+
+    def __init__(self, sr: int):
+        self.sr = sr
+        self.notes: list = []               # [start sample, hz, amp, gl, gr]
+        self.k = 0
+
+    @staticmethod
+    def hits_per_bar(steps_per_bar: int, bar_s: float) -> int:
+        best, best_d = 1, 1e9
+        for c in (2, 4, 8, 16):
+            if steps_per_bar % c == 0:
+                d = abs(math.log(c / bar_s / 4.0))
+                if d < best_d:
+                    best, best_d = c, d
+        return best if best_d < 1e9 else steps_per_bar
+
+    def on_step(self, s: int, step_in_bar: int, steps_per_bar: int, bar_s: float, chord_hz, amp: float):
+        c = self.hits_per_bar(steps_per_bar, bar_s)
+        every = steps_per_bar // c
+        if step_in_bar % every:
+            return
+        i = step_in_bar // every
+        strength = 1.0 if i == 0 else 0.7 if (c >= 4 and i % (c // 4) == 0) else 0.45
+        if i == 0:
+            hz = chord_hz[0]
+            while hz < 110.0:
+                hz *= 2
+            pan = 0.0
+        else:
+            self.k += 1
+            hz = chord_hz[1 + (self.k % (len(chord_hz) - 1))]
+            while hz < 220.0:
+                hz *= 2
+            pan = 0.35 if self.k % 2 else -0.35
+        gl, gr = pan_gains(pan)
+        self.notes.append([int(s), float(hz), amp * strength, gl, gr])
+
+    def render(self, bstart: int, n: int, out: np.ndarray) -> None:
+        out.fill(0.0)
+        if not self.notes:
+            return
+        sr = self.sr
+        keep = []
+        k = np.arange(n)
+        for note in self.notes:
+            s, hz, a, gl, gr = note
+            t = (bstart - s + k) / sr
+            if t[0] > 8 * self.DECAY_S:
+                continue                    # finished
+            keep.append(note)
+            if t[-1] < 0:
+                continue                    # not started yet
+            tt = np.maximum(t, 0.0)
+            env = (t >= 0) * (1.0 - np.exp(-tt / 0.002)) * np.exp(-tt / self.DECAY_S)
+            y = a * env * (np.sin(TWO_PI * hz * tt) + 0.3 * np.sin(TWO_PI * 2 * hz * tt))
+            out[:, 0] += y * gl
+            out[:, 1] += y * gr
+        self.notes = keep
+
+
+class Texture:
+    """Grains of the last 30 s of sonic-bin's own sound (bed + pulse + events), band-passed.
+    A grain is 80-300 ms of the past, Hann-windowed, at half, normal or double speed,
+    placed anywhere in the stereo field."""
+
+    SECONDS = 30
+    MIN_AGE_S = 1.0                         # never read the last second (it is still being written)
+
+    def __init__(self, sr: int, rng, grains_per_s: float):
+        self.sr = sr
+        self.rng = rng
+        self.cap = self.SECONDS * sr
+        self.ring = np.zeros((self.cap, 2), np.float32)
+        self.written = 0
+        self.grains: list = []              # [start (engine sample), source frame, length, rate, gl, gr]
+        self.rate = grains_per_s
+        self.next_at = None
+        self.bright = 0.4                   # band centre: 0 = 300 Hz .. 1 = 6 kHz
+        self._centre = None
+        self.sos = None
+        self.zi = None
+        self._set_band()
+
+    def _set_band(self):
+        c = 300.0 * 20.0 ** self.bright
+        if self._centre is not None and abs(c / self._centre - 1) < 0.05:
+            return
+        self._centre = c
+        self.sos = signal.butter(1, [c / 2.0, min(c * 2.0, 0.45 * self.sr)], btype="band", fs=self.sr, output="sos")
+        if self.zi is None:
+            self.zi = np.zeros((self.sos.shape[0], 2, 2))
+
+    def record(self, x: np.ndarray) -> None:
+        n = x.shape[0]
+        w = self.written % self.cap
+        a = min(n, self.cap - w)
+        self.ring[w:w + a] = x[:a]
+        if n > a:
+            self.ring[:n - a] = x[a:]
+        self.written += n
+
+    def _spawn(self, bstart: int, n: int):
+        sr = self.sr
+        if self.next_at is None:
+            self.next_at = bstart
+        while self.next_at < bstart + n:
+            at = self.next_at
+            self.next_at += max(1, int(self.rng.exponential(sr / max(self.rate, 1e-3))))
+            # the oldest second is left alone too: it is overwritten while a grain would play it
+            avail = min(self.written, self.cap - sr) - int(self.MIN_AGE_S * sr)
+            if avail < sr // 2:
+                continue
+            length = int(self.rng.uniform(0.08, 0.30) * sr)
+            rate = float(self.rng.choice([0.5, 1.0, 1.0, 2.0]))
+            if avail < length * rate + 1:
+                continue
+            back = int(self.MIN_AGE_S * sr) + int(self.rng.uniform(length * rate, avail))
+            src = self.written - back                     # absolute frame index in the recording
+            gl, gr = pan_gains(float(self.rng.uniform(-0.9, 0.9)))
+            self.grains.append([at, src, length, rate, gl, gr])
+
+    def render(self, bstart: int, n: int, out: np.ndarray) -> None:
+        out.fill(0.0)
+        self._spawn(bstart, n)
+        keep = []
+        k = np.arange(n)
+        for gr_ in self.grains:
+            at, src, length, rate, gl, gr = gr_
+            i = bstart + k - at                           # position inside the grain
+            if i[0] >= length:
+                continue
+            keep.append(gr_)
+            m = (i >= 0) & (i < length)
+            if not m.any():
+                continue
+            ii = i[m]
+            win = 0.5 - 0.5 * np.cos(TWO_PI * ii / length)
+            pos = (src + (ii * rate).astype(np.int64)) % self.cap
+            mono = self.ring[pos].mean(axis=1) * win
+            out[m, 0] += mono * gl
+            out[m, 1] += mono * gr
+        self.grains = keep
+        self._set_band()
+        y, self.zi = signal.sosfilt(self.sos, out[:n], axis=0, zi=self.zi)
+        out[:n] = y
+
+
+class Depth:
+    """The four-layer mixer. process() takes the events (the organism's mix) for one block
+    and returns the whole mix; it is called from the audio thread, before the master bus."""
+
+    LAYERS = ("bed", "pulse", "events", "texture")
+
+    def __init__(self, sr: int, max_block: int, cfg: dict | None = None, seed: int = 0, events=None):
+        c = {**DEFAULTS, **(cfg or {})}
+        self.cfg = c
+        self.sr = sr
+        self.rng = np.random.default_rng(seed)
+        self.bed = Bed(sr, self.rng)
+        self.pulse = Pulse(sr)
+        self.texture = Texture(sr, self.rng, float(c["texture_grains_per_s"]))
+        self.events = events                      # the engine's event log (levels go out as "depth" events)
+        self.buf = {name: np.zeros((max_block, 2)) for name in self.LAYERS}
+        self.out = np.zeros((max_block, 2))
+        self.ev_rms = 0.0                         # the events' loudness, smoothed (~3 s)
+        self.bed_gain = db(c["bed_floor_db"])
+        self.fade = 0.0                           # 0..1: follows play / stop over about a second
+        self.level = {name: 0.0 for name in self.LAYERS}   # per-layer RMS, smoothed (~150 ms)
+        self._next_meter = 0
+        self.chord_hz = [ROOT_HZ * r for r in CHORD]
+
+    # --- sequencing (audio thread, from the engine's main grid) ---------------------------
+    def on_step(self, s: int, step_in_bar: int, transport) -> None:
+        bar_s = transport.bar_len / self.sr
+        self.pulse.on_step(s, step_in_bar, transport.steps_per_bar, bar_s, self.chord_hz,
+                           db(self.cfg["pulse_db"]))
+
+    # --- audio --------------------------------------------------------------------------
+    def process(self, events: np.ndarray, bstart: int, n: int, playing: bool, cut) -> np.ndarray:
+        """events: (n, 2) the organism's block (already through its own effects and its silence
+        cuts). cut: the bus's cut gain for this block (n,) or None. Returns the full mix (n, 2)."""
+        sr = self.sr
+        c = self.cfg
+        b = {name: self.buf[name][:n] for name in self.LAYERS}
+        t0 = bstart / sr
+        # play / stop: everything fades in or out over about a second
+        target = 1.0 if playing else 0.0
+        f0 = self.fade
+        self.fade += (target - self.fade) * (1.0 - math.exp(-n / (0.4 * sr)))
+        fade = np.linspace(f0, self.fade, n, endpoint=False)[:, None] if f0 != self.fade else self.fade
+
+        ev = b["events"]
+        np.multiply(events, db(c["events_db"]), out=ev)
+        ev_rms = float(np.sqrt(np.mean(ev ** 2))) if n else 0.0
+        self.ev_rms += (ev_rms - self.ev_rms) * (1.0 - math.exp(-n / (3.0 * sr)))
+        # the bed rides under the events, never below its floor, never above its ceiling
+        want = min(db(c["bed_max_db"]), max(db(c["bed_floor_db"]), self.ev_rms * db(c["bed_under_db"])))
+        g0 = self.bed_gain
+        self.bed_gain += (want - self.bed_gain) * (1.0 - math.exp(-n / (2.0 * sr)))
+        self.bed.render(n, t0, b["bed"])
+        b["bed"] *= np.linspace(g0, self.bed_gain, n, endpoint=False)[:, None]
+
+        self.pulse.render(bstart, n, b["pulse"])
+        self.texture.render(bstart, n, b["texture"])
+        b["texture"] *= db(c["texture_db"])
+
+        # hard cuts silence everything but the bed (the events arrive already cut)
+        if cut is not None:
+            b["pulse"] *= cut[:, None]
+            b["texture"] *= cut[:, None]
+        out = self.out[:n]
+        np.add(b["bed"], b["pulse"], out=out)
+        out += ev
+        if playing or f0 > 0:
+            self.texture.record(out)               # the texture's source: bed + pulse + events
+        out += b["texture"]
+        out *= fade
+        self._meter(b, bstart, n, fade)
+        return out
+
+    def _meter(self, b: dict, bstart: int, n: int, fade) -> None:
+        a = 1.0 - math.exp(-n / (0.15 * self.sr))
+        f = float(np.mean(fade)) if isinstance(fade, np.ndarray) else float(fade)
+        for name in self.LAYERS:
+            r = float(np.sqrt(np.mean(b[name] ** 2))) * f if n else 0.0
+            self.level[name] += (r - self.level[name]) * a
+        if self.events is not None and bstart >= self._next_meter:
+            self._next_meter = bstart + int(METER_EVERY_S * self.sr)
+            self.events.emit((bstart, "depth", {k: round(v, 6) for k, v in self.level.items()}))

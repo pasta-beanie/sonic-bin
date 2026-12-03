@@ -20,6 +20,8 @@ sonic-bin then:
 
 Lines marked `note` are information. Lines marked `FAIL` explain what was switched off so the show can still start.
 
+**Four layers** (phase 8): whatever plays is the *events* layer. Around it sonic-bin adds a *bed* (a soft just-intonation chord that never goes silent and rides under the events), a *pulse* (quiet plucks on the organism's own beat) and a *texture* (grains of the last 30 seconds of its own sound). Evolution and self-regulation still hear only the organism. Levels are in `config.toml` under `[depth]`.
+
 **The experiment** (the default; `python3 run.py --fast` hears many generations quickly). A breeder works quietly in the background, making and pre-listening offspring. Each organism plays for 32 bars, then the next is chosen. To play the hand-written pieces instead: `python3 run.py setlist`, or one piece by name, e.g. `python3 run.py primes`. You can steer it (optional):
 
 | Key | Action |
@@ -40,6 +42,7 @@ Useful variations:
 | `python3 run.py --auto` | start with auto-advance on (the whole set plays by itself) |
 | `python3 run.py longform` | start with a specific piece |
 | `python3 run.py --device none` | silent: visuals and OSC only, for building a TouchDesigner patch |
+| `python3 run.py --no-depth` | the organism alone, without the bed, pulse and texture layers around it |
 | `python3 run.py --device "MacBook"` | play through a particular output, matched by part of its name |
 
 ## Keys (in the window)
