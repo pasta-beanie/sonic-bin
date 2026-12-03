@@ -450,6 +450,17 @@ class Session:
             self.quit_requested = True
 
     # --- GUI ---------------------------------------------------------------------
+    def start_web(self):
+        """The four-node mode's window: the habitat page, served from this process (no pygame)."""
+        from .web.bridge import WebBridge
+        self.gui = WebBridge(self.cfg.get("web", {}))
+        self.gui.start()
+        self.pump.listeners.append(self.gui.on_event)
+        print(f"habitat: {self.gui.url}")
+        if self.cfg.get("web", {}).get("open_browser", True):
+            import webbrowser
+            webbrowser.open(self.gui.url)
+
     def start_gui(self):
         from .gui.bridge import GuiBridge
         self.gui = GuiBridge(self.cfg["gui"])
@@ -778,7 +789,10 @@ def run(argv: list[str]) -> int:
         return 1
     if not args.no_gui and cfg["gui"].get("enabled", True):
         try:
-            sess.start_gui()
+            if args.piece == "nodes":
+                sess.start_web()
+            else:
+                sess.start_gui()
         except Exception as ex:
             print(f"sonic-bin: window could not start ({ex}); continuing in the terminal")
             log.exception("gui failed to start")

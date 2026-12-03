@@ -1,0 +1,207 @@
+"""The habitat page's side in the main process: the same interface as gui.bridge.GuiBridge
+(send, on_event, commands, alive, start, stop), but instead of a pygame process it serves one
+HTML page from Python's built-in web server, on this Mac only (127.0.0.1).
+
+GET /          the page (habitat.html)
+GET /stream    Server-Sent Events: "snap" (the status, sent only when it changed, at most 5 a
+               second) and "o" (an onset: layer) and "s" (a step: step, bar), at the moment
+               they are heard
+POST /cmd      {"cmd": "play_toggle" | "panic" | "td_toggle" | "td_up" | "td_down"}
+
+Nothing here ever waits on the page: events go into a small queue per open page and are
+dropped if the page stops reading. Commands need the X-Sonicbin header, which other web pages
+can't send to this address, and the Host must be this Mac.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import queue
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+log = logging.getLogger("sonicbin.web")
+
+PAGE = Path(__file__).with_name("habitat.html")
+COMMANDS = {"play_toggle": ("play_toggle",), "panic": ("panic",), "td_toggle": ("td", "toggle"),
+            "td_up": ("td", "up"), "td_down": ("td", "down")}
+SNAP_KEYS = ("piece", "bpm", "playing", "layers", "mutes", "warn", "td", "nodes")
+SNAP_EVERY_S = 0.2           # the status goes out at most this often (and only when it changed)
+SNAP_ANYWAY_S = 5.0          # ... and at least this often, for a page that just opened
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        """A page that closes or reloads drops its connection: normal, not worth a traceback."""
+        import sys
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            return
+        log.exception("habitat page: request from %s failed", client_address)
+
+
+class WebBridge:
+    def __init__(self, web_cfg: dict | None = None):
+        cfg = web_cfg or {}
+        self.port = int(cfg.get("port", 8765))
+        self.server: ThreadingHTTPServer | None = None
+        self.thread: threading.Thread | None = None
+        self.clients: list[queue.Queue] = []
+        self.lock = threading.Lock()
+        self.cmds: queue.Queue = queue.Queue(maxsize=100)
+        self.dropped = 0
+        self._snap = None             # the last status sent (as JSON) ...
+        self._snap_t = 0.0            # ... and when
+
+    # --- the server ----------------------------------------------------------------------
+    def start(self) -> None:
+        bridge = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, fmt, *args):          # quiet: the terminal is sonic-bin's
+                pass
+
+            def _local(self) -> bool:
+                host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+                return host in ("127.0.0.1", "localhost", "[::1]")
+
+            def _reply(self, code: int, body: bytes = b"", ctype: str = "text/plain; charset=utf-8"):
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                if not self._local():
+                    return self._reply(403)
+                if self.path in ("/", "/index.html"):
+                    return self._reply(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+                if self.path == "/stream":
+                    return self._stream()
+                return self._reply(404)
+
+            def do_POST(self):
+                if not self._local() or self.headers.get("X-Sonicbin") != "1":
+                    return self._reply(403)
+                try:
+                    n = min(int(self.headers.get("Content-Length") or 0), 1000)
+                    cmd = COMMANDS.get(json.loads(self.rfile.read(n) or b"{}").get("cmd"))
+                except (ValueError, AttributeError):
+                    cmd = None
+                if cmd is None:
+                    return self._reply(400)
+                try:
+                    bridge.cmds.put_nowait(cmd)
+                except queue.Full:
+                    pass
+                return self._reply(204)
+
+            def _stream(self):
+                q: queue.Queue = queue.Queue(maxsize=600)
+                with bridge.lock:                   # listening before the page hears back
+                    bridge.clients.append(q)
+                    if bridge._snap is not None:
+                        q.put_nowait(b"event: snap\ndata: " + bridge._snap + b"\n\n")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                try:
+                    while bridge.server is not None:
+                        try:
+                            chunk = q.get(timeout=10.0)
+                        except queue.Empty:
+                            chunk = b": still here\n\n"
+                        if chunk is None:
+                            break
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
+                finally:
+                    with bridge.lock:
+                        if q in bridge.clients:
+                            bridge.clients.remove(q)
+
+        for port in range(self.port, self.port + 10):   # the first free port from the configured one
+            try:
+                self.server = _Server(("127.0.0.1", port), Handler)
+                break
+            except OSError:
+                continue
+        if self.server is None:
+            raise OSError(f"no free port for the habitat page in {self.port}-{self.port + 9}")
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.5},
+                                       name="sonic-bin-web", daemon=True)
+        self.thread.start()
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}/"
+
+    @property
+    def alive(self) -> bool:
+        return self.thread is not None and self.thread.is_alive()
+
+    def stop(self) -> None:
+        srv, self.server = self.server, None
+        with self.lock:
+            for q in self.clients:
+                try:
+                    q.put_nowait(None)
+                except queue.Full:
+                    pass
+        if srv is not None:
+            srv.shutdown()
+            srv.server_close()
+
+    # --- what the page receives ------------------------------------------------------------
+    def _broadcast(self, chunk: bytes) -> None:
+        with self.lock:
+            for q in self.clients:
+                try:
+                    q.put_nowait(chunk)
+                except queue.Full:
+                    self.dropped += 1
+
+    def send(self, item) -> None:
+        """("snap", dict) from the main loop (~30 a second); anything else is for the pygame window."""
+        if item[0] != "snap":
+            return
+        if not self.clients:                # no page open: nothing to prepare (a page that opens
+            self._snap = None               # gets the next one, within SNAP_EVERY_S)
+            return
+        now = time.monotonic()
+        if now - self._snap_t < SNAP_EVERY_S:
+            return
+        d = item[1]
+        body = json.dumps({k: d.get(k) for k in SNAP_KEYS}, separators=(",", ":"),
+                          default=lambda o: o.item() if hasattr(o, "item") else str(o)).encode()
+        if body == self._snap and now - self._snap_t < SNAP_ANYWAY_S:
+            return
+        self._snap, self._snap_t = body, now
+        self._broadcast(b"event: snap\ndata: " + body + b"\n\n")
+
+    def on_event(self, addr, args) -> None:
+        """EventPump listener: runs at the moment each event is heard."""
+        if not self.clients:
+            return
+        if addr == "/sonicbin/onset":
+            self._broadcast(b"event: o\ndata: %d\n\n" % int(args[0]))
+        elif addr == "/sonicbin/step":
+            self._broadcast(b"event: s\ndata: %d %d\n\n" % (int(args[0]), int(args[1])))
+
+    def commands(self):
+        while True:
+            try:
+                yield self.cmds.get_nowait()
+            except queue.Empty:
+                return

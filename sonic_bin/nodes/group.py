@@ -493,7 +493,7 @@ class Group:
         p = self.p
         sr = p.sr
         self.view = {
-            "t": p.now / sr, "bar": p.bar, "steps": p._inst.steps_per_bar,
+            "t": p.now / sr, "bar": p.bar, "steps": p._inst.steps_per_bar, "beats": p._inst.beats_per_bar, "cycle": CYCLE,
             "pulse": self.nodes["pulse"].gid,
             "nodes": {r: {"id": self.nodes[r].gid, "energy": round(self.energy[r], 3),
                           "state": "playing" if self.playing[r] else "resting", "since": self.since[r],

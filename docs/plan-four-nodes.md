@@ -81,7 +81,15 @@ Your choice (3 December): **IDM, ambient and chip**.
 
 The four nodes sit around the pulse. Each lights only when it plays and shows its energy, whether it is playing, resting or new, and its organism. The window also shows the melodic score against its threshold, the current chord and tempo, and the swaps as they happen. Keys: save combination, and like or dislike a node.
 
-*3 December:* a habitat layout was sketched (four organisms around a visible pulse, a one-minute strip, a details panel). You asked to reconsider how it is built (an HTML page instead of pygame, to save resources) before it is made. The engine already publishes everything it needs once a bar.
+*Built 3 December, as a web page (your choice, to save resources):* `python3 run.py nodes` serves the habitat itself (Python's built-in web server, this Mac only, http://127.0.0.1:8765/) and opens it in your browser instead of the pygame window. The other modes keep the pygame window.
+
+- **Centre:** the pulse. Its core lights on its own hits, a ring ripples out on every beat (stronger on the bar's first), a dot runs around the clock step by step, and the outer arc is the group's motion.
+- **Around it:** melody (top), harmony (right), texture (bottom), bass (left). An organism glows softly while it plays and flashes on each note; resting, it goes dark with a dashed outline. Its ring is its energy (amber while it is new, for its first 16 bars). Below: role, organism, playing / resting / new and energy.
+- **Strip:** the last minute. Faint bands where each organism was playing, a tick for every note, chord changes and newcomers marked.
+- **Top:** chord, melodic score against its threshold, replacements; on the right "TD off · audio only", or the link and the picture's weight while TouchDesigner is linked.
+- **D (or the details button):** exact energy, its 32-bar average, urge, wiring, knob, share, motion from the notes and from the picture, score parts, replacements, the TD link and the stream.
+- **Keys in the page:** space play/stop, C TD loop, [ ] coupling, P panic. The terminal keys work as before.
+- **Cost, measured:** a full redraw takes 0.07 ms (about 0.2 % of one core at 30 frames a second); sonic-bin itself used the same CPU with and without the page open (8-9 % of one core for the whole silent engine). The pygame window cost 20-35 %, and 87 % full screen on the big monitor.
 
 ## TouchDesigner (after stage 3)
 

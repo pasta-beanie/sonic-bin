@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sonic-bin · habitat</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #ccc; overflow: hidden;
+               font: 13px/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #details { position: fixed; top: 0; right: 0; bottom: 0; width: 470px; box-sizing: border-box;
+             padding: 18px 20px; background: rgba(0, 0, 0, 0.93); border-left: 1px solid #333;
+             overflow: auto; white-space: pre; font-size: 12px; display: none; }
+  #details.open { display: block; }
+  #details b { color: #fff; font-weight: normal; }
+  #toggle { position: fixed; right: 14px; bottom: 6px; background: none; border: 1px solid #333;
+            color: #888; font: inherit; font-size: 12px; padding: 3px 9px; cursor: pointer; }
+  #toggle:hover { color: #fff; border-color: #777; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="details"></div>
+<button id="toggle" title="exact values (D)">details</button>
+<script>
+"use strict";
+// The four-node mode, drawn from what sonic-bin streams: the group's state (a few times a second,
+// rebuilt once a bar) and every onset and step at the moment it is heard.
+
+const ROLES = ["melody", "harmony", "texture", "bass"];
+const PLACE = { melody: [0, -1], harmony: [1, 0], texture: [0, 1], bass: [-1, 0] };
+const GLOW_S = 0.35;          // an onset lights its organism this long
+const STRIP_S = 60;           // the strip shows the last minute
+const NEW_BARS = 16;          // an organism counts as new this many bars after it arrives
+const MAX_FPS = 30;
+const AMBER = "#ffb347", RED = "#ff6a6a";
+
+const cv = document.getElementById("c"), cx = cv.getContext("2d");
+const details = document.getElementById("details");
+const now = () => performance.now() / 1000;
+
+let snap = null, view = null, roleOf = [];
+let connected = false, received = 0, rate = 0, rateT = now(), rateN = 0;
+let engineAt = null;          // page time minus engine time, set when a new bar arrives
+let lastBar = -1;
+const lit = { pulse: -9, melody: -9, harmony: -9, texture: -9, bass: -9 };
+let hits = [];                // [page time, role]
+let bars = [];                // [page time, {role: playing}], one per bar heard
+let step = 0, beatT = -9, downbeat = false, lastActive = -9;
+
+// --- the stream ------------------------------------------------------------------------
+const es = new EventSource("/stream");
+es.onopen = () => { connected = true; dirty(); };
+es.onerror = () => { connected = false; dirty(); };
+es.addEventListener("snap", e => {
+  snap = JSON.parse(e.data);
+  view = snap.nodes;
+  roleOf = (snap.layers || []).map(n => (view && view.layers) ? view.layers[n] : null);
+  if (view && view.bar !== lastBar) {
+    lastBar = view.bar; engineAt = now() - view.t;
+    const st = {};
+    for (const r of ROLES) st[r] = view.nodes[r].state === "playing";
+    bars.push([now(), st]);
+  }
+  showDetails();
+  dirty();
+});
+es.addEventListener("o", e => {
+  const r = roleOf[+e.data];
+  if (!r) return;
+  const t = now();
+  lit[r] = t;
+  if (r !== "pulse") hits.push([t, r]);
+  if (hits.length > 5000) prune(t);
+  heard(t);
+});
+es.addEventListener("s", e => {
+  const [st] = e.data.split(" ").map(Number);
+  const t = now();
+  step = st;
+  const per = view ? Math.max(1, Math.round(view.steps / view.beats)) : 4;
+  if (st % per === 0) { beatT = t; downbeat = st === 0; }
+  heard(t);
+});
+function heard(t) { lastActive = t; rateN++; dirty(); }
+function prune(t) {
+  while (hits.length && t - hits[0][0] > STRIP_S + 1) hits.shift();
+  while (bars.length > 1 && t - bars[1][0] > STRIP_S + 1) bars.shift();
+}
+
+function post(cmd) {
+  fetch("/cmd", { method: "POST", headers: { "Content-Type": "application/json", "X-Sonicbin": "1" },
+                  body: JSON.stringify({ cmd }) }).catch(() => {});
+}
+addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key;
+  if (k === " ") { post("play_toggle"); e.preventDefault(); }
+  else if (k === "d" || k === "D") toggleDetails();
+  else if (k === "Escape") { details.classList.remove("open"); }
+  else if (k === "c" || k === "C") post("td_toggle");
+  else if (k === "[") post("td_down");
+  else if (k === "]") post("td_up");
+  else if (k === "p" || k === "P") post("panic");
+});
+document.getElementById("toggle").onclick = toggleDetails;
+function toggleDetails() { details.classList.toggle("open"); showDetails(); }
+
+// --- drawing ---------------------------------------------------------------------------
+let W = 0, H = 0, need = true, lastDraw = 0;
+function dirty() { need = true; }
+function resize() {
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  dirty();
+}
+addEventListener("resize", resize);
+resize();
+
+function frame(ts) {
+  requestAnimationFrame(frame);
+  const t = now();
+  const moving = t - lastActive < 1.5;          // while sound is heard the strip scrolls
+  if (!need && !moving) return;
+  if (ts - lastDraw < 1000 / MAX_FPS - 2) return;
+  lastDraw = ts; need = false;
+  if (t - rateT >= 1) { rate = rateN / (t - rateT); rateN = 0; rateT = t; }
+  draw(t);
+}
+requestAnimationFrame(frame);
+
+function glow(t, at) { return Math.max(0, 1 - (t - at) / GLOW_S); }
+function text(s, x, y, color, align = "left", size = 13) {
+  cx.font = `${size}px ui-monospace, "SF Mono", Menlo, monospace`;
+  cx.fillStyle = color; cx.textAlign = align; cx.textBaseline = "middle";
+  cx.fillText(s, x, y);
+}
+function ring(x, y, r, frac, color, width) {
+  if (frac <= 0) return;
+  cx.beginPath();
+  cx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, frac));
+  cx.strokeStyle = color; cx.lineWidth = width; cx.stroke();
+}
+
+function draw(t) {
+  cx.fillStyle = "#000"; cx.fillRect(0, 0, W, H);
+  const stripH = 4 * 20 + 52, top = 64;
+  const fieldH = H - stripH - top - 20;
+  if (!connected) { text("waiting for sonic-bin …", W / 2, H / 2, "#777", "center", 15); return; }
+  if (!view) {
+    text("this page shows the four-node mode:  python3 run.py nodes", W / 2, H / 2, "#777", "center", 15);
+    header(t); return;
+  }
+  const ox = W / 2, oy = top + fieldH / 2;
+  const R = Math.max(60, Math.min(fieldH * 0.36, W * 0.24));
+  const r = Math.max(22, R * 0.2);
+  const pr = r * 0.62;
+
+  // lines from the pulse to each organism
+  for (const role of ROLES) {
+    const n = view.nodes[role], [px, py] = PLACE[role];
+    const x = ox + px * R * 1.45, y = oy + py * R;
+    cx.beginPath();
+    cx.setLineDash(n.state === "playing" ? [] : [3, 5]);
+    cx.moveTo(ox + px * (pr + 34), oy + py * (pr + 34));
+    cx.lineTo(x - px * (r + 12), y - py * (r + 12));
+    cx.strokeStyle = n.state === "playing" ? "#3a3a3a" : "#1e1e1e"; cx.lineWidth = 1; cx.stroke();
+  }
+  cx.setLineDash([]);
+
+  // the pulse: its own hits light the core; the beat ripples out; the step runs around the clock
+  const b = t - beatT;
+  if (b < 0.45) {
+    cx.beginPath(); cx.arc(ox, oy, pr + 6 + b * 70, 0, 2 * Math.PI);
+    cx.strokeStyle = `rgba(255,255,255,${(downbeat ? 0.55 : 0.28) * (1 - b / 0.45)})`;
+    cx.lineWidth = downbeat ? 2 : 1; cx.stroke();
+  }
+  const g = glow(t, lit.pulse);
+  cx.beginPath(); cx.arc(ox, oy, pr, 0, 2 * Math.PI);
+  cx.fillStyle = `rgba(255,255,255,${0.05 + 0.8 * g})`; cx.fill();
+  cx.strokeStyle = "#ddd"; cx.lineWidth = 1; cx.stroke();
+  const steps = view.steps || 16, per = Math.max(1, Math.round(steps / (view.beats || 4)));
+  for (let i = 0; i < steps; i++) {
+    const a = -Math.PI / 2 + 2 * Math.PI * i / steps;
+    cx.beginPath();
+    cx.arc(ox + Math.cos(a) * (pr + 14), oy + Math.sin(a) * (pr + 14), i % per === 0 ? 2.6 : 1.5, 0, 2 * Math.PI);
+    cx.fillStyle = i === step ? "#fff" : "#444"; cx.fill();
+  }
+  const m = view.motion || {};
+  cx.beginPath(); cx.arc(ox, oy, pr + 24, 0, 2 * Math.PI); cx.strokeStyle = "#151515"; cx.lineWidth = 2; cx.stroke();
+  ring(ox, oy, pr + 24, m.blend || 0, "#777", 2);
+  text(Math.round(snap.bpm || 0) + "", ox, oy - 4, g > 0.4 ? "#000" : "#fff", "center", 15);
+  text("bpm", ox, oy + 12, g > 0.4 ? "#222" : "#777", "center", 10);
+  text("pulse · " + view.pulse, ox, oy + pr + 42, "#999", "center", 11);
+  text("motion " + (m.blend || 0).toFixed(2), ox, oy + pr + 57, "#666", "center", 11);
+
+  // the four organisms
+  for (const role of ROLES) {
+    const n = view.nodes[role], [px, py] = PLACE[role];
+    const x = ox + px * R * 1.45, y = oy + py * R;
+    const isNew = n.age < NEW_BARS, playing = n.state === "playing";
+    const gl = playing ? glow(t, lit[role]) : 0;
+    cx.beginPath(); cx.arc(x, y, r, 0, 2 * Math.PI);
+    cx.fillStyle = `rgba(255,255,255,${(playing ? 0.13 : 0) + 0.8 * gl})`; cx.fill();   // playing: a steady glow, each note a flash
+    cx.setLineDash(playing ? [] : [2, 4]);
+    cx.strokeStyle = playing ? "#bbb" : "#555"; cx.lineWidth = 1; cx.stroke();
+    cx.setLineDash([]);
+    cx.beginPath(); cx.arc(x, y, r + 8, 0, 2 * Math.PI); cx.strokeStyle = "#161616"; cx.lineWidth = 3; cx.stroke();
+    const ec = isNew ? AMBER : playing ? "#fff" : "#777";
+    ring(x, y, r + 8, n.energy, ec, 3);
+    const below = y + r + 26;
+    text(role.toUpperCase() + "  " + n.id, x, below, "#eee", "center", 12);
+    const state = isNew ? "new" : playing ? "playing" : "resting";
+    text(state + " · energy " + Math.round(n.energy * 100) + "%", x, below + 16,
+         isNew ? AMBER : playing ? "#aaa" : "#666", "center", 11);
+  }
+
+  header(t);
+  strip(t, H - stripH - 4, stripH);
+}
+
+function header(t) {
+  text("sonic-bin · habitat", 20, 22, "#666", "left", 12);
+  if (snap) {
+    let line = snap.playing ? "" : "stopped   ";
+    if (view && view.chord) line += `chord ${view.chord[0] + 1}/${view.cycle}  ${view.chord[1]}   `;
+    if (view) line += `melodic score ${view.score.toFixed(2)} / ${view.thr.toFixed(2)}   replacements ${view.n_swaps}`;
+    text(line, 20, 42, "#ddd", "left", 13);
+    const td = snap.td, m = view ? view.motion : null;
+    let right = "TD off · audio only", col = "#666";
+    if (td && td.linked && td.on) { right = `TD linked · loop ${td.coupling.toFixed(2)} · picture weight ${m ? m.weight.toFixed(2) : "–"}`; col = "#ddd"; }
+    else if (td && td.linked) { right = "TD linked · loop off (C) · audio only"; col = "#999"; }
+    text(right, W - 20, 22, col, "right", 12);
+    if (snap.warn && snap.warn.length) text("! " + snap.warn.join("; "), W - 20, 42, RED, "right", 12);
+  }
+}
+
+function strip(t, y0, h) {
+  const x0 = 90, x1 = W - 20, lane = 20, top = y0 + 18;
+  const xOf = at => x1 - (t - at) / STRIP_S * (x1 - x0);
+  cx.strokeStyle = "#222"; cx.lineWidth = 1;
+  cx.beginPath(); cx.moveTo(x0, top - 4); cx.lineTo(x1, top - 4); cx.stroke();
+  text("−60 s", x0, y0 + 6, "#555", "left", 10);
+  text("now", x1, y0 + 6, "#555", "right", 10);
+  ROLES.forEach((role, i) => text(role, x0 - 12, top + i * lane + lane / 2, "#777", "right", 11));
+  // replacements and chord changes, from the group's own clock
+  if (view && engineAt !== null) {
+    for (const [at, idx] of view.chords || []) {
+      const x = xOf(at + engineAt);
+      if (x < x0 || x > x1) continue;
+      cx.strokeStyle = "#555"; cx.beginPath(); cx.moveTo(x, top - 4); cx.lineTo(x, top + 4 * lane); cx.stroke();
+      text("chord", x + 3, y0 + 6, "#777", "left", 10);
+    }
+    for (const [at, role] of view.swaps || []) {
+      const x = xOf(at + engineAt), i = ROLES.indexOf(role);
+      if (x < x0 || x > x1 || i < 0) continue;
+      cx.fillStyle = AMBER; cx.fillRect(x - 1, top + i * lane + 1, 3, lane - 2);
+      text("new", x + 5, top + i * lane + lane / 2, AMBER, "left", 10);
+    }
+  }
+  // when each organism was playing (a faint band), then every onset it played
+  for (let k = 0; k < bars.length; k++) {
+    const xa = Math.max(x0, xOf(bars[k][0])), xb = k + 1 < bars.length ? xOf(bars[k + 1][0]) : x1;
+    if (xb < x0) continue;
+    ROLES.forEach((role, i) => {
+      if (!bars[k][1][role]) return;
+      cx.fillStyle = "#151515"; cx.fillRect(xa, top + i * lane + 2, xb - xa + 0.5, lane - 4);
+    });
+  }
+  cx.lineWidth = 1;
+  ROLES.forEach((role, i) => {
+    cx.strokeStyle = "#9a9a9a"; cx.beginPath();
+    for (const [at, r] of hits) {
+      if (r !== role) continue;
+      const x = Math.round(xOf(at)) + 0.5;
+      if (x < x0) continue;
+      cx.moveTo(x, top + i * lane + 4); cx.lineTo(x, top + i * lane + lane - 4);
+    }
+    cx.stroke();
+  });
+  if (hits.length && t - hits[0][0] > STRIP_S + 5) prune(t);
+  text("space play/stop · D details · C TD loop · [ ] coupling", x0, H - 16, "#444", "left", 10);
+}
+
+// --- details ---------------------------------------------------------------------------
+function f(x, d = 2) { return x === null || x === undefined ? "–" : (+x).toFixed(d); }
+function sg(x) { return x === null || x === undefined ? "–" : (x >= 0 ? "+" : "") + (+x).toFixed(2); }
+function pad(s, n) { s = String(s); return s.length >= n ? s : s + " ".repeat(n - s.length); }
+function showDetails() {
+  if (!details.classList.contains("open")) return;
+  if (!snap) { details.textContent = "waiting for sonic-bin …"; return; }
+  if (!view) { details.textContent = "not the four-node mode"; return; }
+  const L = [];
+  L.push("<b>organisms</b>");
+  L.push(pad("", 9) + pad("id", 8) + pad("state", 9) + pad("bars", 6) + pad("energy", 8) + pad("avg", 6) + pad("urge", 6) + "wiring");
+  for (const r of ROLES) {
+    const n = view.nodes[r];
+    L.push(pad(r, 9) + pad(n.id, 8) + pad(n.state, 9) + pad(n.since, 6) + pad(f(n.energy), 8) + pad(f(n.average), 6) + pad(f(n.urge), 6) + sg(n.wiring));
+  }
+  L.push(pad("", 9) + pad("knob", 8) + pad("share", 9) + pad("age", 6));
+  for (const r of ROLES) {
+    const n = view.nodes[r];
+    L.push(pad(r, 9) + pad(sg(n.knob), 8) + pad(f(n.share), 9) + pad(n.age, 6));
+  }
+  L.push("");
+  L.push("<b>motion</b>");
+  const m = view.motion;
+  L.push(`from the notes   ${f(m.audio)}`);
+  L.push(`from the picture ${f(m.picture)}   weight ${f(m.weight)}`);
+  L.push(`used             ${f(m.blend)}`);
+  L.push("");
+  L.push("<b>harmony</b>");
+  L.push(`chord ${view.chord[0] + 1}/${view.cycle}  ${view.chord[1]} (${view.chord[2]})`);
+  L.push(`melodic score ${f(view.score)}  threshold ${f(view.thr)}`);
+  L.push("parts  " + Object.entries(view.parts || {}).map(([k, v]) => `${k} ${f(v)}`).join("  "));
+  L.push("");
+  L.push("<b>replacements</b>  " + view.n_swaps);
+  for (const [at, r, a, b] of (view.swaps || []).slice(-6).reverse())
+    L.push(`  ${pad((at / 60).toFixed(1) + " min", 10)}${pad(r, 9)}${a} → ${b}`);
+  L.push("");
+  L.push("<b>TouchDesigner</b>");
+  const td = snap.td;
+  if (!td) L.push("not available (port busy or [td] enabled = false)");
+  else {
+    L.push(`linked ${td.linked ? "yes" : "no"}   loop ${td.on ? "on" : "off"}   coupling ${f(td.coupling)}`);
+    for (const ev of td.events || []) L.push(`  ${ev[0]} s ago  ${ev[1]}`);
+  }
+  L.push("");
+  L.push("<b>connection</b>");
+  L.push(`stream ${connected ? "connected" : "lost"}   ${rate.toFixed(0)} events/s`);
+  L.push(`bar ${view.bar}   ${(view.t / 60).toFixed(1)} min   ${snap.playing ? "playing" : "stopped"}`);
+  details.innerHTML = L.join("\n").replace(/&(?!lt;|gt;)/g, "&amp;")
+    .replace(/<(?!\/?b>)/g, "&lt;");
+}
+setInterval(() => { if (details.classList.contains("open")) showDetails(); }, 1000);
+</script>
+</body>
+</html>

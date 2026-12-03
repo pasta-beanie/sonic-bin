@@ -107,6 +107,10 @@ height = 720
 fps = 60
 accent = ""            # one optional accent colour, e.g. "#ff2a2a"; "" = pure black and white
 
+[web]                  # the four-node mode (python3 run.py nodes) shows its habitat as a web page instead
+port = 8765            # http://127.0.0.1:8765/ (this Mac only; the next free port if it is taken)
+open_browser = true    # open it in the default browser at start
+
 [performance]
 start_piece = ""       # "" = the first piece in setlist.toml
 autoplay = true        # start playing as soon as sonic-bin opens
