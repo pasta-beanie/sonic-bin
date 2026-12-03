@@ -124,14 +124,22 @@ class TasteModel:
 
 
 def votes(pop):
-    """Every vote as a (features, label, weight) example; Claude's votes weigh CLAUDE_WEIGHT."""
+    """Each voter's FIRST vote on each organism as a (features, label, weight) example; Claude's
+    votes weigh CLAUDE_WEIGHT. Later votes on the same organism are left out: the user's own words
+    (2 December), a second-hearing dislike means "heard it enough", not "bad", so it would teach
+    the model that one organism is both liked and disliked. (59 % -> 63 % predicted correctly.)"""
     X, y, sw, ids = [], [], [], []
     for gid, L in pop.lineage.items():
         x = features(pop, gid)
         if x is None:
             continue
+        voted = set()
         for f in L.get("fitness", []):
             if f["kind"] == "vote" and f.get("value"):
+                by = f.get("by", "user")
+                if by in voted:
+                    continue
+                voted.add(by)
                 X.append(x)
                 y.append(1.0 if f["value"] > 0 else 0.0)
                 sw.append(CLAUDE_WEIGHT if f.get("by") == "claude" else 1.0)

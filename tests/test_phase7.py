@@ -23,6 +23,18 @@ from sonic_bin.evo.taste import (CLAUDE_WEIGHT, FEATURES, MAX_WEIGHT, MIN_ACCURA
                                   gate, refresh, votes)
 from sonic_bin.tools.offline import render
 
+
+def twin(pop, gid: str, suffix: str) -> str:
+    """A copy of an organism under a new id with the same pre-listen (so the same features):
+    the taste model counts one vote per voter per organism, so a test that needs many votes
+    needs many organisms."""
+    cid = f"{gid}_{suffix}"
+    pop.lineage[cid] = copy.deepcopy({**pop.lineage[gid], "fitness": [pop.latest_prelisten(gid)]})
+    g = pop.genome(gid)
+    g["id"] = cid
+    G.save(g, pop.archive_dir / f"{cid}.toml")
+    return cid
+
 SR = 48000
 FOUNDERS = ROOT / "evo" / "founders"
 
@@ -296,11 +308,11 @@ class TestTaste(unittest.TestCase):
             self.assertEqual(info["votes"], 4)
             self.assertEqual(info["weight"], 0.0)        # too few votes: the gate stays shut
             self.assertTrue(all(factor(pop, g) == 1.0 for g in pop.state["living"]))
-            for _ in range(2):                           # the same consistent listener, 12 votes in all
-                for g in ids[:2]:
-                    pop.add_fitness(g, "vote", 1.0)
+            for k in range(2):                           # the same consistent listener, 12 votes in all
+                for g in ids[:2]:                        # (on twins: one vote per organism counts)
+                    pop.add_fitness(twin(pop, g, str(k)), "vote", 1.0)
                 for g in ids[-2:]:
-                    pop.add_fitness(g, "vote", -1.0)
+                    pop.add_fitness(twin(pop, g, str(k)), "vote", -1.0)
             info = refresh(pop)
             self.assertEqual(info["votes"], 12)
             self.assertGreater(info["loo_accuracy"], MIN_ACCURACY)
@@ -326,8 +338,8 @@ class TestTaste(unittest.TestCase):
             seed_population(pop, tmp / "founders", seconds=10.0)
             ids = sorted(pop.state["living"])
             before = {g: pop.selection(g) for g in ids}
-            for k in range(18):                          # contradictory votes: each organism liked and disliked
-                pop.add_fitness(ids[(k // 2) % len(ids)], "vote", 1.0 if k % 2 == 0 else -1.0)
+            for k in range(18):                          # contradictory votes: each sound liked once, disliked once
+                pop.add_fitness(twin(pop, ids[(k // 2) % len(ids)], str(k)), "vote", 1.0 if k % 2 == 0 else -1.0)
             for g in ids:                                # direct votes are a separate signal; hold them out
                 pop.state["votes"][g] = 0
             info = refresh(pop)
@@ -338,6 +350,23 @@ class TestTaste(unittest.TestCase):
                 self.assertEqual(factor(pop, g), 1.0)
                 self.assertAlmostEqual(pop.selection(g), before[g], places=9)
             self.assertIn("Influence on breeding: none", (tmp / "taste.md").read_text())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_only_each_voters_first_vote_counts(self):
+        """A second-hearing dislike means "heard it enough", not "bad": later votes are left out."""
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            shutil.copytree(FOUNDERS, tmp / "founders")
+            pop = Population(tmp, pop_max=10)
+            seed_population(pop, tmp / "founders", seconds=10.0)
+            a, b = sorted(pop.state["living"])[:2]
+            pop.add_fitness(a, "vote", 1.0)
+            pop.add_fitness(a, "vote", -1.0)                       # bored on the second turn
+            pop.add_fitness(a, "vote", 1.0, by="claude", why="test")  # another voter still counts
+            pop.add_fitness(b, "vote", -1.0)
+            X, y, sw, ids = votes(pop)
+            self.assertEqual(sorted(zip(ids, y, sw)), [(a, 1.0, CLAUDE_WEIGHT), (a, 1.0, 1.0), (b, 0.0, 1.0)])
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
