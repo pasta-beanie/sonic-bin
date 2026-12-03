@@ -237,7 +237,7 @@ class Context:
         t = e.tones.get(key)
         if t is None:
             t = Tone(L, self.sr, wave, duty)
-            t.exact = e.cyber is not None       # self-regulating pieces: exact at any block size
+            t.exact = e.cyber is not None or e.layer_meter is not None   # pieces that listen to themselves: exact at any block size
             e.tones[key] = t
         at = self.now + int(delay)
         # remember the requested (pre-safety) values so the high/low level rule
@@ -286,6 +286,17 @@ class Context:
         same sample. Before the first result: `default`."""
         cy = self._engine.cyber
         return default if cy is None else float(getattr(cy, "heard", {}).get(name, default))
+
+    def layer_energy(self):
+        """For pieces with METER_LAYERS = True: each layer's K-weighted energy, indexed like the
+        piece's layers, from the call before last to the last call, to the sample (called on
+        every bar line: the bar before this one, which has fully sounded). None before there is
+        a whole reading, and for other pieces."""
+        m = self._engine.layer_meter
+        if m is None:
+            return None
+        m.mark(self.now)
+        return m.take()
 
     def bits(self, s: str):
         """Publish the current binary pattern (shown in the GUI, sent over OSC)."""

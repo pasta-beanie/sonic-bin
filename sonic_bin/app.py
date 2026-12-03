@@ -645,10 +645,15 @@ class Session:
         bpm = e.transport.bpm if e.transport else 0
         state = "PANIC" if e.panicking else ("play" if e.playing else "stop")
         med, mx = self.stream.load_stats()
+        extra = getattr(getattr(e.piece, "module", None), "status_text", None)
+        try:
+            extra = f"  {extra(e.piece.ctx)}" if extra else ""   # e.g. the four nodes' chord, score, swaps
+        except Exception:
+            extra = ""
         return (f"sonic-bin  {name}  seed {seed}  {bpm:g} bpm  {state}  "
                 f"bar {e.cur_bar:4d} step {e.cur_step:2d}  "
                 f"L {meter(e.bus.hold_l)} R {meter(e.bus.hold_r)}  "
-                f"cpu {100 * med:3.0f}%  xruns {self.stream.xruns}")
+                f"cpu {100 * med:3.0f}%  xruns {self.stream.xruns}{extra}")
 
     def osc_line(self) -> str:
         oc = self.cfg["osc"]

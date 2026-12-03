@@ -1,8 +1,10 @@
-"""nodes — four nodes around a central pulse (stage 1 of docs/plan-four-nodes.md).
+"""nodes — four nodes around a central pulse (docs/plan-four-nodes.md, stages 1-3).
 
 The pulse is the clock. Around it, four nodes: bass, harmony, melody and texture. Each node is
-one of today's organisms playing only its sounds of that role, and all of them share one tempo
-and one chord. Choose who plays where in config.toml [nodes]. To see the candidates:
+one of today's organisms playing only its sounds of that role, all on one tempo and one chord.
+A melodic score earns the chord changes; the nodes keep each other in balance, and one that
+stays too much (or too little) for the group is swapped for another of its role. Choose who
+starts where in config.toml [nodes]. To see the candidates:
 
     python -m sonic_bin.nodes.group pools
 """

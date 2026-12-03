@@ -63,6 +63,7 @@ class Engine:
         self.fx_delay = None
         self.fx_lowpass = None
         self.layer_buf = np.zeros((16, max_block, 2))
+        self.layer_meter = None                 # per-layer loudness, for pieces with METER_LAYERS = True
         self.out_full = np.zeros((max_block, 2), np.float32)
         self.depth = None                       # phase 8: bed / pulse / events / texture (set_depth; live only)
         self.sense_bus = None                   # ... and the organism-only master chain its sensors hear
@@ -115,15 +116,19 @@ class Engine:
         mix = self.mix[:n]
         mix.fill(0.0)
         cy = self.cyber
-        nl = min(16, max(1, len(self.piece.layers))) if (cy is not None and self.piece is not None) else 16
-        if cy is not None:
+        per_layer = cy is not None or self.layer_meter is not None
+        nl = min(16, max(1, len(self.piece.layers))) if (per_layer and self.piece is not None) else 16
+        if per_layer:
             self.layer_buf[:nl, :n].fill(0.0)
+        if cy is not None:
             self._apply_cyber(bstart)           # results due by the start of this (tick-aligned) block
         if self.playing and self.piece is not None:
             self._sequence(bstart, bend)
         self._render_voices(mix, bstart, n)
-        if cy is not None:
+        if per_layer:
             mix += self.layer_buf[:nl, :n].sum(axis=0)
+        if self.layer_meter is not None:
+            self.layer_meter.add(self.layer_buf[:nl, :n], bstart)
         if self.pre_tap is not None:            # offline timing checks: the dry mix, before effects
             self.pre_tap.append(mix.copy())
         if cy is not None:
@@ -259,6 +264,11 @@ class Engine:
             self.sec_start_bar = 0
         self._apply_layer_flags(inst)
         self._start_cyber(inst, at, keep_bar is not None)
+        if getattr(inst.module, "METER_LAYERS", False):
+            from ..dsp.meter import LayerMeter
+            self.layer_meter = LayerMeter(self.sr)
+        else:
+            self.layer_meter = None
         self.events.emit((at, "piece", inst.name, inst.seed, inst.bpm))
         if inst.sections:
             self.events.emit((at, "section", self.sec_idx, inst.sections[self.sec_idx][0]))
@@ -430,7 +440,7 @@ class Engine:
         bend = bstart + n
         s1, s2 = self.s1, self.s2
         keep = []
-        per_layer = self.cyber is not None
+        per_layer = self.cyber is not None or self.layer_meter is not None
         lb = self.layer_buf
         for v in self.voices:
             mix = lb[v.layer.index, :n] if per_layer and v.layer.index < 16 else mix_all
