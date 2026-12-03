@@ -1,5 +1,7 @@
 # TouchDesigner setup
 
+> Since phase 8 these messages are only sent with `python3 run.py --osc-verbose` (or `verbose = true` under `[osc]`). By default sonic-bin sends the small `/sb/...` set in `docs/td_quickstart.md`.
+
 sonic-bin sends OSC over UDP for every musical event. Each message leaves **at the moment its sound reaches the speakers**: the engine measures its own output latency and holds every message until then. Visuals land with the sound instead of ahead of it.
 
 There are two streams on two ports. Use either one or both:

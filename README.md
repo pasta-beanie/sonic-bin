@@ -43,6 +43,7 @@ Useful variations:
 | `python3 run.py longform` | start with a specific piece |
 | `python3 run.py --device none` | silent: visuals and OSC only, for building a TouchDesigner patch |
 | `python3 run.py --no-depth` | the organism alone, without the bed, pulse and texture layers around it |
+| `python3 run.py --osc-verbose` | send every OSC message (the older `/sonicbin/...` set, the CHOP mirror, the tree), not only the `/sb/...` set |
 | `python3 run.py --device "MacBook"` | play through a particular output, matched by part of its name |
 
 ## Keys (in the window)
@@ -105,7 +106,7 @@ Pieces 7 and 8 are *self-regulating*: see `docs/cyber.md`. The window shows thei
 
   Restart sonic-bin after changing it.
 - **`sonic_bin/pieces/*.py`**: the pieces. Each starts with a block of plainly named settings (levels, frequencies, patterns). Claude edits these from your feedback; saved changes swap in on the next bar line, while the music plays.
-- **`docs/touchdesigner.md`**: setting up TouchDesigner to receive the OSC.
+- **`docs/td_quickstart.md`**: TouchDesigner in one page: the twelve `/sb/...` values sonic-bin sends and a visual for each layer. (`docs/touchdesigner.md` covers the older full set, sent with `--osc-verbose`.)
 - **`IDEAS.md`**: the backlog of ideas and suggestions, with where each fits.
 - **`renders/`**: recordings of each piece.
 - **`ears/` and `docs/ears.md`**: how Claude listens. While sonic-bin runs, `python3 -m sonic_bin.ears listen --seconds 20` captures what it is playing. Each listen leaves pictures, measurements and a plain-language description in `ears/sessions/`.

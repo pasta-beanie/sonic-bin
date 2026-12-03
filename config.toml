@@ -19,6 +19,8 @@ panic_fade_ms = 20.0
 
 [osc]
 enabled = true
+verbose = false        # false: only the small /sb/... set for TouchDesigner (docs/td_quickstart.md) on the port below;
+                       # true (or python3 run.py --osc-verbose): also every /sonicbin/... message, the CHOP mirror and the tree
 host = "127.0.0.1"     # TouchDesigner machine; use its LAN IP if it runs on another computer
 port = 7000
 visual_offset_ms = 0.0 # shift all OSC later (+) or earlier (-) to fine-tune sync with your visuals

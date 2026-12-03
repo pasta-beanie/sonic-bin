@@ -73,7 +73,7 @@ class Listener:
 def live_run(seconds=4.0, latency=0.010, piece="test_pattern", offset_ms=0.0):
     cfg = defaults()
     lis = Listener()
-    oc = dict(cfg["osc"], port=lis.port, chop_port=lis.port, visual_offset_ms=offset_ms)
+    oc = dict(cfg["osc"], verbose=True, port=lis.port, chop_port=lis.port, visual_offset_ms=offset_ms)
     eng = Engine(SR, 4096, cfg["safety"])
     stream = NullStream(eng, cfg["audio"], latency=latency)
     pump = EventPump(eng, stream, oc, OscOut(oc))
@@ -151,7 +151,7 @@ class TestChopPort(unittest.TestCase):
     def test_mirrors_go_to_their_own_port(self):
         cfg = defaults()
         a, b = Listener(), Listener()
-        oc = dict(cfg["osc"], port=a.port, chop_port=b.port)
+        oc = dict(cfg["osc"], verbose=True, port=a.port, chop_port=b.port)
         eng = Engine(SR, 4096, cfg["safety"])
         stream = NullStream(eng, cfg["audio"])
         pump = EventPump(eng, stream, oc, OscOut(oc))
@@ -166,7 +166,7 @@ class TestChopPort(unittest.TestCase):
     def test_organism_is_announced_when_it_starts(self):
         cfg = defaults()
         a, b = Listener(), Listener()
-        oc = dict(cfg["osc"], port=a.port, chop_port=b.port)
+        oc = dict(cfg["osc"], verbose=True, port=a.port, chop_port=b.port)
         eng = Engine(SR, 4096, cfg["safety"])
         stream = NullStream(eng, cfg["audio"])
         pump = EventPump(eng, stream, oc, OscOut(oc))

@@ -1,5 +1,15 @@
 """OSC out, latency-compensated.
 
+The default (phase 8) is a small fixed contract for TouchDesigner, all on osc.port (7000),
+every value a float 0-1, smoothed, at most 30 messages a second per address
+(docs/td_quickstart.md):
+  /sb/bed/level /sb/bed/bright          /sb/pulse/level /sb/pulse/phase
+  /sb/events/level /sb/events/density   /sb/texture/level /sb/texture/bright
+  /sb/global/tension /sb/global/harmony
+  /sb/trig/event  1   (an organism sound starts)      /sb/trig/chord  1   (the harmony moves)
+Everything below is sent only with --osc-verbose (config osc.verbose); in-process listeners
+(the window, Ears) always get it.
+
 EventPump (its own thread) drains the engine's event log. Every event is
 stamped with the engine sample it plays at, and the stream keeps an anchor
 saying when a given sample reaches the speakers (perf_counter time). The pump
@@ -32,6 +42,7 @@ from __future__ import annotations
 import heapq
 import itertools
 import logging
+import math
 import threading
 import time
 
@@ -48,11 +59,15 @@ class OscOut:
         self.client2 = (SimpleUDPClient(self.host, self.mirror_port)
                         if self.mirror and self.mirror_port != self.port else self.client)
         self.pulse_s = float(cfg.get("pulse_ms", 20.0)) / 1000.0
+        self.verbose = bool(cfg.get("verbose", False))      # False: only the /sb/ contract goes out
+        self.mirror = self.mirror and self.verbose
         self.sent = 0
         self.errors = 0
         self.last_error = ""
 
     def send(self, addr: str, args):
+        if not self.verbose and not addr.startswith("/sb/"):
+            return
         try:
             c = self.client2 if addr.startswith("/sonicbin/chop/") else self.client
             c.send_message(addr, args)
@@ -88,6 +103,10 @@ class EventPump(threading.Thread):
         self.lateness_max = 0.0            # how late (s) the worst delivery was vs its due time
         self.tap: list | None = None       # tests: (due, event) for every drained engine event
         self.raw_listeners: list = []      # callables(event) for every drained engine event (Ears)
+        self._sb_last: dict = {}           # /sb/ address -> when it was last sent (30/s cap)
+        self._rate = (0.0, 0.0)            # organism onsets per second, decaying (value, at time)
+        self._tension_raw = 0.0
+        self._tension = 0.0
 
     # --- timing ---------------------------------------------------------------------
     def _update_clock(self):
@@ -180,6 +199,34 @@ class EventPump(threading.Thread):
             except Exception:
                 log.exception("event listener failed")
 
+    # --- the /sb/ contract (phase 8) -----------------------------------------------------
+    SB_GAP = 1.0 / 30.0
+
+    def _sb(self, addr: str, value):
+        now = time.perf_counter()
+        if now - self._sb_last.get(addr, -1.0) < self.SB_GAP:
+            return                                       # never more than 30 a second per address
+        self._sb_last[addr] = now
+        self._send(addr, [value])
+
+    def _onsets_per_s(self, now: float, add: float = 0.0) -> float:
+        r, t = self._rate
+        r = r * math.exp(-(now - t) / 1.0) + add        # ~1 s window
+        self._rate = (r, now)
+        return r
+
+    def _sb_depth(self, lv: dict):
+        def level(x):
+            return min(1.0, max(0.0, (20.0 * math.log10(max(float(x), 1e-9)) + 60.0) / 60.0))
+        self._tension += 0.25 * (self._tension_raw - self._tension)
+        dens = math.log2(1.0 + self._onsets_per_s(time.perf_counter())) / 5.0     # 31/s -> 1
+        for addr, v in (("/sb/bed/level", level(lv["bed"])), ("/sb/bed/bright", lv["bed_bright"]),
+                        ("/sb/pulse/level", level(lv["pulse"])), ("/sb/pulse/phase", lv["pulse_phase"]),
+                        ("/sb/events/level", level(lv["events"])), ("/sb/events/density", min(1.0, dens)),
+                        ("/sb/texture/level", level(lv["texture"])), ("/sb/texture/bright", lv["texture_bright"]),
+                        ("/sb/global/tension", min(1.0, max(0.0, self._tension))), ("/sb/global/harmony", lv["harmony"])):
+            self._sb(addr, float(v))
+
     def _deliver(self, item):
         if item[0] == "raw":
             self._send(item[1], item[2])
@@ -187,7 +234,15 @@ class EventPump(threading.Thread):
         ev = item[1]
         kind = ev[1]
         mirror = self.osc is not None and self.osc.mirror
+        if kind == "depth":
+            self._sb_depth(ev[2])
+            return
+        if kind == "chord":
+            self._sb("/sb/trig/chord", 1)
+            return
         if kind == "onset":
+            self._onsets_per_s(time.perf_counter(), 1.0)
+            self._sb("/sb/trig/event", 1)
             layer, vel = int(ev[2]), float(ev[3])
             self._send("/sonicbin/onset", [layer, vel])
             if mirror:
@@ -239,6 +294,7 @@ class EventPump(threading.Thread):
                 self._send("/sonicbin/chop/settle", [1.0])
                 self._push(time.perf_counter() + self.osc.pulse_s, ("raw", "/sonicbin/chop/settle", [0.0]))
         elif kind == "state":
+            self._tension_raw = float(ev[2])
             self._send("/sonicbin/state", [float(ev[2])])
             if mirror:
                 self._send("/sonicbin/chop/tension", [float(ev[2])])

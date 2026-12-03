@@ -96,7 +96,8 @@ def osc(cfg: dict) -> list[Check]:
     if not o.get("enabled", True):
         return [Check("warn", "osc: switched off in config.toml")]
     host, port = str(o["host"]), int(o["port"])
-    ports = [port] + ([int(o.get("chop_port", port + 2))] if o.get("chop_mirror", True) else [])
+    verbose = bool(o.get("verbose", False))
+    ports = [port] + ([int(o.get("chop_port", port + 2))] if (verbose and o.get("chop_mirror", True)) else [])
     bad = [p for p in ports if not 1 <= p <= 65535]
     if bad:
         o["enabled"] = False
@@ -111,7 +112,7 @@ def osc(cfg: dict) -> list[Check]:
         return [Check("ok", f"osc: sending to {host}:{'/'.join(map(str, ports))} "
                             "(another computer: make sure its firewall allows UDP on these ports)")]
     out = []
-    for p, what in zip(ports, ("OSC In DAT", "OSC In CHOP")):
+    for p, what in zip(ports, ("OSC In DAT", "OSC In CHOP") if verbose else ("OSC In CHOP",)):
         busy = _udp_port_busy(p)
         if busy:
             out.append(Check("ok", f"osc: something is listening on port {p} (TouchDesigner {what}?)"))

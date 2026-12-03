@@ -82,6 +82,51 @@ class TestDepth(unittest.TestCase):
         self.assertGreater(max(dens) - min(dens), 0.08)              # it swells and ebbs ...
         self.assertLessEqual(max(abs(v - base) for v in dens), 0.12 + 1e-6)   # ... within its range
 
+    def test_default_osc_is_the_small_contract(self):
+        import socket
+        import time
+        from pythonosc.osc_message import OscMessage
+        from sonic_bin.engine.audio import Engine, NullStream
+        from sonic_bin.engine.depth import Depth
+        from sonic_bin.osc.sender import EventPump, OscOut
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.bind(("127.0.0.1", 0))
+        sock.settimeout(0.05)
+        port = sock.getsockname()[1]
+        cfg = defaults()
+        oc = dict(cfg["osc"], port=port, chop_port=port)              # verbose off: the default
+        eng = Engine(SR, 4096, cfg["safety"])
+        eng.set_depth(Depth(SR, eng.max_block, {}, events=eng.events))
+        stream = NullStream(eng, cfg["audio"])
+        pump = EventPump(eng, stream, oc, OscOut(oc))
+        stream.start()
+        pump.start()
+        eng.commands.push("play", PieceInstance("test_pattern_cyber", None, SR, cfg["safety"]))
+        msgs, t_end = [], time.time() + 4.0
+        while time.time() < t_end:
+            try:
+                data = sock.recv(65536)
+            except socket.timeout:
+                continue
+            m = OscMessage(data)
+            msgs.append((time.time(), m.address, list(m.params)))
+        stream.stop()
+        pump.stop()
+        sock.close()
+        addrs = {a for _, a, _ in msgs}
+        self.assertTrue(all(a.startswith("/sb/") for a in addrs), addrs - {a for a in addrs if a.startswith("/sb/")})
+        for part in ("bed/level", "bed/bright", "pulse/level", "pulse/phase", "events/level", "events/density",
+                     "texture/level", "texture/bright", "global/tension", "global/harmony", "trig/event", "trig/chord"):
+            self.assertIn("/sb/" + part, addrs)
+        for _, a, args in msgs:
+            if a.startswith("/sb/trig/"):
+                self.assertEqual(args, [1])
+            else:
+                self.assertTrue(0.0 <= args[0] <= 1.0, (a, args))
+        for a in addrs:                                                  # never more than 30 a second
+            ts = sorted(t for t, x, _ in msgs if x == a)
+            self.assertTrue(all(t1 - t0 > 1 / 30 - 0.004 for t0, t1 in zip(ts, ts[1:])), a)
+
     def test_reverb_dies_away(self):
         from sonic_bin.dsp.reverb import FDNReverb
         for t60 in (0.5, 3.0, 12.0):

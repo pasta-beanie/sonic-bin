@@ -100,7 +100,7 @@ class Evolution:
         if self.tree is None:
             pump = getattr(self.sess, "pump", None)
             oc = self.sess.cfg.get("osc", {})
-            if pump is not None and pump.osc is not None and oc.get("tree", True):
+            if pump is not None and pump.osc is not None and pump.osc.verbose and oc.get("tree", True):
                 from .tree import TreeEmitter
                 self.tree = TreeEmitter(pump.osc.send, oc.get("tree_resend_s", 30.0))
         return self.tree

@@ -8,9 +8,9 @@
 Drift: each channel is a sum of three slow sines (periods 30-120 s, random phases),
 like Perlin noise: smooth, never repeating exactly, mostly between 0.15 and 0.85.
 
---unstable: listens to sonic-bin's own sensors (the CHOP mirror, port 7002, so
-TouchDesigner must not be using that port at the same time) and drives each channel
-motion hard against the sound's density, 1.5 s late (the other channels drift). A delayed, high-gain opponent is
+--unstable: listens to sonic-bin's own /sb/events/density (the phase 8 contract on port 7000,
+so TouchDesigner must not be using that port at the same time) and drives the channel
+motion hard against it, 1.5 s late (the other channels drift). A delayed, high-gain opponent is
 exactly what makes a loop hunt: sound and image chase each other.
 """
 from __future__ import annotations
@@ -35,19 +35,19 @@ def drift_fn(seed: int):
 
 
 class SoundEars:
-    """Latest sonic-bin sensor values from the CHOP mirror (for --unstable)."""
+    """Latest sonic-bin values from the /sb/ contract (for --unstable)."""
 
     def __init__(self, port: int):
         from pythonosc.dispatcher import Dispatcher
         from pythonosc.osc_server import ThreadingOSCUDPServer
         self.hist = {s: deque(maxlen=2000) for s, _ in CHASE.values()}
         d = Dispatcher()
-        d.map("/sonicbin/chop/sensor/*", self._on)
+        d.map("/sb/events/density", self._on)
         self.server = ThreadingOSCUDPServer(("0.0.0.0", port), d)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def _on(self, addr, *args):
-        name = addr.rsplit("/", 1)[-1]
+        name = addr.rsplit("/", 1)[-1]                     # /sb/events/density -> density
         if name in self.hist and args:
             self.hist[name].append((time.time(), float(args[0])))
 
@@ -72,7 +72,7 @@ def main(argv=None):
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                     help="hold a channel at a value, e.g. motion=0.9 or custom/pulse=0.2")
     ap.add_argument("--unstable", action="store_true", help="chase the sound (tests the damper)")
-    ap.add_argument("--listen", type=int, default=7002, help="--unstable: sonic-bin's CHOP mirror port")
+    ap.add_argument("--listen", type=int, default=7000, help="--unstable: the port sonic-bin sends /sb/... to")
     ap.add_argument("--seconds", type=float, default=0, help="stop after this long (0 = until Ctrl-C)")
     ap.add_argument("--seed", type=int, default=7)
     args = ap.parse_args(argv)

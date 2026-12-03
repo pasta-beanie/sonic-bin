@@ -705,6 +705,8 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--auto", action="store_true", help="start with auto-advance on (lengths from setlist.toml)")
     ap.add_argument("--no-cyber", action="store_true", help="self-regulating pieces play on their defaults, not listening")
     ap.add_argument("--no-depth", action="store_true", help="play the organism alone, without bed, pulse and texture")
+    ap.add_argument("--osc-verbose", action="store_true",
+                    help="send every OSC message (the /sonicbin/... set, CHOP mirror, tree), not only the /sb/ contract")
     ap.add_argument("--fast", action="store_true", help="evolve: fast mode (more helpers, shorter listens and lifetimes)")
     ap.add_argument("--coupling", type=float, help="TouchDesigner loop: start with the loop ON at this coupling 0-1 "
                          "(without it the loop starts off; C turns it on)")
@@ -736,6 +738,8 @@ def run(argv: list[str]) -> int:
         cfg.setdefault("cyber", {})["enabled"] = False
     if args.no_depth:
         cfg.setdefault("depth", {})["enabled"] = False
+    if args.osc_verbose:
+        cfg["osc"]["verbose"] = True
     setup_logging()
     if args.piece == "setlist":
         args.piece = None                         # the hand-written pieces, in setlist order

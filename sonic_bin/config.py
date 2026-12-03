@@ -23,7 +23,7 @@ DEFAULTS: dict = {
     },
     "osc": {"enabled": True, "host": "127.0.0.1", "port": 7000, "visual_offset_ms": 0.0,
             "level_rate_hz": 60.0, "state_resend_s": 2.0, "chop_mirror": True, "chop_port": 7002, "pulse_ms": 20.0,
-            "tree": True, "tree_resend_s": 30.0},
+            "tree": True, "tree_resend_s": 30.0, "verbose": False},
     "cyber": {"enabled": True},
     "depth": {"enabled": True},
     "td": {"enabled": True, "port": 7001, "coupling": 0.5, "loop_on": False, "wires": []},
