@@ -12,13 +12,18 @@ Stage 2, the melodic score. Every bar, the notes bass and melody played in the l
   reaches a threshold that starts out of reach and falls the longer the chord holds: a group
   scoring GOOD earns its change after about chord_s seconds, a better one sooner, a weaker one
   later, and none is stuck forever.
-Stage 3, the balance (Ashby's homeostat). Each node must keep its share of the whole (half
-  loudness, half busyness) inside SHARE_BOUNDS. Each node has one intensity knob (more or fewer
-  notes, louder or softer), and every bar every node's distance from an even share pushes on
-  every knob through random weights. A node that stays out of bounds too long is swapped for the
-  next organism of its role and arrives with new random weights (Ashby's stepping switch); the
-  melodic score buys the pitched nodes patience. If the whole group stays too busy or too sparse,
-  the pulse eases the tempo, TEMPO_STEP bpm at a time.
+Stage 3, the ecosystem. Each of the four nodes has an energy reserve (0-1). Playing costs energy,
+  more the bigger its share of the whole sound (half loudness, half busyness), so a node that
+  takes over tires first; resting brings it back. Every bar a node decides, on the pulse, whether
+  to play or rest from its urge: its energy, plus the group's motion through its own random
+  wiring (some play into the motion, some fill the quiet); a rested node always comes back.
+  Motion is the group's note activity, blended with the picture's motion while TouchDesigner is
+  linked; when the link drops, the picture's part fades out and the group goes on by ear, nothing
+  reset. A node that stays depleted (its wiring keeps it playing while it is tired, so its energy
+  stays low) is replaced, on the next bar line, by the next organism of its role, with new wiring,
+  while the other three play on (Ashby's stepping switch); the melodic score buys the pitched
+  nodes patience. The pulse never rests and never goes. If the whole group stays too
+  busy or too sparse, the pulse eases the tempo, TEMPO_STEP bpm at a time.
 
     python -m sonic_bin.nodes.group pools      the candidates for each role
 """
@@ -49,8 +54,9 @@ SLOTS = {"pulse": ("pulse",), "bass": ("bass",), "harmony": ("harm", "harm2"), "
          "texture": ("tex", "tex2")}                  # 8 layers in all, whoever plays them
 STYLES = {"idm": {"bpm": (120.0, 170.0),
                   "weights": {"fit": 1.0, "motion": 1.0, "figures": 1.5, "pulse": 1.5},  # leans on rhythm and figures
-                  "busy": (12.0, 21.0)}}              # notes per second the whole group stays between
-                                                      # (3 Dec: 16 random groups played 14-21)
+                  "busy": (5.0, 12.0)}}               # notes per second the whole group stays between
+                                                      # (3 Dec, with rests: 10 random groups, motion held
+                                                      # neutral, played 5-12 in the middle half of their bars)
 
 # the scale each chord quality implies (just intonation), for bass and melody
 SCALES = {
@@ -70,15 +76,19 @@ ROLE_RANGE = {"pulse": (45.0, 90.0), "bass": (50.0, 110.0), "harmony": (110.0, 2
 SCORE_BARS = 4            # the melodic score hears this many bars
 GOOD = 0.72               # a group scoring this earns its chord change after chord_s (3 Dec: the
                           # middle half of 16 random IDM groups scored 0.68-0.72)
-SHARE_BOUNDS = (0.1, 0.45)  # each node's share of the whole must stay inside these (the plan's 10-45 %)
-SELF_WEIGHT = (-1.0, 0.5)  # how a knob answers its own node's share: mostly it corrects itself, but
-                          # wired at random like Ashby's, a third of the time it feeds itself
-CROSS_WEIGHT = 0.6        # how far the other nodes push it, either way
-KNOB_RATE = 0.08          # how far one bar of pushing can move a knob (knobs run -1..1)
-KNOB_DB = 6.0             # a knob at +-1: this many dB louder or softer ...
+COST = 0.05               # energy a playing node spends per bar at an even share (x its share / even)
+RECOVER = 0.1             # energy a resting node gets back per bar
+REST_AT = 0.25            # a playing node rests once its urge falls below this ...
+PLAY_AT = 0.7             # ... and a resting one plays again once its urge rises above this
+WIRING = 0.5              # how far the motion moves a node's urge, either way, wired at random (below
+                          # 0.6, so a rested node always comes back: 1 - WIRING/2 > PLAY_AT)
+DEPLETED = 0.3            # a node whose energy averages below this over its last ...
+DEPLETED_BARS = 32        # ... this many bars stays depleted: replaced (pitched nodes: over x 0.5-1.5
+                          # the bars, by the melodic score). 3 Dec: by ear alone (10 random groups,
+                          # 20 min) no node's 32-bar average fell below 0.31; a typical one is ~0.45
+KNOB_DB = 6.0             # a node's intensity at +-1: this many dB louder or softer ...
 KNOB_ACTIVITY = 2.0       # ... and this many times more or fewer notes
-PATIENCE_BARS = 16        # out of bounds this long: swapped (pitched nodes: x 0.5-1.5 by the score)
-GRACE_BARS = 8            # a node that just arrived can't be swapped yet
+PICTURE_FADE = 0.25       # per bar: how fast the picture's part of the motion follows the link
 TEMPO_EVERY = 8           # bars between tempo checks
 TEMPO_STEP = 2.0          # bpm
 
@@ -279,7 +289,8 @@ class NodeView:
 
 
 class Group:
-    """The running group (one per playing instance): who plays, the chord, the score, the knobs."""
+    """The running group (one per playing instance): who plays, the chord, the score, and each
+    node's energy, state and wiring."""
 
     def __init__(self, p, spec):
         self.p, self.spec = p, spec
@@ -290,37 +301,46 @@ class Group:
         self.notes: list = []
         self.busy = {r: 0 for r in ROLES}               # notes this bar, per role
         self.busy_last = None                           # ... and last bar
-        self.busy_window: list = []                     # notes per bar, the whole group
+        self.busy_window: list = []                     # notes per bar, the four nodes
         self.nodes, self.views = {}, {}
+        self.energy = {r: 1.0 for r in NODES}
+        self.playing = {r: True for r in NODES}
+        self.since = {r: 0 for r in NODES}              # bars in the current state
         self.knob = {r: 0.0 for r in NODES}
+        self.urge = {r: 1.0 for r in NODES}
+        self.wiring = {r: 0.0 for r in NODES}
         self.share = {r: 1.0 / len(NODES) for r in NODES}
-        self.out = {r: 0 for r in NODES}
+        self.recent = {r: [] for r in NODES}           # energy, bar by bar, since it arrived
         self.age = {r: 0 for r in NODES}
-        self.W = {r: self._weights(r) for r in NODES}
-        self.pending_swap = None
+        self.motion = {"audio": 0.5, "picture": 0.5, "weight": 0.0, "blend": 0.5}
         self.swaps: list = []
+        self.chords: list = []
         self.used = {r: [spec.donors[r]] for r in ROLES}
         self.slot_index = {name: p._inst.layer(name).index for r in ROLES for name in SLOTS[r]}
-        self.bpm = float(spec.bpm)
+        self.view: dict = {}
         for r in ROLES:
             self._arrive(r, spec.donors[r])
 
     # --- who plays -------------------------------------------------------------------
-    def _weights(self, r: str) -> dict:
-        """How node r's knob answers every node's distance from an even share, wired at random:
-        it mostly corrects itself, and the others push it either way (some make room, some follow)."""
-        return {o: float(self.rng.uniform(*SELF_WEIGHT)) if o == r else float(self.rng.uniform(-CROSS_WEIGHT, CROSS_WEIGHT))
-                for o in NODES}
-
     def _arrive(self, r: str, gid: str) -> None:
         node = self.spec.make_node(r, gid)
         view = NodeView(self.p, node, self)
         node.module.setup(view)
         self.nodes[r], self.views[r] = node, view
         if r in NODES:
-            self.knob[r] = 0.0
+            self.energy[r], self.playing[r], self.since[r] = 1.0, True, 0
+            self.knob[r], self.recent[r], self.age[r] = 0.0, [], 0
+            self.wiring[r] = float(self.rng.uniform(-WIRING, WIRING))   # Ashby: new wiring with every arrival
             node.set_knob(view, 0.0)
-            self.out[r], self.age[r] = 0, 0
+
+    def _fade(self, r: str) -> None:
+        """The node's held notes fade out."""
+        e = self.p._engine
+        for name in SLOTS[r]:
+            idx = self.slot_index[name]
+            for (li, v) in list(e.tones):
+                if li == idx:
+                    self.p.tone(name, amp=0.0, voice=v, ramp=self.p.ms(1500))
 
     def _swap(self, r: str) -> None:
         old = self.nodes[r]
@@ -333,16 +353,10 @@ class Group:
             fresh = pool
         gid = fresh[0]
         self.used[r].append(gid)
-        e = self.p._engine
-        for name in SLOTS[r]:                           # the old node's held notes fade out
-            idx = self.slot_index[name]
-            for (li, v) in list(e.tones):
-                if li == idx:
-                    self.p.tone(name, amp=0.0, voice=v, ramp=self.p.ms(1500))
+        self._fade(r)
         self._arrive(r, gid)
-        self.W[r] = self._weights(r)
         self.swaps.append((self.p.now, r, old.gid, gid))
-        e.events.emit((self.p.now, "swap", r, old.gid, gid))
+        self.p._engine.events.emit((self.p.now, "swap", r, old.gid, gid))
 
     # --- what the nodes play ------------------------------------------------------------
     def note(self, view, layer: str, hz: float, delay: int) -> None:
@@ -361,79 +375,106 @@ class Group:
         p = self.p
         steps = p._inst.steps_per_bar
         if p.bar > 0:
-            self._balance()
+            self._ecosystem()
             start = p.step - SCORE_BARS * steps
             self.notes = [n for n in self.notes if n[0] >= start]
             self.score, self.parts = melodic_score([n for n in self.notes if n[0] < p.step], steps, start,
                                                    self.style["weights"])
         self.thr = threshold((p.now - self.chord_at) / p.sr, self.spec.chord_s)
-        if p.bar % 4 == 0:                              # a 4-bar line: the chord, a swap, the tempo
+        if p.bar % 4 == 0:                              # a 4-bar line: the chord, the tempo
             if p.bar == 0:
-                p._engine.events.emit((p.now, "chord", self.chord_i, self.spec.harmony.name(self.chord_i)))
+                self._chord(p)
             elif self.score >= self.thr:
                 self.chord_i = (self.chord_i + 1) % CYCLE
                 self.chord_at = p.now
                 self.thr = 1.0
-                p._engine.events.emit((p.now, "chord", self.chord_i, self.spec.harmony.name(self.chord_i)))
-            if self.spec.balance and self.pending_swap:
-                self._swap(self.pending_swap)
-                self.pending_swap = None
+                self._chord(p)
             if self.spec.balance and p.bar % TEMPO_EVERY == 0 and len(self.busy_window) >= TEMPO_EVERY:
                 self._tempo()
         p._engine.events.emit((p.now, "score", round(self.score, 3), round(self.thr, 3),
                                {k: round(v, 3) for k, v in self.parts.items()}))
         if p.bar > 0:
-            p._engine.events.emit((p.now, "nodes", {r: (round(self.share[r], 3), round(self.knob[r], 3),
+            p._engine.events.emit((p.now, "nodes", {r: (round(self.share[r], 3), round(self.energy[r], 3),
+                                                       "playing" if self.playing[r] else "resting",
                                                        self.nodes[r].gid) for r in NODES},
                                    self.busy_window[-1] if self.busy_window else 0))
+        self._publish()
 
-    def _balance(self) -> None:
-        """Shares, pushes on the knobs, and who has been out of bounds too long."""
+    def _chord(self, p) -> None:
+        self.chords = (self.chords + [(p.now, self.chord_i)])[-12:]
+        p._engine.events.emit((p.now, "chord", self.chord_i, self.spec.harmony.name(self.chord_i)))
+
+    def _ecosystem(self) -> None:
+        """Shares, motion, energy, who plays and who rests, and who is replaced."""
         p = self.p
         energy = p.layer_energy()                       # the bar before last, measured to the sample ...
         busy, self.busy_last = self.busy_last, self.busy  # ... and the notes of that same bar
-        self.busy_window = (self.busy_window + [sum(self.busy.values())])[-TEMPO_EVERY:]
+        bar_s = 60.0 * p._inst.beats_per_bar / p._engine.transport.bpm
+        self.busy_window = (self.busy_window + [sum(self.busy[r] for r in NODES)])[-TEMPO_EVERY:]
         self.busy = {r: 0 for r in ROLES}
+        self._motion(bar_s)
         if energy is None or busy is None:
             return
         loud = {r: float(sum(energy[self.slot_index[n]] for n in SLOTS[r])) for r in NODES}
         tl, tb = sum(loud.values()), sum(busy[r] for r in NODES)
-        if tl <= 0.0 and tb <= 0:
-            return
+        bar_share = {r: 0.5 * (loud[r] / tl if tl > 0 else 0.0) + 0.5 * (busy[r] / tb if tb > 0 else 0.0)
+                     for r in NODES}
         for r in NODES:
-            s = 0.5 * (loud[r] / tl if tl > 0 else 0.0) + 0.5 * (busy[r] / tb if tb > 0 else 0.0)
-            self.share[r] += 0.25 * (s - self.share[r])         # about four bars of memory
+            self.share[r] += 0.25 * (bar_share[r] - self.share[r])     # about four bars of memory
         if not self.spec.balance:
             return
         even = 1.0 / len(NODES)
-        dev = {r: (self.share[r] - even) / even for r in NODES}
-        lo, hi = SHARE_BOUNDS
+        m = self.motion["blend"]
         for r in NODES:
-            push = sum(self.W[r][o] * dev[o] for o in NODES)
-            self.knob[r] = max(-1.0, min(1.0, self.knob[r] + KNOB_RATE * push))
-            self.nodes[r].set_knob(self.views[r], self.knob[r])
             self.age[r] += 1
-            self.out[r] = self.out[r] + 1 if not lo <= self.share[r] <= hi else 0
-        found = None if self.pending_swap else self.too_much()
-        if found:
-            self.pending_swap = found[0]
-            self.out[found[1]] = 0                      # the new group gets its own time
+            self.since[r] += 1
+            self.energy[r] = spend(self.energy[r], self.playing[r], bar_share[r] / even)
+            self.urge[r] = self.energy[r] + self.wiring[r] * (0.5 - m)
+            if self.playing[r] and self.urge[r] < REST_AT:
+                self.playing[r], self.since[r] = False, 0
+                self._fade(r)
+            elif not self.playing[r] and self.urge[r] > PLAY_AT:
+                self.playing[r], self.since[r] = True, 0
+            if self.playing[r]:                         # fresh: fuller; tired: softer, sparser
+                self.knob[r] = max(-1.0, min(1.0, (self.energy[r] - 0.5) + self.wiring[r] * (0.5 - m)))
+                self.nodes[r].set_knob(self.views[r], self.knob[r])
+            self.recent[r] = (self.recent[r] + [self.energy[r]])[-2 * DEPLETED_BARS:]
+        r = self.depleted()
+        if r:
+            self._swap(r)                               # joins on this bar line; the others play on
 
-    def too_much(self):
-        """Once a node has been out of bounds too long: (who goes, whose bounds they were), else
-        None. A node above its bounds goes; a node drowned out with its knob all the way up means
-        the loudest is too much for the group; a node that fades otherwise goes itself. Pitched
-        nodes get more patience the higher the melodic score; a newcomer gets GRACE_BARS."""
-        lo = SHARE_BOUNDS[0]
-        loudest = max(NODES, key=lambda o: self.share[o])
+    def low(self, r: str):
+        """The node's energy averaged over its last bars (pitched nodes: the better the melodic
+        score, the more bars), or None while it is too new to judge."""
+        n = int(round(DEPLETED_BARS * ((0.5 + self.score) if r in PITCHED else 1.0)))
+        h = self.recent[r]
+        return sum(h[-n:]) / n if len(h) >= n else None
+
+    def depleted(self):
+        """The node that has stayed depleted (the lowest, if any averages below DEPLETED), else None."""
         best = None
         for r in NODES:
-            who = loudest if (self.share[r] < lo and self.knob[r] >= 0.9) else r
-            patience = PATIENCE_BARS * ((0.5 + self.score) if who in PITCHED else 1.0)
-            x = self.out[r] / patience
-            if x >= 1.0 and self.age[who] >= GRACE_BARS and (best is None or x > best[2]):
-                best = (who, r, x)
-        return best[:2] if best else None
+            x = self.low(r)
+            if x is not None and x < DEPLETED and (best is None or x < best[1]):
+                best = (r, x)
+        return best[0] if best else None
+
+    def _motion(self, bar_s: float) -> None:
+        """The group's motion: its note activity (0 = sparse, 1 = busy, by the style), blended
+        with the picture's motion as far as TouchDesigner is linked and the loop is on."""
+        lo, hi = self.style["busy"]
+        rate = (self.busy_window[-1] if self.busy_window else 0) / bar_s
+        a = max(0.0, min(1.0, (rate - lo) / (hi - lo)))
+        mo = self.motion
+        mo["audio"] += 0.5 * (a - mo["audio"])          # about two bars of memory
+        pic = self.p.picture()
+        want = float(pic.get("weight", 0.0)) if pic else 0.0
+        if pic:
+            mo["picture"] = max(0.0, min(1.0, float(pic.get("motion", 0.5))))
+        mo["weight"] += PICTURE_FADE * (want - mo["weight"])   # linked or lost: it eases, never jumps
+        if mo["weight"] < 1e-3 and want == 0.0:
+            mo["weight"] = 0.0
+        mo["blend"] = (1.0 - mo["weight"]) * mo["audio"] + mo["weight"] * mo["picture"]
 
     def _tempo(self) -> None:
         p = self.p
@@ -447,10 +488,39 @@ class Group:
         elif rate < lo and bpm < bhi:
             p.set_bpm(min(bhi, bpm + TEMPO_STEP))
 
+    def _publish(self) -> None:
+        """What the window shows, rebuilt once a bar and swapped in whole (read from another thread)."""
+        p = self.p
+        sr = p.sr
+        self.view = {
+            "t": p.now / sr, "bar": p.bar, "steps": p._inst.steps_per_bar,
+            "pulse": self.nodes["pulse"].gid,
+            "nodes": {r: {"id": self.nodes[r].gid, "energy": round(self.energy[r], 3),
+                          "state": "playing" if self.playing[r] else "resting", "since": self.since[r],
+                          "age": self.age[r], "knob": round(self.knob[r], 3), "share": round(self.share[r], 3),
+                          "urge": round(self.urge[r], 3), "wiring": round(self.wiring[r], 3),
+                          "average": None if self.low(r) is None else round(self.low(r), 3)} for r in NODES},
+            "motion": {k: round(v, 3) for k, v in self.motion.items()},
+            "chord": [self.chord_i, self.spec.harmony.name(self.chord_i), self.spec.harmony.chords[self.chord_i % CYCLE][1]],
+            "score": round(self.score, 3), "thr": round(min(1.0, self.thr), 3),
+            "parts": {k: round(v, 3) for k, v in self.parts.items()},
+            "swaps": [(t / sr, r, a, b) for t, r, a, b in self.swaps[-12:]], "n_swaps": len(self.swaps),
+            "chords": [(t / sr, i) for t, i in self.chords],
+            "layers": {name: r for r in ROLES for name in SLOTS[r]},
+        }
+
     def status(self) -> str:
         centre, q = self.spec.harmony.chords[self.chord_i % CYCLE]
+        on = sum(1 for r in NODES if self.playing[r])
         return (f"chord {self.chord_i + 1}/{CYCLE} {q}  score {self.score:.2f}/{min(1.0, self.thr):.2f}  "
-                f"swaps {len(self.swaps)}")
+                f"playing {on}/4  swaps {len(self.swaps)}")
+
+
+def spend(energy: float, playing: bool, load: float) -> float:
+    """One bar of a node's energy: playing costs COST x load (its share / an even share);
+    resting restores RECOVER."""
+    e = energy - COST * load if playing else energy + RECOVER
+    return max(0.0, min(1.0, e))
 
 
 class Spec(types.SimpleNamespace):
@@ -517,8 +587,9 @@ def build_group(donors: dict, style: str = "idm", gains_db: dict | None = None, 
         g = p.state.group
         if p.step_in_bar == 0:
             g.bar()
-        for r in ROLES:
-            g.nodes[r].module.step(g.views[r])
+        for r in ROLES:                                 # a resting node sits out; the pulse always plays
+            if r == "pulse" or g.playing[r]:
+                g.nodes[r].module.step(g.views[r])
 
     def status_text(p):
         g = getattr(p.state, "group", None)

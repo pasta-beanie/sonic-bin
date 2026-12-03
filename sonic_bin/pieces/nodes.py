@@ -2,9 +2,9 @@
 
 The pulse is the clock. Around it, four nodes: bass, harmony, melody and texture. Each node is
 one of today's organisms playing only its sounds of that role, all on one tempo and one chord.
-A melodic score earns the chord changes; the nodes keep each other in balance, and one that
-stays too much (or too little) for the group is swapped for another of its role. Choose who
-starts where in config.toml [nodes]. To see the candidates:
+A melodic score earns the chord changes. Each node has an energy reserve: it plays, tires, rests
+and comes back on the pulse, and one that stays drained is replaced by another of its role while
+the others play on. Choose who starts where in config.toml [nodes]. To see the candidates:
 
     python -m sonic_bin.nodes.group pools
 """

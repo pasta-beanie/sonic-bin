@@ -4,8 +4,10 @@ Stage 1: every role is filled, all on one clock, every pitched note sits on the 
 chord moves on only at a 4-bar line, and phase 8 adds only its echo and room.
 Stage 2: the melodic score prefers a singable line to random leaps, and the chord moves on
 exactly when the score reaches the falling threshold.
-Stage 3: each node's share is measured, the knobs pull the shares together, a node too much for
-the group is swapped (never the pulse), and a group that stays too busy slows down.
+Stage 3: each node's share is measured; playing costs energy (more for a bigger share) and resting
+restores it; nodes rest and come back on the pulse, silent while resting, and the pulse never
+rests; the motion follows the notes and eases the picture in and out; a node that stays depleted is
+replaced on a bar line while the others play on; a group that stays too busy slows down.
 Donors are the tracked founders, so the tests don't depend on today's population."""
 import math
 import types
@@ -19,7 +21,7 @@ from sonic_bin.config import defaults
 from sonic_bin.engine.harmony import CYCLE
 from sonic_bin.engine.piece import PieceInstance
 from sonic_bin.nodes.group import (CHORD_TONES, GOOD, NODES, ROLES, SCALES, STYLES, build_group,
-                                   melodic_score, threshold)
+                                   melodic_score, spend, threshold)
 from sonic_bin.tools.offline import render
 
 SR = 48000
@@ -62,11 +64,10 @@ class TestNodes(unittest.TestCase):
         _, r = play(m, 40.0)
         chords = [(e[0], e[2]) for e in r.events if e[1] == "chord"]
         self.assertGreaterEqual(len(chords), 3)          # it moved on at least twice in 40 s
-        bar = SR * 60.0 * 4 / m.BPM
-        for (t0, _), (t1, _) in zip(chords, chords[1:]):
-            bars = (t1 - t0) / bar
-            self.assertAlmostEqual(bars, round(bars), delta=0.01)
-            self.assertEqual(round(bars) % 4, 0)         # only at a 4-bar line, for every node at once
+        lines = [e[0] for e in r.events if e[1] == "score"]  # every bar line, whatever the tempo
+        for t, _ in chords:
+            self.assertIn(t, lines)
+            self.assertEqual(lines.index(t) % 4, 0)       # only at a 4-bar line, for every node at once
 
         notes = [e for e in r.events if e[1] == "freq"]
         self.assertGreater(len(notes), 50)
@@ -141,61 +142,111 @@ class TestMelodicScore(unittest.TestCase):
         self.assertGreaterEqual(n_held, 1)
 
 
-class TestBalance(unittest.TestCase):
-    def shares(self, r):
-        return [e[2] for e in r.events if e[1] == "nodes"]
+class TestEcosystem(unittest.TestCase):
+    def rows(self, r):
+        return [(e[0], e[2]) for e in r.events if e[1] == "nodes"]
 
     def test_each_node_has_a_measured_share(self):
         m = build_group(FOUNDERS, candidates=SOLO, balance=False)
         _, r = play(m, 20.0)
-        rows = self.shares(r)
+        rows = self.rows(r)
         self.assertGreater(len(rows), 8)
-        for row in rows[4:]:
+        for _, row in rows[4:]:
             self.assertAlmostEqual(sum(row[n][0] for n in NODES), 1.0, delta=0.02)
             for n in NODES:
                 self.assertGreater(row[n][0], 0.0, n)
 
-    def test_the_knobs_pull_the_shares_together(self):
-        def spread(balance):
-            m = build_group(FOUNDERS, candidates=SOLO, balance=balance, seed=2)
-            _, r = play(m, 90.0)
-            rows = self.shares(r)[-16:]
-            return float(np.mean([max(x[n][0] for n in NODES) - min(x[n][0] for n in NODES) for x in rows]))
-        with mock.patch.object(G, "SELF_WEIGHT", (-1.0, -0.5)):      # every node corrects itself
-            open_loop, closed = spread(False), spread(True)
-        self.assertLess(closed, 0.6 * open_loop)
+    def test_playing_costs_energy_the_more_it_takes_and_resting_restores_it(self):
+        self.assertAlmostEqual(spend(1.0, True, 1.0), 1.0 - G.COST)          # an even share
+        self.assertAlmostEqual(spend(1.0, True, 2.0), 1.0 - 2 * G.COST)      # twice the share: twice the cost
+        self.assertAlmostEqual(spend(0.5, False, 2.0), 0.5 + G.RECOVER)      # resting costs nothing
+        self.assertEqual(spend(0.01, True, 3.0), 0.0)
+        self.assertEqual(spend(0.95, False, 0.0), 1.0)
 
-    def test_who_is_too_much_for_the_group(self):
+    def test_nodes_rest_and_return_on_the_pulse_and_a_resting_node_is_silent(self):
+        m = build_group(FOUNDERS, candidates=SOLO, seed=2)
+        inst, r = play(m, 150.0)
+        rows = self.rows(r)
+        bars = list(zip(rows, [t for t, _ in rows[1:]]))                         # ((bar line, row), next bar line)
+        onsets = [(e[0], e[2]) for e in r.events if e[1] == "onset"]
+        slot = {name: i for i, name in enumerate(m.LAYERS)}
+        for n in NODES:
+            states = [row[n][2] for _, row in rows]
+            self.assertIn("resting", states, n)
+            self.assertIn("playing", states[states.index("resting"):], n)        # ... and it comes back
+            mine = {slot[x] for x in G.SLOTS[n] if x in slot}
+            for (t, row), t2 in bars:
+                if row[n][2] == "resting":                                       # the bar without a note
+                    late = t + (t2 - t) // 8                                     # (a note from before may ring over the line)
+                    self.assertFalse([1 for at, li in onsets if li in mine and late <= at < t2], (n, t))
+        pulse = {slot[x] for x in G.SLOTS["pulse"] if x in slot}
+        for (t, _), t2 in bars:                                                  # the pulse never rests
+            self.assertTrue([1 for at, li in onsets if li in pulse and t <= at < t2], t)
+
+    def test_motion_follows_the_notes_and_the_picture_eases_in_and_out(self):
+        inst = PieceInstance(build_group(FOUNDERS, candidates=SOLO), 1, SR, defaults()["safety"])
+        g = inst.ctx.state.group
+        e = inst.ctx._engine = types.SimpleNamespace(picture=None)
+        lo, hi = STYLES["idm"]["busy"]
+        g.busy_window = [hi * 2.0]                       # a busy bar of two seconds
+        for _ in range(8):
+            g._motion(2.0)
+        self.assertGreater(g.motion["audio"], 0.95)       # the notes alone: busy
+        e.picture = {"motion": 0.0, "weight": 1.0}        # TouchDesigner linked: a still picture
+        blends = []
+        for _ in range(24):
+            g._motion(2.0)
+            blends.append(g.motion["blend"])
+        self.assertLess(1.0 - blends[0], 0.3)              # it eases in, no jump ...
+        self.assertLess(blends[-1], 0.05)                  # ... until the picture leads
+        e.picture = {"motion": 0.0, "weight": 0.0}         # the link drops
+        g._motion(2.0)
+        self.assertLess(g.motion["blend"], 0.3)            # no jump back ...
+        for _ in range(40):
+            g._motion(2.0)
+        self.assertGreater(g.motion["blend"], 0.95)        # ... the group goes on by ear
+        e.picture = None                                   # offline: no picture at all
+        g._motion(2.0)
+        self.assertEqual(g.motion["weight"], 0.0)
+
+    def test_who_stays_depleted(self):
         g = PieceInstance(build_group(FOUNDERS, candidates=SOLO), 1, SR, defaults()["safety"]).ctx.state.group
-        g.age = {n: 100 for n in NODES}
-        g.share = {"bass": 0.5, "harmony": 0.05, "melody": 0.25, "texture": 0.2}
-        g.knob = {n: 0.0 for n in NODES}
-        g.out = {"bass": 0, "harmony": 40, "melody": 0, "texture": 0}
-        self.assertEqual(g.too_much(), ("harmony", "harmony"))     # fading on its own: it goes itself
-        g.knob["harmony"] = 1.0
-        self.assertEqual(g.too_much(), ("bass", "harmony"))        # drowned at full knob: the loudest goes
-        g.age["bass"] = 2
-        self.assertIsNone(g.too_much())                            # ... unless it has only just arrived
-        g.age["bass"], g.out = 100, {"bass": 40, "harmony": 0, "melody": 0, "texture": 0}
-        self.assertEqual(g.too_much(), ("bass", "bass"))           # above its bounds: it goes
-        g.out["bass"] = 5
-        self.assertIsNone(g.too_much())                            # not for long enough yet
-        g.score, g.out["bass"] = 1.0, 20
-        self.assertIsNone(g.too_much())                            # a high melodic score buys patience
+        n = G.DEPLETED_BARS
+        cycling = [0.7, 0.5, 0.3, 0.25, 0.45, 0.65] * n        # plays, tires, rests, comes back
+        g.recent = {"bass": cycling, "harmony": cycling, "melody": cycling, "texture": [0.1] * n}
+        self.assertEqual(g.depleted(), "texture")
+        g.recent["texture"] = [0.1] * (n - 1)
+        self.assertIsNone(g.depleted())                    # a newcomer is not judged yet
+        g.recent["texture"] = [0.1] * n + [0.6] * (n // 2)
+        self.assertIsNone(g.depleted())                    # it recovered: only its last bars count
+        g.recent["texture"] = cycling
+        g.recent["melody"], g.score = [0.6] * n + [0.1] * 20, 0.9
+        self.assertIsNone(g.depleted())                    # a good melodic score buys the melody patience ...
+        g.score = 0.2
+        self.assertEqual(g.depleted(), "melody")           # ... a poor one less
 
-    def test_a_swap_brings_in_the_next_of_its_role_and_never_the_pulse(self):
+    def test_a_depleted_node_is_replaced_on_the_bar_while_the_others_play_on(self):
         everyone = {r: ["chip"] if r in ("pulse", "bass") else ["breath", "beat"] if r == "harmony" else
                     ["automaton", "lattice", "logistic", "text", "breath"] for r in ROLES}
-        m = build_group(FOUNDERS, candidates=everyone, seed=4, gains_db={"harmony": -40.0})   # harmony drowned
-        inst, r = play(m, 180.0)
+        with mock.patch.object(G, "REST_AT", -10.0):       # nobody ever rests: everyone stays depleted
+            m = build_group(FOUNDERS, candidates=everyone, seed=4)
+            inst, r = play(m, 120.0)
         swaps = [e for e in r.events if e[1] == "swap"]
         self.assertTrue(swaps)
         self.assertNotIn("pulse", {e[2] for e in swaps})
+        bars = {t for t, _ in self.rows(r)}
         first = swaps[0]
+        self.assertIn(first[0], bars)                      # on a bar line
         self.assertIn(first[4], everyone[first[2]])
         self.assertNotEqual(first[3], first[4])
-        slots = {m.LAYERS.index(n) for n in G.SLOTS[first[2]] if n in m.LAYERS}
-        self.assertTrue(any(e[1] == "onset" and e[2] in slots and e[0] >= first[0] for e in r.events))
+        slot = {name: i for i, name in enumerate(m.LAYERS)}
+        mine = {slot[x] for x in G.SLOTS[first[2]] if x in slot}
+        self.assertTrue(any(e[1] == "onset" and e[2] in mine and e[0] >= first[0] for e in r.events))
+        before = dict(next(row for t, row in self.rows(r) if t < first[0] and t >= first[0] - 48000 * 4))
+        after = next(row for t, row in self.rows(r) if t > first[0])
+        for n in NODES:                                    # nobody else changed or was reset
+            if n != first[2] and not any(s[0] == first[0] and s[2] == n for s in swaps):
+                self.assertEqual(before[n][3], after[n][3], n)
 
     def test_a_group_that_stays_too_busy_slows_down(self):
         with mock.patch.dict(STYLES["idm"], {"busy": (1.0, 2.0)}):

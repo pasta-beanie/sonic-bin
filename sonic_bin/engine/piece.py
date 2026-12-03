@@ -298,6 +298,11 @@ class Context:
         m.mark(self.now)
         return m.take()
 
+    def picture(self):
+        """Live, with the TD loop: {"motion": the picture's motion (0.5 = as usual), "weight": how
+        far it counts (the loop's coupling while TD is linked, else 0)}. None offline."""
+        return self._engine.picture
+
     def bits(self, s: str):
         """Publish the current binary pattern (shown in the GUI, sent over OSC)."""
         self._engine.bits = str(s)

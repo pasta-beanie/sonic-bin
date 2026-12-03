@@ -64,6 +64,7 @@ class Engine:
         self.fx_lowpass = None
         self.layer_buf = np.zeros((16, max_block, 2))
         self.layer_meter = None                 # per-layer loudness, for pieces with METER_LAYERS = True
+        self.picture = None                     # live: TD picture motion and how far it counts (set by the app)
         self.out_full = np.zeros((max_block, 2), np.float32)
         self.depth = None                       # phase 8: bed / pulse / events / texture (set_depth; live only)
         self.sense_bus = None                   # ... and the organism-only master chain its sensors hear

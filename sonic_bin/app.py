@@ -266,6 +266,8 @@ class Session:
             cp.controller_changed()
         snap = self.cyber_snapshot() if c is not None else None
         shift = cp.update(now, snap.get("sensors") if snap else None)
+        self.engine.picture = {"motion": float(cp.values.get("motion", 0.5)),
+                               "weight": float(cp.effective) if cp.linked else 0.0}
         if shift is not None and c is not None:
             self.engine.commands.push("cyber", ("couple", shift))
         if now - self._td_announce > 2.0:            # a late-opened patch catches up
@@ -492,7 +494,14 @@ class Session:
             "regulation": ("frozen" if cyb.get("frozen") else "resetting" if cyb.get("resetting") else "")
                           if cyb else "",
             "event": self.latest_event(cyb),
+            "nodes": self.nodes_view(p),
         }
+
+    @staticmethod
+    def nodes_view(p):
+        """The four-node group's state for the window (rebuilt once a bar), or None for other pieces."""
+        g = getattr(getattr(getattr(p, "ctx", None), "state", None), "group", None)
+        return getattr(g, "view", None) or None
 
     def td_snapshot(self, cp) -> dict:
         """The window's feedback section: link and strength, one row per pairing, recent loop events."""
