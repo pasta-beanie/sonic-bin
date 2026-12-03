@@ -266,15 +266,33 @@ class Population:
             out[n] = out.get(n, 0) + 1
         return out
 
+    FAMILY_CAP = 0.5            # no founder line may hold more than this share of the living
+
+    def family_counts(self) -> dict:
+        """Founder line -> how many living organisms descend from it (a crossover child counts
+        in both of its lines)."""
+        out = {}
+        for g in self.state["living"]:
+            for r in self.founder_roots(g):
+                out[r] = out.get(r, 0) + 1
+        return out
+
     def cull(self, protect: set):
-        """Keep the population bounded: retire the weakest of the MOST CROWDED niche, never the
-        protected. So an offspring only displaces organisms that sound like it, and a lone
-        organism in its own niche is never retired to make room for a crowd."""
+        """Keep the population bounded. First the family cap: while one founder line holds more
+        than FAMILY_CAP of the living, retire that line's weakest. Otherwise retire the weakest
+        of the MOST CROWDED niche. Never the protected, and never an organism alone in its
+        niche: so an offspring only displaces organisms that sound like it or share its family."""
         while len(self.state["living"]) > self.pop_max:
             cands = [g for g in self.state["living"] if g not in protect]
             if not cands:
                 return
             counts = self.niche_counts()
-            crowd = max(counts[self.niche(g)] for g in cands)
-            pool = [g for g in cands if counts[self.niche(g)] == crowd]
+            fam = self.family_counts()
+            big = max(fam, key=fam.get) if fam else None
+            pool = []
+            if big is not None and fam[big] > self.pop_max * self.FAMILY_CAP:
+                pool = [g for g in cands if big in self.founder_roots(g) and counts[self.niche(g)] > 1]
+            if not pool:
+                crowd = max(counts[self.niche(g)] for g in cands)
+                pool = [g for g in cands if counts[self.niche(g)] == crowd]
             self.archive(min(pool, key=self.selection))

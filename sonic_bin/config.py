@@ -28,7 +28,7 @@ DEFAULTS: dict = {
     "td": {"enabled": True, "port": 7001, "coupling": 0.5, "loop_on": False, "wires": []},
     "evolution": {"mode": "normal", "population": 16, "lifetime_bars": 32, "workers": 2, "duty": 0.5,
                   "max_disk_mb": 300.0, "min_fitness": 0.3, "interval_s": 2.0, "crossover": 0.35, "seed": 1,
-                  "prelisten_s": 40.0, "quick_s": 8.0, "xrun_limit": 3},
+                  "prelisten_s": 40.0, "quick_s": 8.0, "xrun_limit": 3, "fresh_blood_every": 50},
     "gui": {"enabled": True, "fullscreen": False, "width": 1280, "height": 720, "fps": 60, "accent": ""},
     "performance": {"start_piece": "", "autoplay": True, "auto_advance": False},
 }

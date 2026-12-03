@@ -20,7 +20,8 @@ from .population import Population
 from .review import take_inbox
 
 DEFAULTS = {"population": 16, "min_fitness": 0.3, "interval_s": 2.0, "duty": 0.5, "max_disk_mb": 300.0,
-            "crossover": 0.35, "tournament": 3, "seed": 1, "prelisten_s": 40.0, "quick_s": 8.0, "workers": 2}
+            "crossover": 0.35, "tournament": 3, "seed": 1, "prelisten_s": 40.0, "quick_s": 8.0, "workers": 2,
+            "fresh_blood_every": 50}
 FAST = {"workers": 3, "duty": 0.7, "interval_s": 1.0, "prelisten_s": 30.0, "quick_s": 6.0, "lifetime_bars": 16}
 
 
@@ -102,6 +103,29 @@ def make_child(pop: Population, rng, cfg: dict):
     child["parents"] = parents
     child, _ = G.validate(child)
     return child, parents, notes
+
+
+def make_fresh(pop: Population, rng, founders_dir):
+    """Fresh blood: a mutated copy of the founder with the fewest living descendants. It is
+    pre-listened, accepted or rejected and culled like any offspring, so it joins only if it can
+    hold its own; the point is to keep new raw material arriving. Returns (child, parents, notes)."""
+    fam = pop.family_counts()
+    founders = []
+    for f in sorted(founders_dir.glob("*.toml")):
+        g, _ = G.validate(G.load(f))
+        founders.append((fam.get(g["id"], 0), g["id"], g))
+    if not founders:
+        return None
+    fewest = min(n for n, _, _ in founders)
+    pick = [x for x in founders if x[0] == fewest]
+    _, fid, g = pick[int(rng.integers(len(pick)))]
+    from .operators import ensure_backbone
+    ensure_backbone(g, rng)                       # it arrives with the beat, like any offspring
+    child, notes = mutate(g, rng)
+    child["id"] = pop.next_id()
+    child["generation"], child["parents"] = 1, [fid]
+    child, _ = G.validate(child)
+    return child, [fid], [f"fresh blood from {fid}"] + notes
 
 
 def evaluate_staged(child: dict, quick_s: float, full_s: float, min_fitness: float, duty: float = 1.0) -> dict:
@@ -251,7 +275,9 @@ def main(inq, outq, cfg: dict, root=None):
                     next_t = now + 60
                 else:
                     paused_disk = False
-                    made = make_child(pop, rng, c)
+                    every = int(c.get("fresh_blood_every") or 0)
+                    fresh = every > 0 and (pop.state["counter"] + 1) % every == 0
+                    made = make_fresh(pop, rng, pop.root / "founders") if fresh else make_child(pop, rng, c)
                     if made:
                         fut = pool.submit(evaluate_staged, made[0], c.get("quick_s", 8.0), c["prelisten_s"],
                                           c["min_fitness"], c["duty"])

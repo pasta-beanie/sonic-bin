@@ -14,7 +14,7 @@ import numpy as np
 from sonic_bin.config import ROOT, defaults
 from sonic_bin.engine.piece import PieceInstance
 from sonic_bin.evo import genome as G
-from sonic_bin.evo.breeder import DEFAULTS, accept_child, evaluate_staged, make_child, seed_population
+from sonic_bin.evo.breeder import DEFAULTS, accept_child, evaluate_staged, make_child, make_fresh, seed_population
 from sonic_bin.evo.fitness import evaluate
 from sonic_bin.evo.operators import mutate, op_form
 from sonic_bin.evo.organism import build_module
@@ -384,6 +384,35 @@ class TestTaste(unittest.TestCase):
             self.assertLess(CLAUDE_WEIGHT, 1.0)
             info = refresh(pop)
             self.assertEqual((info["votes_yours"], info["votes_claude"]), (1, 1))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class TestDiversity(unittest.TestCase):
+    def test_family_cap_and_fresh_blood(self):
+        """No founder line may hold more than half the living; fresh blood comes from the smallest line."""
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            shutil.copytree(FOUNDERS, tmp / "founders")
+            pop = Population(tmp, pop_max=10)
+            seed_population(pop, tmp / "founders", seconds=10.0)
+            founders = sorted(pop.state["living"])
+            big = founders[0]
+            pre = pop.latest_prelisten(big)
+            F = {"total": pre["value"], "components": pre["components"], "descriptors": pre["descriptors"]}
+            for i in range(5):                                   # one line breeds 5 more: 6 of 12
+                g = pop.genome(big)
+                g["id"] = f"kid{i}"
+                pop.record(g, [big], [], F, "living")
+                pop.add_living(g)
+            pop.cull(set())
+            self.assertEqual(len(pop.state["living"]), 10)
+            self.assertLessEqual(pop.family_counts()[big], 5)   # the cap: at most half
+            self.assertTrue(all(f in pop.state["living"] for f in founders[1:]))   # the other lines all stay
+            child, parents, notes = make_fresh(pop, np.random.default_rng(1), tmp / "founders")
+            self.assertNotEqual(parents[0], big)                 # from a smallest line, not the big one
+            self.assertTrue(notes[0].startswith("fresh blood from"))
+            self.assertEqual(child["parents"], parents)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
