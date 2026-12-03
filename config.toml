@@ -43,6 +43,12 @@ pulse_db = -24.0       # pulse: soft plucks on the organism's beat (downbeat lev
 events_db = 0.0        # events: the organism itself
 texture_db = 0.0       # texture: grains of the last 30 s, relative to what they were taken from
 texture_grains_per_s = 5.0
+# space (step 2): how much of each layer goes to the echo (delay) and to the room (reverb), 0-1
+delay_send = { bed = 0.0, pulse = 0.5, events = 0.18, texture = 0.3 }
+reverb_send = { bed = 0.45, pulse = 0.35, events = 0.22, texture = 0.7 }
+delay_beats = 0.75     # echo time in beats of the playing organism (0.75 = a dotted eighth)
+delay_feedback = 0.4   # how many echoes (0 = one, 0.85 = many)
+reverb_seconds = 3.0   # how long the room rings
 
 [td]                   # Phase 7: the TouchDesigner loop (docs/touchdesigner_loop.md). C toggles it, [ ] nudge coupling
 enabled = true         # listen for /td/brightness, /td/motion, /td/edges, /td/colour, /td/custom/<name> (0-1)

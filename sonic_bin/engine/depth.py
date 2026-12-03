@@ -5,6 +5,10 @@
   events   the playing organism (or piece) itself, untouched
   texture  grains of sonic-bin's own last 30 s, band-passed
 
+Space (step 2): each layer sends some of itself to one tempo-synced feedback delay and one
+reverb (an 8-line feedback delay network, dsp/reverb.py); their returns join the mix. The
+master bus's lookahead limiter and hard -1 dBFS ceiling catch everything after that.
+
 Each layer has its own level. The mixer keeps the bed audible: it rides the bed a fixed
 distance under the events' loudness and never lets it fall below a floor. A hard silence
 cut drops everything except the bed.
@@ -20,7 +24,9 @@ import math
 import numpy as np
 from scipy import signal
 
+from ..dsp.fx import FeedbackDelay
 from ..dsp.oscillators import pan_gains
+from ..dsp.reverb import FDNReverb
 
 TWO_PI = 2.0 * math.pi
 DEFAULTS = {
@@ -32,6 +38,14 @@ DEFAULTS = {
     "events_db": 0.0,           # the organism, as it is
     "texture_db": 0.0,          # grain level relative to the sound they are taken from
     "texture_grains_per_s": 5.0,
+    # space: how much of each layer goes to the delay and to the reverb (0-1)
+    "delay_send": {"bed": 0.0, "pulse": 0.5, "events": 0.18, "texture": 0.3},
+    "reverb_send": {"bed": 0.45, "pulse": 0.35, "events": 0.22, "texture": 0.7},
+    "delay_beats": 0.75,        # delay time in beats of the playing organism (0.75 = a dotted eighth)
+    "delay_feedback": 0.4,
+    "reverb_seconds": 3.0,      # decay time (T60)
+    "delay_db": 0.0,            # return levels
+    "reverb_db": 0.0,
 }
 CHORD = (1.0, 1.5, 2.0, 2.5)    # just intonation: root, fifth, octave, major tenth (phase 8 step 3 moves it)
 ROOT_HZ = 110.0
@@ -259,10 +273,19 @@ class Depth:
         self.level = {name: 0.0 for name in self.LAYERS}   # per-layer RMS, smoothed (~150 ms)
         self._next_meter = 0
         self.chord_hz = [ROOT_HZ * r for r in CHORD]
+        # space
+        self.sends = {k: {**DEFAULTS[k], **(c.get(k) or {})} for k in ("delay_send", "reverb_send")}
+        self.delay = FeedbackDelay(sr, max_s=2.0, damping_hz=3500.0)
+        self.delay.set(time=0.375, feedback=float(c["delay_feedback"]), mix=1.0)
+        self.reverb = FDNReverb(sr, float(c["reverb_seconds"]))
+        self.dsend, self.rsend = np.zeros((max_block, 2)), np.zeros((max_block, 2))
+        self.dwet, self.rwet = np.zeros((max_block, 2)), np.zeros((max_block, 2))
 
     # --- sequencing (audio thread, from the engine's main grid) ---------------------------
     def on_step(self, s: int, step_in_bar: int, transport) -> None:
         bar_s = transport.bar_len / self.sr
+        if step_in_bar == 0:                       # the delay follows the organism's tempo, bar by bar
+            self.delay.set(time=float(self.cfg["delay_beats"]) * bar_s / transport.beats_per_bar)
         self.pulse.on_step(s, step_in_bar, transport.steps_per_bar, bar_s, self.chord_hz,
                            db(self.cfg["pulse_db"]))
 
@@ -303,11 +326,34 @@ class Depth:
         np.add(b["bed"], b["pulse"], out=out)
         out += ev
         if playing or f0 > 0:
-            self.texture.record(out)               # the texture's source: bed + pulse + events
+            self.texture.record(out)               # the texture's source: bed + pulse + events (dry)
         out += b["texture"]
+        out += self._space(b, n, cut)
         out *= fade
         self._meter(b, bstart, n, fade)
         return out
+
+    def _space(self, b: dict, n: int, cut) -> np.ndarray:
+        """Sends -> delay and reverb -> their wet returns (a hard cut silences the returns too)."""
+        ds, rs = self.dsend[:n], self.rsend[:n]
+        ds.fill(0.0)
+        rs.fill(0.0)
+        for name in self.LAYERS:
+            a, r = self.sends["delay_send"].get(name, 0.0), self.sends["reverb_send"].get(name, 0.0)
+            if a:
+                ds += a * b[name]
+            if r:
+                rs += r * b[name]
+        dw, rw = self.dwet[:n], self.rwet[:n]
+        dw[:] = ds
+        self.delay.process(dw)                     # adds the echoes to its input in place
+        dw -= ds                                   # ... so this leaves the echoes alone
+        self.reverb.process(rs, rw)
+        dw *= db(self.cfg["delay_db"])
+        dw += rw * db(self.cfg["reverb_db"])
+        if cut is not None:
+            dw *= cut[:, None]
+        return dw
 
     def _meter(self, b: dict, bstart: int, n: int, fade) -> None:
         a = 1.0 - math.exp(-n / (0.15 * self.sr))
