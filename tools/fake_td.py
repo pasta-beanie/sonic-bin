@@ -23,7 +23,7 @@ import time
 from collections import deque
 
 CHANNELS = ("brightness", "motion", "edges", "colour")
-# the default wires (config.toml): channel -> (sound sensor, sign of the wire's gain)
+# channel -> (sound sensor, sign of the wire's gain); only motion -> density is chased below
 CHASE = {"motion": ("density", +1), "edges": ("roughness", +1), "brightness": ("silence", -1),
          "colour": ("novelty", +1)}
 

@@ -4,10 +4,10 @@ sonic-bin already sends its sound to TouchDesigner (port 7000, plus single-value
 
 | Address | 0 … 1 means | Default wire (what it nudges in the sound) |
 |---|---|---|
-| `/td/brightness` | black … white | dark picture → more **silence** |
+| `/td/brightness` | black … white | none by default (add a wire if your picture uses it) |
 | `/td/motion` | still … everything changing | busy picture → more **density** (events) |
-| `/td/edges` | soft … sharp, detailed | edgy picture → more **roughness** |
-| `/td/colour` | grey … saturated | colourful picture → more **novelty** |
+| `/td/edges` | soft … sharp, detailed | edgy picture → more **roughness** and more **novelty** (change) |
+| `/td/colour` | grey … saturated | none by default (a black-and-white picture never changes it) |
 | `/td/custom/<name>` | anything you like | only if you add a wire for it |
 
 The picture never moves sonic-bin's parameters directly. It shifts the **targets** the organism pursues (at most ±0.2 each), and the organism's own regulators get there at their own pace.
@@ -106,7 +106,7 @@ It does nothing until a wire uses it. Wires live:
 "custom/swarm -> loudness, gain 0.5, smoothing 8s",
 ```
 
-`gain` runs from −1 to 1, and a negative gain inverts the wire. `smoothing` is in seconds (at least 0.5). The sound sensors you can aim at are loudness, density, brightness, roughness, silence and novelty. A wire only has an effect if the playing organism has a target for that sensor. Most organisms regulate density and novelty, many also roughness, silence or loudness.
+`gain` runs from −1 to 1, and a negative gain inverts the wire. `smoothing` is in seconds (at least 0.5). The sound sensors you can aim at are loudness, density, brightness, roughness, silence and novelty. A wire only has an effect if the playing organism has a target for that sensor. Most organisms regulate novelty and density, a few also roughness or brightness (of 18 played on 2026-12-03: 13 novelty, 12 density, 3 roughness, 3 brightness, none silence or loudness). That is why the default wires aim at novelty, density and roughness.
 
 ---
 
@@ -114,7 +114,7 @@ It does nothing until a wire uses it. Wires live:
 
 - **Smoothing and delay** on every wire. The sound reacts over seconds, never per frame.
 - **Limits.** Each target moves at most ±0.25 in total, and at most 0.1 per second.
-- **Damper.** If, within a minute, the picture swings back and forth 6 times *and* the sound sensor it drives does too, sound and image are chasing each other. That wire's gain is then halved. This is logged, and sonic-bin sends `/sonicbin/damp <wire>` on port 7000. The gain recovers slowly over about two minutes once the chase stops.
+- **Damper.** If, within a minute, the picture swings back and forth 6 times *and* the sound sensor it drives does too, sound and image are chasing each other. The sound is smoothed over the same seconds as the wire before its swings are counted, so the beat's own flicker never counts as a chase. That wire's gain is then halved. This is logged, and sonic-bin sends `/sonicbin/damp <wire>` on port 7000. The gain recovers slowly over about two minutes once the chase stops.
 - **Dropout.** If TouchDesigner stops sending for 1 s, the footer says `TD lost`, `/sonicbin/td_link 0` is sent, and every TD value glides back to neutral over about 3 s, so the targets go home.
 - **Off is truly off.** With the loop off (C) or coupling at 0, sonic-bin sends nothing to its controller. The music is exactly as it would be without Phase 7.
 

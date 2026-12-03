@@ -66,11 +66,13 @@ coupling = 0.5         # master coupling 0-1: how far the picture may move the s
 loop_on = false        # starts off (your choice, 2026-12-02): press C to let the picture in
 # wires for organisms and for pieces without their own COUPLING = [...]:
 #   "<td channel> -> <sound sensor whose target it shifts>, gain -1..1, smoothing seconds"
+#   aimed at what organisms actually regulate: of 18 played on 2026-12-03, 13 had a novelty
+#   target, 12 density, 3 roughness, none silence (your choice, 2026-12-03: edges -> novelty
+#   replaces colour -> novelty, since a black-and-white picture never changes colour)
 wires = [
   "motion -> density, gain 0.6, smoothing 8s",        # a busy picture asks for more events
   "edges -> roughness, gain 0.5, smoothing 8s",       # a sharp, edgy picture asks for rougher sound
-  "brightness -> silence, gain -0.5, smoothing 8s",   # a dark picture asks for more silence
-  "colour -> novelty, gain 0.4, smoothing 8s",        # saturated colour asks for more change
+  "edges -> novelty, gain 0.4, smoothing 8s",         # a sharp, detailed picture asks for more change
 ]
 
 [evolution]            # python3 run.py   (add --fast to hear many generations quickly)

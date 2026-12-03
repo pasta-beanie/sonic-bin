@@ -21,7 +21,9 @@ Damping is mandatory, on every wire:
   damper     if, within OSC_WINDOW_S, the wire's TD input AND its sound sensor both
              reverse direction OSC_REVERSALS times (sound and image chasing each
              other), the wire's gain is halved (logged, /sonicbin/damp). It recovers
-             slowly (RECOVER_S) once the chase stops.
+             slowly (RECOVER_S) once the chase stops. The sound is smoothed with the
+             wire's own smoothing first, like the picture, so the beat's own flicker
+             (20-55 reversals a minute) is never mistaken for a chase.
 
 Relative: every TD channel is read against its own recent past (the last CALIB_S).
     value = 0.5 + (raw - recent mean) / recent spread        (spread = p90 - p10)
@@ -66,8 +68,7 @@ MIN_SPREAD = 0.05       # raw units (0-1): a picture must change about this much
 DEFAULT_WIRES = [
     "motion -> density, gain 0.6, smoothing 8s",
     "edges -> roughness, gain 0.5, smoothing 8s",
-    "brightness -> silence, gain -0.5, smoothing 8s",
-    "colour -> novelty, gain 0.4, smoothing 8s",
+    "edges -> novelty, gain 0.4, smoothing 8s",
 ]
 
 _WIRE = re.compile(r"^\s*([\w/]+)\s*->\s*(\w+)\s*(?:,\s*gain\s*([-+\d.]+))?\s*(?:,\s*smoothing\s*([\d.]+)\s*s?)?\s*$")
@@ -113,6 +114,7 @@ class Wire:
     smoothing: float = 8.0
     damp: float = 1.0
     value: float = 0.5   # smoothed TD input
+    sound: float | None = None  # its sound sensor, smoothed the same way (for the damper)
     td_rev: Reversals = field(default_factory=lambda: Reversals(TD_HYST))
     sound_rev: Reversals = field(default_factory=lambda: Reversals(SOUND_HYST))
     damped: int = 0
@@ -220,13 +222,16 @@ class Coupling:
         k = self.effective
         for w in self.wires:
             x = self.values.get(w.source, 0.5)
-            w.value += (1 - math.exp(-dt / w.smoothing)) * (x - w.value)
+            a = 1 - math.exp(-dt / w.smoothing)
+            w.value += a * (x - w.value)
             if w.damp < 1.0:
                 w.damp = min(1.0, w.damp + dt / RECOVER_S)
             active = k * abs(w.gain) * w.damp > 0 and linked
             if active and sound is not None and w.sensor in sound:
+                s = float(sound[w.sensor])
+                w.sound = s if w.sound is None else w.sound + a * (s - w.sound)
                 n_td = w.td_rev.update(w.value, now)
-                n_snd = w.sound_rev.update(float(sound[w.sensor]), now)
+                n_snd = w.sound_rev.update(w.sound, now)
                 if n_td >= OSC_REVERSALS and n_snd >= OSC_REVERSALS:
                     w.damp = max(MIN_DAMP, w.damp * 0.5)
                     w.damped += 1

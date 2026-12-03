@@ -87,6 +87,21 @@ class TestCoupling(unittest.TestCase):
             lambda t: {"density": 0.3 + 0.2 * math.sin(2 * math.pi * t / 5)})
         self.assertEqual(cp.wires[0].damped, 0)
 
+    def test_damper_ignores_the_beats_own_flicker(self):
+        """2026-12-03 live: a picture wobbling every 20 s against a sound whose density
+        flickers with the beat (~55 reversals a minute) was damped every ~40 s. The sound
+        is smoothed like the wire before counting, so only a slow chase is damped."""
+        wire = ["motion -> density, gain 0.6, smoothing 8s"]
+        pic = lambda t: {"motion": 0.5 + 0.4 * math.sin(2 * math.pi * t / 20)}
+        flicker = lambda t: {"density": 0.3 + (0.15 if (t // 1.1) % 2 else -0.15)}
+        bus, cp, _ = loop(wire)
+        run(bus, cp, 180, pic, flicker)
+        self.assertEqual(cp.wires[0].damped, 0)
+        chase = lambda t: {"density": 0.3 + 0.2 * math.sin(2 * math.pi * (t - 3) / 20)}
+        bus, cp, _ = loop(wire)
+        run(bus, cp, 180, pic, chase)
+        self.assertGreaterEqual(cp.wires[0].damped, 1)
+
 
     def test_any_picture_gives_usable_values(self):
         """No hand-set ranges: very different pictures all read around 0.5 'as usual' and
