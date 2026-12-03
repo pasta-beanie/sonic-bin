@@ -140,6 +140,10 @@ class Engine:
                 mix *= cg[:, None]
             heard = self.sense_bus.process(mix, bstart, cuts=False)    # runs every block, in step with the main bus
             out = self.bus.process(self.depth.process(mix, bstart, n, self.playing, cg), bstart, cuts=False)
+            if cy is not None and cy is self.cyber:                  # step 4: drifting set points
+                shift = self.depth.target_shift(bstart, cy)
+                if shift is not None:
+                    cy.cmds.append((bstart, ("swell", shift)))
         else:
             out = heard = self.bus.process(mix, bstart)
         if self.ears_tap is not None:

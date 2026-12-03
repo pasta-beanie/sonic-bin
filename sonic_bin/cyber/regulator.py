@@ -192,6 +192,7 @@ class Cyber:
         self.targets = dict(spec.targets)
         self.section_shift: dict = {}
         self.couple: dict = {}                 # Phase 7: target shifts from the TouchDesigner loop
+        self.swell: dict = {}                  # Phase 8: the drifting set points (live, with depth on)
         self.drift: dict = {}
         self.memory = {k: list(v) for k, v in spec.memory.items()} if spec.memory is not None else None
         self.trials: dict = {}                 # regulator name -> (wiring key, start time)
@@ -267,8 +268,8 @@ class Cyber:
                 self.section_shift = dict(op[1])
                 self._apply_targets(T)
                 continue
-            if isinstance(op, tuple) and op[0] == "couple":
-                self.couple = dict(op[1])
+            if isinstance(op, tuple) and op[0] in ("couple", "swell"):
+                setattr(self, op[0], dict(op[1]))
                 self._apply_targets(T)
                 continue
             if op == "freeze":
@@ -368,9 +369,10 @@ class Cyber:
 
     def _apply_targets(self, T: int):
         """targets = the piece's own + the current section's shift + slow adaptive drift
-        + the TouchDesigner loop's shift (clamped 0-1)."""
+        + the TouchDesigner loop's shift + the drifting set points (clamped 0-1)."""
         for name, (tgt, tol) in self.spec.targets.items():
-            v = tgt + self.section_shift.get(name, 0.0) + self.drift.get(name, 0.0) + self.couple.get(name, 0.0)
+            v = (tgt + self.section_shift.get(name, 0.0) + self.drift.get(name, 0.0) + self.couple.get(name, 0.0)
+                 + self.swell.get(name, 0.0))
             v = min(1.0, max(0.0, v))
             if abs(v - self.targets.get(name, (tgt, tol))[0]) > 1e-9:
                 self.targets[name] = (v, tol)
@@ -582,5 +584,5 @@ class Cyber:
                 "regulators": [r.state() for r in self.regs], "tension": round(self.tension, 4),
                 "frozen": self.bank.frozen, "resetting": self.bank.resetting, "late_ticks": self.late,
                 "ticks": self.k, "step_changes": sum(r.step_changes for r in self.regs),
-                "memory": self.memory, "couple": dict(self.couple), "drift": {k: round(v, 4) for k, v in self.drift.items()},
+                "memory": self.memory, "couple": dict(self.couple), "swell": dict(self.swell), "drift": {k: round(v, 4) for k, v in self.drift.items()},
                 "disturb": dict(self.disturb), "log": list(self.log)[-20:]}

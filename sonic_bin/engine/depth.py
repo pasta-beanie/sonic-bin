@@ -11,6 +11,12 @@ Space (step 2): each layer sends some of itself to one tempo-synced feedback del
 reverb (an 8-line feedback delay network, dsp/reverb.py); their returns join the mix. The
 master bus's lookahead limiter and hard -1 dBFS ceiling catch everything after that.
 
+Drifting set points (step 4): one slow "energy" curve (periods of 2-5 min) plus a little of
+each dimension's own swells and ebbs. It shifts the playing organism's density and brightness
+targets (as the TouchDesigner loop does), and moves the layers with them: the pulse gets
+busier and louder, the texture denser, bed and texture brighter, and the bed's voicing climbs.
+So the music builds and releases by itself.
+
 Each layer has its own level. The mixer keeps the bed audible: it rides the bed a fixed
 distance under the events' loudness and never lets it fall below a floor. A hard silence
 cut drops everything except the bed.
@@ -51,10 +57,15 @@ DEFAULTS = {
     "reverb_db": 0.0,
     "chord_min_s": 120.0,       # harmony: each chord holds this long at least ...
     "chord_max_s": 300.0,       # ... and at most
+    "drift_min_s": 120.0,       # drifting set points: the slowest swells take this long ...
+    "drift_max_s": 300.0,       # ... to this long
+    "drift_density": 0.12,      # how far the organism's density target swings either way (0-1 scale)
+    "drift_brightness": 0.10,   # ... and its brightness target
+    "drift_register": 5.0,      # how far the bed's voicing and the pulse climb or sink (semitones)
 }
 VOICING = (1.0, 1.5, 2.0, 2.5)  # the bed's first voicing: root, fifth, octave, major tenth
 BED_RANGE = (80.0, 440.0)       # voices are kept within this range (Hz) when they move
-METER_EVERY_S = 1.0 / 30.0      # per-layer levels go out as a "depth" event this often
+METER_EVERY_S = 0.035          # per-layer levels go out as a "depth" event this often (OSC: max 30/s)
 
 
 def db(x: float) -> float:
@@ -134,19 +145,24 @@ class Pulse:
         self.sr = sr
         self.notes: list = []               # [start sample, hz, amp, gl, gr]
         self.k = 0
+        self.c = None                       # plucks per bar, chosen at each bar line
 
     @staticmethod
-    def hits_per_bar(steps_per_bar: int, bar_s: float) -> int:
+    def hits_per_bar(steps_per_bar: int, bar_s: float, rate: float = 4.0) -> int:
         best, best_d = 1, 1e9
         for c in (2, 4, 8, 16):
             if steps_per_bar % c == 0:
-                d = abs(math.log(c / bar_s / 4.0))
+                d = abs(math.log(c / bar_s / rate))
                 if d < best_d:
                     best, best_d = c, d
         return best if best_d < 1e9 else steps_per_bar
 
-    def on_step(self, s: int, step_in_bar: int, steps_per_bar: int, bar_s: float, chord_hz, amp: float):
-        c = self.hits_per_bar(steps_per_bar, bar_s)
+    def on_step(self, s: int, step_in_bar: int, steps_per_bar: int, bar_s: float, chord_hz, amp: float,
+                rate: float = 4.0, register: float = 0.0):
+        """rate: plucks per second wanted (the grid is chosen at each bar line); register: semitones."""
+        if step_in_bar == 0 or self.c is None or steps_per_bar % self.c:
+            self.c = self.hits_per_bar(steps_per_bar, bar_s, rate)
+        c = self.c
         every = steps_per_bar // c
         if step_in_bar % every:
             return
@@ -154,13 +170,13 @@ class Pulse:
         strength = 1.0 if i == 0 else 0.7 if (c >= 4 and i % (c // 4) == 0) else 0.45
         if i == 0:
             hz = chord_hz[0]
-            while hz < 110.0:
+            while hz < 110.0 * 2 ** (register / 12):
                 hz *= 2
             pan = 0.0
         else:
             self.k += 1
             hz = chord_hz[1 + (self.k % (len(chord_hz) - 1))]
-            while hz < 220.0:
+            while hz < 220.0 * 2 ** (register / 12):
                 hz *= 2
             pan = 0.35 if self.k % 2 else -0.35
         gl, gr = pan_gains(pan)
@@ -276,6 +292,22 @@ class Texture:
         out[:n] = y
 
 
+class Drift:
+    """Very slow set points. One shared energy curve (two sines) plus a quarter of each
+    dimension's own sine, so density, brightness and register build and release together
+    without moving in lockstep. Each value is -1..1, a function of engine time only."""
+
+    NAMES = ("density", "brightness", "register")
+
+    def __init__(self, rng, lo: float, hi: float):
+        self.energy = [(rng.uniform(lo, hi), rng.uniform(0, TWO_PI), a) for a in (0.6, 0.4)]
+        self.own = {k: (rng.uniform(lo, hi), rng.uniform(0, TWO_PI)) for k in self.NAMES}
+
+    def at(self, t: float) -> dict:
+        e = sum(a * math.sin(TWO_PI * t / p + ph) for p, ph, a in self.energy)
+        return {k: 0.75 * e + 0.25 * math.sin(TWO_PI * t / p + ph) for k, (p, ph) in self.own.items()}
+
+
 class Depth:
     """The four-layer mixer. process() takes the events (the organism's mix) for one block
     and returns the whole mix; it is called from the audio thread, before the master bus."""
@@ -301,6 +333,11 @@ class Depth:
         self.harmony = Harmony(self.rng, float(c["chord_min_s"]), float(c["chord_max_s"]))
         self.chord_i = None
         self.chord_hz = self.harmony.tones(0)
+        self.drift = Drift(self.rng, float(c["drift_min_s"]), float(c["drift_max_s"]))
+        self.dv = self.drift.at(0.0)
+        self._shift_for = None                    # the controller last told its target shifts
+        self._next_shift = 0
+        self.bar_at, self.beat_len = 0, 0.0       # where the playing piece's beat is (for /sb/pulse/phase)
         # space
         self.sends = {k: {**DEFAULTS[k], **(c.get(k) or {})} for k in ("delay_send", "reverb_send")}
         self.delay = FeedbackDelay(sr, max_s=2.0, damping_hz=3500.0)
@@ -314,8 +351,22 @@ class Depth:
         bar_s = transport.bar_len / self.sr
         if step_in_bar == 0:                       # the delay follows the organism's tempo, bar by bar
             self.delay.set(time=float(self.cfg["delay_beats"]) * bar_s / transport.beats_per_bar)
+            self.bar_at, self.beat_len = s, transport.bar_len / transport.beats_per_bar
+        dv = self.dv["density"]
         self.pulse.on_step(s, step_in_bar, transport.steps_per_bar, bar_s, self.chord_hz,
-                           db(self.cfg["pulse_db"]))
+                           db(self.cfg["pulse_db"] + 4.0 * dv), rate=4.0 * 2.0 ** dv,
+                           register=float(self.cfg["drift_register"]) * self.dv["register"])
+
+    def target_shift(self, s: int, controller) -> dict | None:
+        """Once a second (and at once for a new organism): how far the drifting set points move
+        the organism's own density and brightness targets."""
+        if controller is self._shift_for and s < self._next_shift:
+            return None
+        self._shift_for = controller
+        self._next_shift = s + self.sr
+        c = self.cfg
+        return {"density": round(float(c["drift_density"]) * self.dv["density"], 4),
+                "brightness": round(float(c["drift_brightness"]) * self.dv["brightness"], 4)}
 
     # --- audio --------------------------------------------------------------------------
     def process(self, events: np.ndarray, bstart: int, n: int, playing: bool, cut) -> np.ndarray:
@@ -328,6 +379,11 @@ class Depth:
         i, _ = self.harmony.at(t0)
         if i != self.chord_i:
             self._chord(i, bstart)
+        dv = self.dv = self.drift.at(t0)
+        self.bed.bright = 0.25 + 0.15 * dv["brightness"]
+        self.bed.register = float(c["drift_register"]) * dv["register"]
+        self.texture.bright = 0.4 + 0.3 * dv["brightness"]
+        self.texture.rate = float(c["texture_grains_per_s"]) * 2.0 ** dv["density"]
         # play / stop: everything fades in or out over about a second
         target = 1.0 if playing else 0.0
         f0 = self.fade
@@ -402,4 +458,11 @@ class Depth:
             self.level[name] += (r - self.level[name]) * a
         if self.events is not None and bstart >= self._next_meter:
             self._next_meter = bstart + int(METER_EVERY_S * self.sr)
-            self.events.emit((bstart, "depth", {k: round(v, 6) for k, v in self.level.items()}))
+            ev = {k: round(v, 6) for k, v in self.level.items()}
+            ev.update({"drift_" + k: round(v, 4) for k, v in self.dv.items()})
+            # for the TouchDesigner contract (osc/sender.py): everything 0-1
+            ev["bed_bright"] = round(min(1.0, max(0.0, (self.bed.bright - 0.10) / 0.30)), 4)
+            ev["texture_bright"] = round(min(1.0, max(0.0, (self.texture.bright - 0.10) / 0.60)), 4)
+            ev["pulse_phase"] = round(((bstart - self.bar_at) / self.beat_len) % 1.0, 4) if self.beat_len else 0.0
+            ev["harmony"] = round(self.harmony.position(bstart / self.sr), 5)
+            self.events.emit((bstart, "depth", ev))

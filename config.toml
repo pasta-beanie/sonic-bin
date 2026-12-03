@@ -52,6 +52,10 @@ reverb_seconds = 3.0   # how long the room rings
 # harmony (step 3): a cycle of six just-intonation chords the bed and pulse follow (the organisms don't)
 chord_min_s = 120.0    # each chord holds at least this long ...
 chord_max_s = 300.0    # ... and at most this long
+# drifting set points (step 4): one slow swell (2-5 min) that builds and releases on its own
+drift_density = 0.12   # how far it moves the organism's density target either way (0-1 scale)
+drift_brightness = 0.10  # ... and its brightness target
+drift_register = 5.0   # how far the bed's voicing and the pulse climb or sink (semitones)
 
 [td]                   # Phase 7: the TouchDesigner loop (docs/touchdesigner_loop.md). C toggles it, [ ] nudge coupling
 enabled = true         # listen for /td/brightness, /td/motion, /td/edges, /td/colour, /td/custom/<name> (0-1)

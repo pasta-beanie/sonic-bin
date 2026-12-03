@@ -44,8 +44,12 @@ class TestDepth(unittest.TestCase):
         self.assertIn("depth", kinds)                                   # per-layer levels go out as events
 
     def test_piece_sensors_hear_the_piece_alone(self):
+        from sonic_bin.config import load
+        cfg = load()
+        cfg["depth"] = {**cfg.get("depth", {}), "drift_density": 0.0, "drift_brightness": 0.0}   # targets held still
+
         def sensors(depth):
-            r = render("test_pattern_cyber", 12.0, depth=depth, capture_pre=False)
+            r = render("test_pattern_cyber", 12.0, depth=depth, capture_pre=False, cfg=cfg)
             return {(e[0], e[2]): e[3] for e in r.events if e[1] == "sensor"}
         off, on = sensors(False), sensors(True)
         common = sorted(set(off) & set(on))
@@ -67,6 +71,16 @@ class TestDepth(unittest.TestCase):
         for f in d.bed.target:                                                   # every bed voice is a chord tone
             self.assertTrue(any(abs(math.log2(f / t) - round(math.log2(f / t))) < 1e-6 for t in tones))
         self.assertEqual(len({round(f, 3) for f in d.bed.target}), len(d.bed.target))   # no doubled notes
+
+    def test_drifting_set_points_move_the_targets(self):
+        from sonic_bin.config import load
+        cfg = load()
+        cfg["depth"] = {**cfg.get("depth", {}), "drift_min_s": 4.0, "drift_max_s": 6.0, "drift_density": 0.12}
+        r = render("test_pattern_cyber", 20.0, depth=True, capture_pre=False, cfg=cfg)
+        dens = [e[3] for e in r.events if e[1] == "target" and e[2] == "density"]
+        base = 0.58                                                  # test_pattern_cyber's own density target
+        self.assertGreater(max(dens) - min(dens), 0.08)              # it swells and ebbs ...
+        self.assertLessEqual(max(abs(v - base) for v in dens), 0.12 + 1e-6)   # ... within its range
 
     def test_reverb_dies_away(self):
         from sonic_bin.dsp.reverb import FDNReverb
