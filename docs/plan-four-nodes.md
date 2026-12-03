@@ -84,15 +84,15 @@ The picture pushes on the group, not on one organism. Four nodes map neatly onto
 
 ## Stages (each ends with you listening, Ears and the numbers)
 
-1. **Sound:** the central pulse plus four slots on one shared chord, filled by hand from the role pools, in IDM. No pushes or swaps yet. Check: does it sound like one piece rather than four?
-2. **Melodic score and earned chords.** Check: does the score agree with what you and Ears hear? How often does the chord change? (Somewhere around every 1–4 minutes when it's going well?)
+1. **Sound:** the central pulse plus four slots on one shared chord, filled by hand from the role pools, in IDM. No pushes or swaps yet. Check: does it sound like one piece rather than four? *Built 3 December:* `python3 run.py nodes`; who plays where is in config.toml `[nodes]`, and `python -m sonic_bin.nodes.group pools` lists the candidates.
+2. **Melodic score and earned chords.** Check: does the score agree with what you and Ears hear? How often does the chord change? (Your aim: about every 5 minutes when things go right.)
 3. **Pushes, swaps, tempo.** Check: does the group settle? How many swaps per 10 minutes? Does it stay musical between swaps?
 4. **The four-node window, saving combinations, and styles.** Stages 1-3 are built in IDM. Ambient and chip are added here, which shows whether styles really sound different.
 5. **Evolution switches over:** role pools bred and judged by how long organisms last in groups, the melodic score and your saves. Only if stages 1–4 work.
 
 ## Taste questions for you
 
-1. Are the four roles right: bass, harmony, melody, texture?
+1. ~~Are the four roles right?~~ Decided 3 December: bass, harmony, melody, texture.
 2. Is the pulse heard as a beat, or is it only the clock?
-3. How often should a chord change when things are going well?
+3. ~~How often should a chord change?~~ Decided 3 December: about every 5 minutes when things go right.
 4. ~~Which styles first?~~ Decided 3 December: IDM, ambient, chip.

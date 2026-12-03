@@ -79,7 +79,9 @@ class _Pattern:
         return False
 
 
-def build_module(genome: dict) -> types.ModuleType:
+def build_module(genome: dict, tune=None) -> types.ModuleType:
+    """tune: optional tune(p, L, degree) -> Hz, which replaces the genome's own tuning (the
+    four-node group retunes every pitched layer to one shared chord). Without it: unchanged."""
     g, _ = validate(genome)
     m = types.ModuleType(f"organism_{g['id']}")
     m.GENOME = g
@@ -136,9 +138,12 @@ def build_module(genome: dict) -> types.ModuleType:
     def pitch(p, L, extra_deg=0):
         sec = section(p)
         reg = fx(p, "register", 0.0) + p.disturbance.get("register", 0.0) + (sec["register"] if sec else 0.0)
-        root = tuning["root_hz"] * 2 ** (p.state.cents / 1200)
         d = L["degrees"][extra_deg % len(L["degrees"])]
-        hz = root * ratio_of(tuning, d) * 2 ** L["octave"] * 2 ** (reg / 12)
+        if tune is not None:
+            hz = tune(p, L, d) * 2 ** (reg / 12)
+        else:
+            root = tuning["root_hz"] * 2 ** (p.state.cents / 1200)
+            hz = root * ratio_of(tuning, d) * 2 ** L["octave"] * 2 ** (reg / 12)
         return min(MAX_HZ, max(25.0, hz))
 
     def pan_of(p, i, L, rng):

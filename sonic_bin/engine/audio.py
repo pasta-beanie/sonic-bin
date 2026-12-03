@@ -139,6 +139,7 @@ class Engine:
             if cg is not None:
                 mix *= cg[:, None]
             heard = self.sense_bus.process(mix, bstart, cuts=False)    # runs every block, in step with the main bus
+            self.depth.layers_on = getattr(getattr(self.piece, "module", None), "DEPTH", "full") != "space"
             out = self.bus.process(self.depth.process(mix, bstart, n, self.playing, cg), bstart, cuts=False)
             if cy is not None and cy is self.cyber:                  # step 4: drifting set points
                 shift = self.depth.target_shift(bstart, cy)

@@ -75,6 +75,14 @@ wires = [
   "edges -> novelty, gain 0.4, smoothing 8s",         # a sharp, detailed picture asks for more change
 ]
 
+[nodes]                # python3 run.py nodes: four nodes around a central pulse (docs/plan-four-nodes.md, stage 1)
+style = "idm"
+chord_s = 300.0        # each chord holds this long (your choice: about 5 minutes; stage 2 lets the melody earn it)
+seed = 1
+# who plays where: one organism per role (candidates: python -m sonic_bin.nodes.group pools)
+donors = { pulse = "g02689", bass = "g02316", harmony = "g00945", melody = "g00870", texture = "g02316" }
+gains_db = { pulse = 3.0, bass = -3.0, harmony = 0.0, melody = 2.0, texture = 3.0 }   # each node's level, dB
+
 [evolution]            # python3 run.py   (add --fast to hear many generations quickly)
 mode = "normal"        # "fast": 3 helpers, shorter listens and lifetimes
 population = 16        # living genomes (older ones are archived, never deleted)

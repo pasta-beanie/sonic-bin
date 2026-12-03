@@ -349,6 +349,7 @@ class Depth:
         self.reverb = FDNReverb(sr, float(c["reverb_seconds"]))
         self.dsend, self.rsend = np.zeros((max_block, 2)), np.zeros((max_block, 2))
         self.dwet, self.rwet = np.zeros((max_block, 2)), np.zeros((max_block, 2))
+        self.layers_on = True                     # False: a piece that brings its own (DEPTH = "space"): events + space only
 
     # --- sequencing (audio thread, from the engine's main grid) ---------------------------
     def on_step(self, s: int, step_in_bar: int, transport) -> None:
@@ -356,6 +357,8 @@ class Depth:
         if step_in_bar == 0:                       # the delay follows the organism's tempo, bar by bar
             self.delay.set(time=float(self.cfg["delay_beats"]) * bar_s / transport.beats_per_bar)
             self.bar_at, self.beat_len = s, transport.bar_len / transport.beats_per_bar
+        if not self.layers_on:
+            return                                 # no plucks are queued while the piece brings its own pulse
         dv = self.dv["density"]
         self.pulse.on_step(s, step_in_bar, transport.steps_per_bar, bar_s, self.chord_hz,
                            db(self.cfg["pulse_db"] + 4.0 * dv), rate=4.0 * 2.0 ** dv,
@@ -381,7 +384,7 @@ class Depth:
         b = {name: self.buf[name][:n] for name in self.LAYERS}
         t0 = bstart / sr
         i, _ = self.harmony.at(t0)
-        if i != self.chord_i:
+        if i != self.chord_i and self.layers_on:
             self._chord(i, bstart)
         dv = self.dv = self.drift.at(t0)
         self.bed.bright = 0.25 + 0.15 * dv["brightness"]
@@ -402,12 +405,16 @@ class Depth:
         want = min(db(c["bed_max_db"]), max(db(c["bed_floor_db"]), self.ev_rms * db(c["bed_under_db"])))
         g0 = self.bed_gain
         self.bed_gain += (want - self.bed_gain) * (1.0 - math.exp(-n / (2.0 * sr)))
-        self.bed.render(n, t0, b["bed"])
-        b["bed"] *= np.linspace(g0, self.bed_gain, n, endpoint=False)[:, None]
-
-        self.pulse.render(bstart, n, b["pulse"])
-        self.texture.render(bstart, n, b["texture"])
-        b["texture"] *= db(c["texture_db"])
+        if self.layers_on:
+            self.bed.render(n, t0, b["bed"])
+            b["bed"] *= np.linspace(g0, self.bed_gain, n, endpoint=False)[:, None]
+            self.pulse.render(bstart, n, b["pulse"])
+            self.texture.render(bstart, n, b["texture"])
+            b["texture"] *= db(c["texture_db"])
+        else:                                      # the piece plays its own bed, pulse and texture
+            b["bed"].fill(0.0)
+            b["pulse"].fill(0.0)
+            b["texture"].fill(0.0)
 
         # hard cuts silence everything but the bed (the events arrive already cut)
         if cut is not None:
