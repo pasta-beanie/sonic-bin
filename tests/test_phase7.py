@@ -416,6 +416,28 @@ class TestDiversity(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_bookmarks_free_their_living_place_but_stay_playable(self):
+        """A bookmark no longer holds a place among the living (3 December): only the one playing
+        and the elite are protected; the bookmarked genome still loads from evo/bookmarks/."""
+        from sonic_bin.evo.breeder import _protected
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            shutil.copytree(FOUNDERS, tmp / "founders")
+            pop = Population(tmp, pop_max=10)
+            seed_population(pop, tmp / "founders", seconds=10.0)
+            weakest = min(pop.state["living"], key=pop.fitness)
+            pop.bookmark(weakest)
+            pop.state["playing"] = None
+            self.assertNotIn(weakest, _protected(pop))
+            pop.archive(weakest)
+            self.assertNotIn(weakest, pop.state["living"])
+            self.assertIn(weakest, pop.state["bookmarks"])
+            self.assertEqual(pop.genome(weakest)["id"], weakest)
+            pop.state["playing"] = weakest
+            self.assertIn(weakest, _protected(pop))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
 
 class TestReview(unittest.TestCase):
     def test_claudes_verdicts_become_votes_the_taste_model_learns(self):

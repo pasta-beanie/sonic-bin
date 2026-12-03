@@ -194,7 +194,10 @@ def _helper_init(parent: int | None = None):
 
 
 def _protected(pop: Population) -> set:
-    protect = {pop.state.get("playing")} | set(pop.state["bookmarks"])
+    """Who the cull may not retire: the one playing and the elite. Bookmarks are NOT protected
+    (3 December): their permanent copies in evo/bookmarks/ still play with 0, and holding a living
+    place left evolution only 8 of 16 places overnight."""
+    protect = {pop.state.get("playing")}
     if pop.state["living"]:
         protect.add(max(pop.state["living"], key=pop.fitness))      # the elite stays
     return {p for p in protect if p}
