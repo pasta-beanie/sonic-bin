@@ -99,6 +99,8 @@ class TestDepth(unittest.TestCase):
         eng.set_depth(Depth(SR, eng.max_block, {}, events=eng.events))
         stream = NullStream(eng, cfg["audio"])
         pump = EventPump(eng, stream, oc, OscOut(oc))
+        sent = []                                                        # when sonic-bin sent each /sb/ message
+        pump.listeners.append(lambda a, args: a.startswith("/sb/") and sent.append((time.perf_counter(), a)))
         stream.start()
         pump.start()
         eng.commands.push("play", PieceInstance("test_pattern_cyber", None, SR, cfg["safety"]))
@@ -123,9 +125,27 @@ class TestDepth(unittest.TestCase):
                 self.assertEqual(args, [1])
             else:
                 self.assertTrue(0.0 <= args[0] <= 1.0, (a, args))
-        for a in addrs:                                                  # never more than 30 a second
-            ts = sorted(t for t, x, _ in msgs if x == a)
-            self.assertTrue(all(t1 - t0 > 1 / 30 - 0.004 for t0, t1 in zip(ts, ts[1:])), a)
+        for a in addrs:                                                  # never more than 30 a second (by send time:
+            ts = sorted(t for t, x in sent if x == a)                    # arrival times jitter on a busy machine)
+            self.assertTrue(all(t1 - t0 >= 1 / 30 - 1e-6 for t0, t1 in zip(ts, ts[1:])), a)
+
+    def test_each_layer_reports_its_own_brightness(self):
+        import math
+        from sonic_bin.engine.depth import BRIGHT_HZ, Depth
+        d = Depth(SR, 512, {})
+        t = np.arange(512) / SR
+        for k in range(40):                                              # ~0.4 s of steady tones
+            tt = t + k * 512 / SR
+            b = {"bed": np.repeat(0.1 * np.sin(2 * np.pi * 440 * tt)[:, None], 2, axis=1),
+                 "texture": np.repeat(0.1 * np.sin(2 * np.pi * 3000 * tt)[:, None], 2, axis=1)}
+            d._measure_brightness(b, 512)
+        lo, hi = BRIGHT_HZ
+        for name, hz in (("bed", 440.0), ("texture", 3000.0)):          # a known tone reads as its own pitch
+            self.assertAlmostEqual(d.brightness[name], math.log(hz / lo) / math.log(hi / lo), delta=0.02)
+        r = render(clicking_piece(), 6.0, depth=True, capture_pre=False)  # and in the real mix they differ
+        lv = [e[2] for e in r.events if e[1] == "depth"][60:]
+        self.assertTrue(all(0.0 <= x[k] <= 1.0 for x in lv for k in ("bed_bright", "texture_bright")))
+        self.assertGreater(max(abs(x["bed_bright"] - x["texture_bright"]) for x in lv), 0.1)
 
     def test_reverb_dies_away(self):
         from sonic_bin.dsp.reverb import FDNReverb

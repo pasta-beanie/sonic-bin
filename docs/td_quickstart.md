@@ -15,6 +15,8 @@ sonic-bin sends a small, fixed set of OSC messages to **port 7000** (`config.tom
 
 Levels map −60 dBFS → 0 and 0 dBFS → 1, so expect each layer to move around 0.2–0.6.
 
+Brightness is measured from each layer's own sound on one shared scale (60 Hz → 0, 6 kHz → 1), so the bed usually sits around 0.2–0.4 and the texture around 0.6–0.8. A **Math CHOP** (Range) can stretch either to 0–1.
+
 ## 1. Receive
 
 Add an **OSC In CHOP**, Network Port `7000`. The channels appear as `sb/bed/level`, `sb/pulse/phase` and so on.

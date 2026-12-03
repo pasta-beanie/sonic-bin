@@ -66,6 +66,7 @@ DEFAULTS = {
 VOICING = (1.0, 1.5, 2.0, 2.5)  # the bed's first voicing: root, fifth, octave, major tenth
 BED_RANGE = (80.0, 440.0)       # voices are kept within this range (Hz) when they move
 METER_EVERY_S = 0.035          # per-layer levels go out as a "depth" event this often (OSC: max 30/s)
+BRIGHT_HZ = (60.0, 6000.0)     # measured brightness: 0 = this low (Hz), 1 = this high, log scale
 
 
 def db(x: float) -> float:
@@ -329,6 +330,9 @@ class Depth:
         self.bed_gain = db(c["bed_floor_db"])
         self.fade = 0.0                           # 0..1: follows play / stop over about a second
         self.level = {name: 0.0 for name in self.LAYERS}   # per-layer RMS, smoothed (~150 ms)
+        self._ms = {"bed": 0.0, "texture": 0.0}  # mean square, and of its sample-to-sample change, smoothed:
+        self._dms = {"bed": 0.0, "texture": 0.0}  # ... together they say how high the sound's energy sits
+        self.brightness = {"bed": 0.0, "texture": 0.0}     # 0-1, measured from the sound (for /sb/.../bright)
         self._next_meter = 0
         self.harmony = Harmony(self.rng, float(c["chord_min_s"]), float(c["chord_max_s"]))
         self.chord_i = None
@@ -450,19 +454,38 @@ class Depth:
             dw *= cut[:, None]
         return dw
 
+    def _measure_brightness(self, b: dict, n: int) -> None:
+        """How bright each layer actually sounds, 0-1. For a sine of frequency f the RMS of its
+        sample-to-sample change is 2*sin(pi*f/sr) times its own RMS, so that ratio gives the
+        frequency the layer's energy sits at (weighted towards the highs, like the ear). Smoothed
+        over ~300 ms; held while the layer is silent; mapped on a log scale, BRIGHT_HZ -> 0..1."""
+        if n < 2:
+            return
+        a = 1.0 - math.exp(-n / (0.3 * self.sr))
+        lo, hi = BRIGHT_HZ
+        for name in self._ms:
+            x = b[name]
+            self._ms[name] += (float(np.mean(x[1:] ** 2)) - self._ms[name]) * a
+            self._dms[name] += (float(np.mean(np.diff(x, axis=0) ** 2)) - self._dms[name]) * a
+            if self._ms[name] > 1e-10:                 # about -100 dBFS: below that, keep the last value
+                ratio = math.sqrt(self._dms[name] / self._ms[name])
+                hz = self.sr / math.pi * math.asin(min(1.0, ratio / 2.0))
+                self.brightness[name] = min(1.0, max(0.0, math.log(max(hz, lo) / lo) / math.log(hi / lo)))
+
     def _meter(self, b: dict, bstart: int, n: int, fade) -> None:
         a = 1.0 - math.exp(-n / (0.15 * self.sr))
         f = float(np.mean(fade)) if isinstance(fade, np.ndarray) else float(fade)
         for name in self.LAYERS:
             r = float(np.sqrt(np.mean(b[name] ** 2))) * f if n else 0.0
             self.level[name] += (r - self.level[name]) * a
+        self._measure_brightness(b, n)
         if self.events is not None and bstart >= self._next_meter:
             self._next_meter = bstart + int(METER_EVERY_S * self.sr)
             ev = {k: round(v, 6) for k, v in self.level.items()}
             ev.update({"drift_" + k: round(v, 4) for k, v in self.dv.items()})
             # for the TouchDesigner contract (osc/sender.py): everything 0-1
-            ev["bed_bright"] = round(min(1.0, max(0.0, (self.bed.bright - 0.10) / 0.30)), 4)
-            ev["texture_bright"] = round(min(1.0, max(0.0, (self.texture.bright - 0.10) / 0.60)), 4)
+            ev["bed_bright"] = round(self.brightness["bed"], 4)
+            ev["texture_bright"] = round(self.brightness["texture"], 4)
             ev["pulse_phase"] = round(((bstart - self.bar_at) / self.beat_len) % 1.0, 4) if self.beat_len else 0.0
             ev["harmony"] = round(self.harmony.position(bstart / self.sr), 5)
             self.events.emit((bstart, "depth", ev))
