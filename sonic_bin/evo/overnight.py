@@ -11,6 +11,7 @@ evo/snapshots/overnight-<time>/ (nothing is ever deleted). Breeding stops early 
   fewer than MIN_NICHES niches are filled,
   one founder line holds more than MAX_FAMILY living organisms, or
   the living sound too alike (mean pairwise sound distance below MIN_DISTANCE),
+  or the disk has less than MIN_FREE_GB free,
 so the worst case is a paused run with good checkpoints, not a night of decay.
 Log: logs/overnight.log; summary: evo/reviews/overnight-<date>.json.
 """
@@ -36,6 +37,7 @@ CHECKPOINT_S = 3600.0
 MIN_NICHES = 4
 MAX_FAMILY = 12
 MIN_DISTANCE = 0.5
+MIN_FREE_GB = 2.0          # the Mac itself needs room: never breed into a nearly full disk
 LOG = ROOT / "logs" / "overnight.log"
 
 
@@ -52,10 +54,16 @@ def diversity(pop: Population) -> dict:
     fam = pop.family_counts()
     return {"living": len(liv), "niches": pop.niche_counts(), "families": fam,
             "biggest_family": max(fam.values()) if fam else 0, "voice_mixes": len(voices),
-            "distance": round(float(np.mean(dist)), 3) if dist else 0.0}
+            "distance": round(float(np.mean(dist)), 3) if dist else 0.0, "free_gb": round(free_gb(pop.root), 1)}
+
+
+def free_gb(path) -> float:
+    return shutil.disk_usage(path).free / 1e9
 
 
 def stop_reason(d: dict) -> str | None:
+    if d.get("free_gb", 99) < MIN_FREE_GB:
+        return f"the disk is nearly full ({d['free_gb']:.1f} GB free, minimum {MIN_FREE_GB:g})"
     filled = sum(1 for n in d["niches"].values() if n > 0)
     if filled < MIN_NICHES:
         return f"only {filled} niches filled (minimum {MIN_NICHES})"
@@ -104,6 +112,9 @@ def main(argv=None):
         print("sonic-bin is running: close it first (the breeder must be the population's only writer).")
         return 1
     root = Path(args.root) if args.root else EVO
+    if free_gb(root) < MIN_FREE_GB:
+        print(f"Only {free_gb(root):.1f} GB free on this disk: free at least {MIN_FREE_GB:g} GB first.")
+        return 1
     cfg = {**load().get("evolution", {}), "workers": args.workers, "duty": args.duty, "mode": "normal"}
     pop = Population(root)
     start = diversity(pop)
