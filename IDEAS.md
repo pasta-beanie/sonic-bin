@@ -37,3 +37,4 @@ Suggestions and thoughts that come up mid-phase are logged here with where they 
 | 31 | Depth layers are not genes: evolution shapes the events layer only. Later the pulse subdivision, bed brightness or texture density could be inherited and judged | Claude, phase 8 A1 | Phase 8+ | open |
 | 32 | Organisms that carry their own delay effectors (delay_mix/feedback/time) now echo twice: their own delay, then the shared one. Option: let those effectors steer the shared delay instead | Claude, phase 8 A2 | depth | open (taste) |
 | 33 | Space that breathes: longer reverb and more delay feedback in the releases, drier in the builds (follow the drifting set points of step 4) | Claude, phase 8 A2 | after step 4 | open (taste) |
+| 34 | The chord cycle is the same six chords every time round (about 20 min). Option: draw a new cycle each time it returns home, or let the cycle drift one chord at a time | Claude, phase 8 A3 | harmony | open (taste) |

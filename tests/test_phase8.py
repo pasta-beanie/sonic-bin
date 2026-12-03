@@ -53,6 +53,21 @@ class TestDepth(unittest.TestCase):
         diff = max(abs(off[k] - on[k]) for k in common)
         self.assertEqual(diff, 0.0)                     # the bed, pulse and texture are not heard by the piece
 
+    def test_harmony_moves_and_the_bed_follows(self):
+        import math
+        from sonic_bin.config import load
+        from sonic_bin.engine.harmony import CYCLE
+        cfg = load()
+        cfg["depth"] = {**cfg.get("depth", {}), "chord_min_s": 1.5, "chord_max_s": 2.5}
+        r = render(clicking_piece(), 2 * CYCLE * 2.5 + 2, depth=True, capture_pre=False, cfg=cfg)
+        chords = [e[2] for e in r.events if e[1] == "chord"]
+        self.assertEqual(chords[:CYCLE + 1], list(range(CYCLE)) + [0])          # the cycle closes and repeats
+        d = r.engine.depth
+        tones = d.harmony.tones(d.chord_i)
+        for f in d.bed.target:                                                   # every bed voice is a chord tone
+            self.assertTrue(any(abs(math.log2(f / t) - round(math.log2(f / t))) < 1e-6 for t in tones))
+        self.assertEqual(len({round(f, 3) for f in d.bed.target}), len(d.bed.target))   # no doubled notes
+
     def test_reverb_dies_away(self):
         from sonic_bin.dsp.reverb import FDNReverb
         for t60 in (0.5, 3.0, 12.0):

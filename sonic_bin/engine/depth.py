@@ -2,6 +2,8 @@
 
   bed      a continuous pad on the current chord: never silent, changes slowly
   pulse    a steady grid of short plucks on the playing organism's own beat, on the chord
+           (the chord comes from harmony.py: a six-chord just-intonation cycle, 2-5 min a chord,
+           the bed voice-leading smoothly into each new chord; the events ignore it)
   events   the playing organism (or piece) itself, untouched
   texture  grains of sonic-bin's own last 30 s, band-passed
 
@@ -27,6 +29,7 @@ from scipy import signal
 from ..dsp.fx import FeedbackDelay
 from ..dsp.oscillators import pan_gains
 from ..dsp.reverb import FDNReverb
+from .harmony import HOME_HZ, Harmony, voice_lead
 
 TWO_PI = 2.0 * math.pi
 DEFAULTS = {
@@ -46,9 +49,11 @@ DEFAULTS = {
     "reverb_seconds": 3.0,      # decay time (T60)
     "delay_db": 0.0,            # return levels
     "reverb_db": 0.0,
+    "chord_min_s": 120.0,       # harmony: each chord holds this long at least ...
+    "chord_max_s": 300.0,       # ... and at most
 }
-CHORD = (1.0, 1.5, 2.0, 2.5)    # just intonation: root, fifth, octave, major tenth (phase 8 step 3 moves it)
-ROOT_HZ = 110.0
+VOICING = (1.0, 1.5, 2.0, 2.5)  # the bed's first voicing: root, fifth, octave, major tenth
+BED_RANGE = (80.0, 440.0)       # voices are kept within this range (Hz) when they move
 METER_EVERY_S = 1.0 / 30.0      # per-layer levels go out as a "depth" event this often
 
 
@@ -61,11 +66,15 @@ class Bed:
     cycle (23-47 s), so the pad keeps changing without ever stopping."""
 
     H = 4                                   # harmonics per voice
+    GLIDE_S = 2.5                           # voice-leading glide time constant (settled in ~8 s)
 
     def __init__(self, sr: int, rng):
         self.sr = sr
-        self.n = len(CHORD)
-        self.hz = np.array([ROOT_HZ * r for r in CHORD])
+        self.n = len(VOICING)
+        self.home = np.array([HOME_HZ * r for r in VOICING])
+        self.hz = self.home.copy()
+        self.target = self.hz.copy()
+        self.register = 0.0                 # semitones: where the voicing is pulled (step 4 drifts it)
         self.phase = np.zeros((self.n, self.H))
         self.period = rng.uniform(23.0, 47.0, self.n)
         self.offset = rng.uniform(0, TWO_PI, self.n)
@@ -75,18 +84,35 @@ class Bed:
         self.bright = 0.25                  # 0 = pure sines, 1 = strong upper harmonics
         self.harm = np.arange(1, self.H + 1, dtype=float)
 
+    def retarget(self, tones) -> None:
+        """A new chord: each voice glides to its nearest chord tone (least total movement)."""
+        lo, hi = BED_RANGE
+        new = []
+        for f in voice_lead(list(self.target), list(tones), anchor=list(self.home * 2.0 ** (self.register / 12.0))):
+            while f > hi:
+                f /= 2
+            while f < lo:
+                f *= 2
+            new.append(f)
+        self.target = np.array(new)
+
     def amps(self, t: float) -> np.ndarray:
         return 0.55 + 0.45 * np.sin(TWO_PI * t / self.period + self.offset)
 
     def render(self, n: int, t0: float, out: np.ndarray) -> None:
         """Unit-RMS bed (before its level) into out (n, 2)."""
         sr = self.sr
-        f = self.hz[:, None] * self.harm[None, :]                       # (V, H)
-        w = np.where(f < 0.45 * sr, self.bright ** (self.harm - 1), 0.0)  # (V, H) harmonic weights
+        f0 = self.hz
+        f1 = f0 * (self.target / f0) ** (1.0 - math.exp(-n / (self.GLIDE_S * sr)))   # glide in pitch
+        self.hz = f1
+        F0 = f0[:, None] * self.harm[None, :]                           # (V, H) at the block start
+        F1 = f1[:, None] * self.harm[None, :]                           # ... and end (linear in between)
+        w = np.where(F1 < 0.45 * sr, self.bright ** (self.harm - 1), 0.0)  # (V, H) harmonic weights
         k = np.arange(n)
-        ph = self.phase[:, :, None] + (TWO_PI / sr) * f[:, :, None] * k  # (V, H, n)
+        ph = self.phase[:, :, None] + (TWO_PI / sr) * (F0[:, :, None] * k
+                                                      + (F1 - F0)[:, :, None] * (k * k / (2.0 * n)))
         voice = (np.sin(ph) * w[:, :, None]).sum(axis=1)                # (V, n)
-        self.phase = (self.phase + TWO_PI * f * n / sr) % TWO_PI
+        self.phase = (self.phase + (TWO_PI / sr) * (F0 * n + (F1 - F0) * n / 2.0)) % TWO_PI
         a0, a1 = self.amps(t0), self.amps(t0 + n / sr)
         ramp = a0[:, None] + (a1 - a0)[:, None] * (k / max(1, n))[None, :]
         voice *= ramp
@@ -272,7 +298,9 @@ class Depth:
         self.fade = 0.0                           # 0..1: follows play / stop over about a second
         self.level = {name: 0.0 for name in self.LAYERS}   # per-layer RMS, smoothed (~150 ms)
         self._next_meter = 0
-        self.chord_hz = [ROOT_HZ * r for r in CHORD]
+        self.harmony = Harmony(self.rng, float(c["chord_min_s"]), float(c["chord_max_s"]))
+        self.chord_i = None
+        self.chord_hz = self.harmony.tones(0)
         # space
         self.sends = {k: {**DEFAULTS[k], **(c.get(k) or {})} for k in ("delay_send", "reverb_send")}
         self.delay = FeedbackDelay(sr, max_s=2.0, damping_hz=3500.0)
@@ -297,6 +325,9 @@ class Depth:
         c = self.cfg
         b = {name: self.buf[name][:n] for name in self.LAYERS}
         t0 = bstart / sr
+        i, _ = self.harmony.at(t0)
+        if i != self.chord_i:
+            self._chord(i, bstart)
         # play / stop: everything fades in or out over about a second
         target = 1.0 if playing else 0.0
         f0 = self.fade
@@ -332,6 +363,14 @@ class Depth:
         out *= fade
         self._meter(b, bstart, n, fade)
         return out
+
+    def _chord(self, i: int, s: int) -> None:
+        """The harmony moves on: the pulse plays the new chord at once, the bed glides into it."""
+        self.chord_i = i
+        self.chord_hz = self.harmony.tones(i)
+        self.bed.retarget(self.chord_hz)
+        if self.events is not None:
+            self.events.emit((s, "chord", i, self.harmony.name(i)))
 
     def _space(self, b: dict, n: int, cut) -> np.ndarray:
         """Sends -> delay and reverb -> their wet returns (a hard cut silences the returns too)."""

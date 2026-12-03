@@ -60,6 +60,8 @@ def _event_dict(e, t0_engine: int, latency: int, sr: int) -> dict:
         d.update(tension=args[0])
     elif kind == "depth":
         d.update(levels=dict(args[0]))
+    elif kind == "chord":
+        d.update(index=args[0], name=args[1])
     return d
 
 
