@@ -237,7 +237,7 @@ Check it live: play `python3 run.py nodes` for 10 minutes, press + on two organi
 
 The same text is appended to `logs/nursery-digest.log`, so Claude can read a week of them.
 
-*Done 4 December (`tests/test_digest.py`), except the phone message, which needs a topic only Ben knows:* on the Pi's real data it reads
+*Done 4 December (`tests/test_digest.py`); Ben subscribed on his phone that day, and a test with the real summary arrived.* On the Pi's real data it reads
 
 ```
 193 born, 2 rejected (last 24 h)
@@ -254,6 +254,8 @@ peak 62 °C, no pauses
 - Until `[nursery] ntfy_topic` is set on the Pi (an unguessable name, chosen by Ben: anyone who knows it can read the messages), nothing is sent and only the log is written. It's set in the Pi's `config.local.toml`, which git ignores and which wins over `config.toml`: the repo is public, so the topic must never be in it. `sonic-digest.timer` runs at 08:40; `Persistent=true` sends a missed one when the Pi comes back on.
 
 ## Afterwards
+
+All blocks and their checks were done on 4 December. A week of data starts then: the first write-up is due around 11 December.
 
 - Update README ("How the experiment is supervised"), `docs/fitness.md` (where breeding happens) and a JOURNAL experiment with the first week's numbers. The questions to answer: does the taste model's accuracy climb with phone ratings, and does the living chip population sound more like Ben's votes?
 - Open questions for IDEAS (`open (taste)`): how many clips a day feels right; whether old daily checkpoints should ever be thinned (today nothing is deleted); whether `evo/` (evolve mode) gets a second nursery.
