@@ -441,9 +441,9 @@ class TestStyles(unittest.TestCase):
         r = render(inst, 20.0, sr=SR, capture_pre=False)
         bar = SR * 60.0 * 4 / m.BPM
         style = [e for e in r.events if e[1] == "style"]
-        self.assertEqual([e[2] for e in style], ["ambient"])
+        self.assertEqual([e[2] for e in style], ["idm", "ambient"])        # said at the start (for TD), then the change
         first_bar = min(e[0] for e in r.events if e[1] == "score")
-        self.assertAlmostEqual((style[0][0] - first_bar) / bar, 4.0, places=3)       # bar 4, the first line
+        self.assertAlmostEqual((style[1][0] - first_bar) / bar, 4.0, places=3)       # bar 4, the first line
         self.assertEqual(g.style_name, "ambient")
         self.assertEqual(g.p._engine.transport.bpm, STYLES["ambient"]["start_bpm"])
         self.assertEqual(g.chord_s, STYLES["ambient"]["chord_s"])

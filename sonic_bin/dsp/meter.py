@@ -31,6 +31,9 @@ DIGITS = 9                 # a reading keeps this many significant digits: the v
                            # differ by ~1e-13 between block sizes, which must not reach the piece
 
 
+LEVEL_S = 0.3                   # LayerMeter.level (for TouchDesigner): how fast a layer's level falls
+
+
 class LayerMeter:
     """Adds up each layer's K-weighted energy (mono) between marks placed at exact samples, so a
     reading never depends on where the audio blocks happen to fall (live = offline)."""
@@ -40,6 +43,8 @@ class LayerMeter:
         self.sos = np.array([list(b1) + list(a1), list(b2) + list(a2)])
         self.zi = np.zeros((2, n_layers, 2))
         self.acc = np.zeros(n_layers)
+        self.sr = sr
+        self.level = np.zeros(n_layers)             # each layer's energy, block by block, falling over LEVEL_S (for TD)
         self.marks: list[int] = []                  # samples where a reading ends, not yet reached
         self.done: list[np.ndarray] = []            # finished readings, oldest first
 
@@ -51,6 +56,8 @@ class LayerMeter:
         nl, n = layer_buf.shape[0], layer_buf.shape[1]
         y, self.zi[:, :nl] = signal.sosfilt(self.sos, layer_buf.mean(axis=2), axis=1, zi=self.zi[:, :nl])
         e = y * y
+        if n:                                   # like a meter: rises at once, falls over LEVEL_S
+            self.level[:nl] = np.maximum(e.mean(axis=1), self.level[:nl] * np.exp(-n / (LEVEL_S * self.sr)))
         i = 0
         while self.marks and self.marks[0] < bstart + n:
             k = min(n, max(0, self.marks.pop(0) - bstart))

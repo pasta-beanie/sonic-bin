@@ -493,6 +493,7 @@ class Group:
         self.thr = threshold((p.now - self.chord_at) / p.sr, self.chord_s)
         if p.bar % 4 == 0:                              # ... the chord, the tempo
             if p.bar == 0:
+                p._engine.events.emit((p.now, "style", self.style_name))     # for TouchDesigner
                 self._chord(p)
             elif self.score >= self.thr:
                 self.chord_i = (self.chord_i + 1) % CYCLE
@@ -509,6 +510,15 @@ class Group:
                                                        self.nodes[r].gid) for r in NODES},
                                    self.busy_window[-1] if self.busy_window else 0))
         self._publish()
+
+    def levels(self) -> None:
+        """For TouchDesigner (osc/sender.py), on every step: the layers each node sounds on (none
+        while it rests: the pump reads their levels as they are heard, so the event log stays the
+        same at any block size), and whether this step starts a beat and a bar."""
+        p = self.p
+        slots = {r: tuple(self.slot_index[n] for n in SLOTS[r]) if self.playing[r] else () for r in NODES}
+        spb = max(1, p._inst.steps_per_bar // p._inst.beats_per_bar)
+        p._engine.events.emit((p.now, "nodestep", slots, int(p.step_in_bar % spb == 0), int(p.step_in_bar == 0)))
 
     def cycle_style(self) -> str:
         """The next style in STYLE_ORDER after the one asked for (or playing); it starts on the
@@ -804,6 +814,7 @@ def build_group(donors: dict, style: str = "idm", gains_db: dict | None = None, 
         g = p.state.group
         if p.step_in_bar == 0:
             g.bar()
+        g.levels()
         for r in ROLES:                                 # a resting node sits out; the pulse always plays
             if r == "pulse" or g.playing[r]:
                 g.nodes[r].module.step(g.views[r])

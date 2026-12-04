@@ -7,6 +7,14 @@ every value a float 0-1, smoothed, at most 30 messages a second per address
   /sb/events/level /sb/events/density   /sb/texture/level /sb/texture/bright
   /sb/global/tension /sb/global/harmony
   /sb/trig/event  1   (an organism sound starts)      /sb/trig/chord  1   (the harmony moves)
+The four-node mode (python3 run.py nodes) sends its own small set instead (docs/td_quickstart.md,
+"four bands around a central beat"):
+  /sb/node/bass /sb/node/harmony /sb/node/melody /sb/node/texture   each node's level (0 while it rests),
+                                read from the layer meter as the step is heard
+  /sb/node/<role>/energy        its energy reserve, once a bar
+  /sb/pulse/beat  1  on every beat              /sb/pulse/bar  1  on every bar
+  /sb/chord/change  1  when the chord moves     /sb/score  the melodic score, once a bar
+  /sb/style  "idm" | "ambient" | "chip"  (a string: when it changes, and every few seconds)
 Everything below is sent only with --osc-verbose (config osc.verbose); in-process listeners
 (the window, Ears) always get it.
 
@@ -107,6 +115,8 @@ class EventPump(threading.Thread):
         self._rate = (0.0, 0.0)            # organism onsets per second, decaying (value, at time)
         self._tension_raw = 0.0
         self._tension = 0.0
+        self.nodes_mode = False            # the four-node group is playing: its contract, not phase 8's
+        self.style = None                  # its style, repeated for a TD patch opened later
 
     # --- timing ---------------------------------------------------------------------
     def _update_clock(self):
@@ -234,15 +244,40 @@ class EventPump(threading.Thread):
         ev = item[1]
         kind = ev[1]
         mirror = self.osc is not None and self.osc.mirror
+        if kind == "nodestep":                          # each node's layers (none while it rests)
+            self.nodes_mode = True
+            m = getattr(self.engine, "layer_meter", None)
+            for r, idx in ev[2].items():
+                e = sum(float(m.level[i]) for i in idx) if m is not None and idx else 0.0
+                v = (10.0 * math.log10(e) + 60.0) / 60.0 if e > 0 else 0.0     # -60 dBFS -> 0, 0 dBFS -> 1
+                self._sb(f"/sb/node/{r}", round(min(1.0, max(0.0, v)), 3))
+            if ev[3]:
+                self._sb("/sb/pulse/beat", 1)
+            if ev[4]:
+                self._sb("/sb/pulse/bar", 1)
+            return
+        if kind == "nodes":                             # once a bar: (share, energy, state, id) per node
+            for r, row in ev[2].items():
+                self._sb(f"/sb/node/{r}/energy", float(row[1]))
+            return
+        if kind == "score":
+            self._sb("/sb/score", min(1.0, max(0.0, float(ev[2]))))
+            return
+        if kind == "style":                             # only the group sends these
+            self.nodes_mode, self.style = True, str(ev[2])
+            self._send("/sb/style", [self.style])
+            return
         if kind == "depth":
-            self._sb_depth(ev[2])
+            if not self.nodes_mode:
+                self._sb_depth(ev[2])
             return
         if kind == "chord":
-            self._sb("/sb/trig/chord", 1)
+            self._sb("/sb/chord/change" if self.nodes_mode else "/sb/trig/chord", 1)
             return
         if kind == "onset":
             self._onsets_per_s(time.perf_counter(), 1.0)
-            self._sb("/sb/trig/event", 1)
+            if not self.nodes_mode:
+                self._sb("/sb/trig/event", 1)
             layer, vel = int(ev[2]), float(ev[3])
             self._send("/sonicbin/onset", [layer, vel])
             if mirror:
@@ -299,6 +334,7 @@ class EventPump(threading.Thread):
             if mirror:
                 self._send("/sonicbin/chop/tension", [float(ev[2])])
         elif kind == "piece":
+            self.nodes_mode, self.style = False, None       # until the new piece shows it is the group
             self.state["piece"] = [str(ev[2]), int(ev[3]), float(ev[4])]
             self._last_freq.clear()
             self._last_bits = None
@@ -316,3 +352,5 @@ class EventPump(threading.Thread):
                 self._push(now, ("raw", f"/sonicbin/{key}", v))
         if self.state["evo"] is not None:
             self._send_evo(pulse=False)
+        if self.nodes_mode and self.style is not None:
+            self._push(now, ("raw", "/sb/style", [self.style]))

@@ -4,6 +4,8 @@
     python tools/fake_td.py --set motion=0.9    hold a channel (others drift); repeatable
     python tools/fake_td.py --unstable          chase the sound on purpose, to test the damper
     python tools/fake_td.py --seconds 60        stop after a minute (sonic-bin should say "TD lost")
+    python tools/fake_td.py --count             also listen to sonic-bin's /sb/ messages (port 7000)
+                                                and print each address's rate when it stops
 
 Drift: each channel is a sum of three slow sines (periods 30-120 s, random phases),
 like Perlin noise: smooth, never repeating exactly, mostly between 0.15 and 0.85.
@@ -64,6 +66,33 @@ class SoundEars:
         return old[-1], sum(recent) / len(recent)
 
 
+class Counter:
+    """Every /sb/ message sonic-bin sends (port 7000): how many per address, and the gaps."""
+
+    def __init__(self, port: int):
+        from pythonosc.dispatcher import Dispatcher
+        from pythonosc.osc_server import ThreadingOSCUDPServer
+        self.times: dict = {}
+        self.last: dict = {}
+        d = Dispatcher()
+        d.set_default_handler(self._on)
+        self.server = ThreadingOSCUDPServer(("127.0.0.1", port), d)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def _on(self, addr, *args):
+        self.times.setdefault(addr, []).append(time.time())
+        self.last[addr] = args[0] if args else None
+
+    def report(self, seconds: float) -> str:
+        lines, total = [], 0
+        for a in sorted(self.times):
+            ts = self.times[a]
+            total += len(ts)
+            gap = min((t1 - t0 for t0, t1 in zip(ts, ts[1:])), default=0.0)
+            lines.append(f"  {a:28s} {len(ts) / seconds:6.1f}/s   shortest gap {1000 * gap:5.1f} ms   last {self.last[a]!r}")
+        return "\n".join([f"sonic-bin sent {total / seconds:.1f} messages a second to {len(self.times)} addresses:"] + lines)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--host", default="127.0.0.1")
@@ -75,6 +104,7 @@ def main(argv=None):
     ap.add_argument("--listen", type=int, default=7000, help="--unstable: the port sonic-bin sends /sb/... to")
     ap.add_argument("--seconds", type=float, default=0, help="stop after this long (0 = until Ctrl-C)")
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--count", action="store_true", help="count what sonic-bin sends on --listen and print the rates")
     args = ap.parse_args(argv)
 
     from pythonosc.udp_client import SimpleUDPClient
@@ -85,6 +115,7 @@ def main(argv=None):
         held[k.strip()] = max(0.0, min(1.0, float(v)))
     drift = {c: drift_fn(args.seed * 31 + i) for i, c in enumerate(CHANNELS)}
     ears = SoundEars(args.listen) if args.unstable else None
+    counter = Counter(args.listen) if args.count and not args.unstable else None
     chase = {c: 0.5 for c in CHANNELS}
     print(f"fake_td -> {args.host}:{args.port}  {'UNSTABLE (chasing the sound)' if ears else 'drift'}"
           + (f"  held {held}" if held else "") + "   Ctrl-C to stop")
@@ -120,6 +151,8 @@ def main(argv=None):
             time.sleep(max(0.0, next_t - time.time()))
     except KeyboardInterrupt:
         pass
+    if counter is not None:
+        print(counter.report(max(1e-9, time.time() - t0)))
     print("fake_td stopped (sonic-bin should show 'TD lost' within a second)")
 
 
