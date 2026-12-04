@@ -7,8 +7,9 @@ Design (agreed with Ben, 4 December):
 2. **Chip only.** The Pi breeds `evo/styles/chip/`. Evolve mode's `evo/` stays on the Mac, unchanged and not bred. Other styles get a nursery when they come back (IDEAS 46).
 3. **The Pi is the only writer.** The Mac keeps a read-only copy (pulled). Votes, saves, live reports and Claude's verdicts travel to the Pi as lines in the population's `inbox.jsonl`.
 4. **Taste is the bottleneck.** 4,580 births and 114 votes so far. The clip page (`evo/clips.py refill`) is kept topped up by the Pi and served on the home network, so Ben can rate on his phone.
-5. **Guardrails.** Three helpers, low priority, one core left for the Pi's other services. Existing stop rules plus a temperature pause. Daily checkpoints, not hourly. A morning summary through ntfy.
-6. **Claude's role is unchanged.** Claude reviews on the Mac's copy, and its verdicts are pushed through the inbox.
+5. **Guardrails.** Two helpers (the Pi has no cooling; Ben, 4 December), low priority, two cores left for the Pi's other services. Existing stop rules plus a temperature pause. Daily checkpoints, not hourly. A morning summary through ntfy.
+6. **Sustainable, not fast** (Ben, 4 December). The goal is evolution that can run for months, not the most births. The Pi stays cool and quiet, and breeding needn't outrun the votes that judge it.
+7. **Claude's role is unchanged.** Claude reviews on the Mac's copy, and its verdicts are pushed through the inbox.
 
 ## Rules for every block
 
@@ -49,15 +50,25 @@ On 4 December the Mac is on `overnight-2026-12-04` (with the habitat-page commit
 
 Done when: the tests pass (or skip for a stated reason) on the Pi.
 
+*Done 4 December (from the Mac over SSH):*
+- **The Pi:** a Raspberry Pi 5 (8 GB, 4 cores) on Debian 13 "trixie", with a 238 GB SD card. It has no cooling and idles at 30 °C.
+- **Python and packages:** Python 3.14.10 from uv, and the same package versions as the Mac. Ben installed git, ffmpeg and libportaudio2, because `sudo` asks for his password.
+- **The suite:** it ran on two cores at low priority (`taskset -c 0,1 nice -n 10`). It took 19 minutes, peaked at 50 °C, and didn't throttle.
+- **Skipped with `SONIC_BIN_HEADLESS=1`:**
+  - the missing-device fallback, because the Pi has no audio output to fall back to
+  - the nodes piece in three tests, because it starts from organisms in `evo/`, which stays on the Mac
+- **Skipped on any machine without it:** the BlackHole test.
+- **Fails as on the Mac:** `test_memory_is_learned_inherited_and_helps` (known).
+
 ## Block 2 (Pi): benchmark on a copy
 
 1. From the Mac: `rsync -a evo/styles/chip/ bencpi@<pi>:~/sonic-bin/evo/styles/chip/`. This is the Pi's starting population; from now on the Pi's copy is the real one. (It was 608 KB on 4 December, so SD card wear is not a concern for chip.)
-2. Copy it again to `~/bench-chip/` and run on that copy: `python -m sonic_bin.evo.overnight --hours 1 --workers 3 --root ~/bench-chip --check-min 10`.
+2. Copy it again to `~/bench-chip/` and run on that copy: `python -m sonic_bin.evo.overnight --hours 1 --workers 2 --duty 0.5 --root ~/bench-chip --check-min 10` (the Mac's gentle setting, about one core on average).
 3. Every minute, log `vcgencmd measure_temp` and `vcgencmd get_throttled` to `logs/bench-temp.log` (a small loop in the shell is fine).
-4. Report: births per hour, rejected share, mean seconds per pre-listen, peak temperature, any throttling, and load from the Pi's other services. Do the same with 2 and 4 workers for 20 minutes each if 3 throttles or leaves no room.
-5. Write the result as a JOURNAL experiment ("the Pi as nursery") and set the worker count from it.
+4. Report: births per hour, rejected share, mean seconds per pre-listen, peak temperature, any throttling, and load from the Pi's other services. The Pi has no cooling, so watch the temperature closely: if the temperature hasn't settled below 70 °C by the end of the hour, lower the duty or try 1 worker for another hour.
+5. Write the result as a JOURNAL experiment ("the Pi as nursery") and set the workers and duty from it.
 
-Done when: there's one number, births per hour at the chosen worker count, with the temperature it runs at.
+Done when: there's a setting the Pi can hold for days, with its births per hour and the temperature it settles at (well below the 80 °C pause).
 
 ## Block 3 (Pi, code in the repo): nursery mode
 
@@ -74,8 +85,8 @@ Extend `sonic_bin/evo/overnight.py` rather than writing a new breeder. It is alr
 ```toml
 [nursery]                 # the Pi breeds chip continuously (docs/plan-pi-nursery.md)
 root = "evo/styles/chip"
-workers = 3               # from block 2's benchmark
-duty = 1.0
+workers = 2               # no cooling (Ben, 4 December); block 2's benchmark confirms
+duty = 0.5                # sustainable, not fast; block 2's benchmark confirms
 checkpoint_h = 24
 pause_c = 80
 resume_c = 70
@@ -102,7 +113,7 @@ WorkingDirectory=/home/bencpi/sonic-bin
 Environment=SONIC_BIN_HEADLESS=1
 ExecStart=/home/bencpi/sonic-bin/.venv/bin/python -m sonic_bin.evo.overnight --forever --notify
 Nice=15
-CPUQuota=300%
+CPUQuota=200%
 Restart=on-failure
 RestartSec=60
 

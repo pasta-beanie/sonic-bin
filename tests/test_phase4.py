@@ -12,6 +12,9 @@ from sonic_bin.generators import binary, numeric, spectral
 from sonic_bin.tools import analyse
 from sonic_bin.tools.offline import render
 
+HEADLESS = os.environ.get("SONIC_BIN_HEADLESS") == "1"   # a breeding-only machine (the Pi nursery): no sound device,
+                                                       # and evo/ stays on the Mac
+
 SR = 48000
 
 
@@ -42,11 +45,15 @@ class TestAllPieces(unittest.TestCase):
     def test_every_piece_passes_self_verification(self):
         for name in list_pieces():
             with self.subTest(piece=name):
+                if HEADLESS and name == "nodes":
+                    self.skipTest("the nodes piece starts from organisms in evo/, which stays on the Mac (SONIC_BIN_HEADLESS)")
                 self.assertTrue(analyse.report(name, analyse.default_seconds(name)))
 
     def test_every_piece_is_deterministic_for_other_seeds(self):
         for name in list_pieces():
             with self.subTest(piece=name):
+                if HEADLESS and name == "nodes":
+                    self.skipTest("the nodes piece starts from organisms in evo/, which stays on the Mac (SONIC_BIN_HEADLESS)")
                 a = render(name, 6.0, seed=777, capture_pre=False)
                 b = render(name, 6.0, seed=777, capture_pre=False)
                 self.assertTrue(np.array_equal(a.audio, b.audio))

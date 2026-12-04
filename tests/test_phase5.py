@@ -1,4 +1,5 @@
 """Phase 5 tests: setlist, auto-advance, stop on the bar line, startup checks, watchdog."""
+import os
 import socket
 import tempfile
 import time
@@ -10,6 +11,9 @@ from sonic_bin import setlist as sl
 from sonic_bin.config import defaults
 from sonic_bin.engine.piece import PieceInstance
 from sonic_bin.tools.offline import render
+
+HEADLESS = os.environ.get("SONIC_BIN_HEADLESS") == "1"   # a breeding-only machine (the Pi nursery): no sound device,
+                                                       # and evo/ stays on the Mac
 
 SR = 48000
 
@@ -113,6 +117,7 @@ class TestChecks(unittest.TestCase):
         self.assertEqual(checks.audio(cfg)[0].status, "warn")
         self.assertEqual(checks.pieces(["primes", "rule30"], SR, cfg["safety"])[0].status, "ok")
 
+    @unittest.skipIf(HEADLESS, "needs an audio output device to fall back to (SONIC_BIN_HEADLESS)")
     def test_missing_device_falls_back_to_default(self):
         cfg = defaults()
         cfg["audio"]["device"] = "Definitely Not A Device"

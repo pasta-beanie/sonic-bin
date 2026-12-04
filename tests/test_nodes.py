@@ -16,6 +16,7 @@ of every part.
 Donors are the tracked founders, so the tests don't depend on today's population."""
 import json
 import math
+import os
 import shutil
 import tempfile
 import types
@@ -32,6 +33,9 @@ from sonic_bin.engine.piece import PieceInstance
 from sonic_bin.nodes.group import (CHORD_TONES, GOOD, NODES, ROLES, SCALES, STYLES, build_group,
                                    melodic_score, spend, threshold)
 from sonic_bin.tools.offline import render
+
+HEADLESS = os.environ.get("SONIC_BIN_HEADLESS") == "1"   # a breeding-only machine (the Pi nursery): no sound device,
+                                                       # and evo/ stays on the Mac
 
 SR = 48000
 FOUNDERS = {"pulse": "chip", "bass": "chip", "harmony": "breath", "melody": "automaton", "texture": "lattice"}
@@ -510,6 +514,7 @@ class TestStyles(unittest.TestCase):
         self.assertIsNone(g.next_style)
         self.assertEqual(g.view["style"], "ambient")
 
+    @unittest.skipIf(HEADLESS, "the nodes piece starts from organisms in evo/, which stays on the Mac (SONIC_BIN_HEADLESS)")
     def test_run_py_nodes_style_chooses_the_starting_style(self):
         import os
         from sonic_bin.engine.piece import load_module
