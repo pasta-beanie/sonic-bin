@@ -14,18 +14,21 @@ only for now: styles_on), or `python3 run.py nodes --style ambient`. To see the 
 import logging
 import os
 
+import numpy as np
+
 from sonic_bin.config import load
 from sonic_bin.nodes.group import NODES, build_group
 
 _c = load().get("nodes", {})
 _style = os.environ.get("SONICBIN_NODES_STYLE") or str(_c.get("style", "chip"))   # run.py nodes --style chip
 _donors = dict(_c.get("donors", {}))
+_seed = int(_c.get("seed", 1))
 if str(_c.get("opening", "population")) == "population":      # the style's own (for chip: the Pi's)
     from sonic_bin.nodes.evolution import opening
-    _donors = opening(_style, _donors)
+    _donors = opening(_style, _donors, rng=np.random.default_rng(_seed))   # one seed, one opening (as the chords)
     logging.getLogger("sonic-bin").info("nodes: opening with %s", ", ".join(f"{r} {_donors.get(r)}" for r in NODES))
 _m = build_group(_donors, style=_style, gains_db=_c.get("gains_db"),
-                 chord_s=float(_c.get("chord_s", 300.0)), seed=int(_c.get("seed", 1)),
+                 chord_s=float(_c.get("chord_s", 300.0)), seed=_seed,
                  candidates={}, rate=float(_c.get("evolution_rate", 0.5)),   # newcomers: the breeder's
                  styles=_c.get("styles"), order=_c.get("styles_on"))
 globals().update({k: v for k, v in vars(_m).items() if not k.startswith("__")})
