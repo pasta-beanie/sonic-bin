@@ -334,7 +334,8 @@ function strip(t, y0, h) {
     }
   }
   if (hits.length && t - hits[0][0] > STRIP_S + 5) prune(t);
-  text("space play/stop · Y style · S save · L load · D details · C TD loop · [ ] coupling", x0, H - 16, "#444", "left", 10);
+  const y = view && view.styles && view.styles.length > 1 ? " · Y style" : "";      // chip only: nothing to move to
+  text("space play/stop" + y + " · S save · L load · D details · C TD loop · [ ] coupling", x0, H - 16, "#444", "left", 10);
 }
 
 // --- details ---------------------------------------------------------------------------

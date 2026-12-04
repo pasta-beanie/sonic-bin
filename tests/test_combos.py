@@ -112,7 +112,8 @@ class TestCombos(unittest.TestCase):
         from sonic_bin.nodes.evolution import NodesEvolution
         _, g = group()
         sent = []
-        ev = types.SimpleNamespace(inq=types.SimpleNamespace(put=sent.append))
+        ev = types.SimpleNamespace(inq=types.SimpleNamespace(put=sent.append),
+                                   _lineage=lambda: {gid: {} for gid in FOUNDERS.values()})   # all in the style's population
         NodesEvolution.vote_combo(ev, g, 2)
         self.assertEqual(sorted(m[1] for m in sent), sorted(FOUNDERS[r] for r in NODES))
         for m in sent:

@@ -90,7 +90,9 @@ STYLES = {
              "length": {"melody": 0.7, "bass": 0.8},
              "waves": {"melody": "pulse", "bass": "square"}, "bounce": True},
 }
-STYLE_ORDER = ("idm", "ambient", "chip")             # the habitat's Y key cycles them
+STYLE_ORDER = ("idm", "ambient", "chip")             # the habitat's Y key cycles them (config.toml
+                                                     # [nodes] styles_on picks which: chip only, 4 Dec)
+STYLE_POPS = EVO / "styles"                          # each style's own population (sonic_bin/nodes/evolution.py)
 
 
 def style_blocks(overrides: dict | None = None) -> dict:
@@ -146,12 +148,13 @@ TEMPO_STEP = 2.0          # bpm
 
 
 def load_genome(gid: str) -> dict:
-    """A living, bookmarked, archived or founding organism by id."""
-    for folder in ("genomes", "bookmarks", "archive", "founders"):
-        p = EVO / folder / f"{gid}.toml"
-        if p.exists():
-            with open(p, "rb") as f:
-                return tomllib.load(f)
+    """A living, bookmarked, archived or founding organism by id, in evo/ or a style's population."""
+    for root in [EVO, *sorted(STYLE_POPS.glob("*"))]:
+        for folder in ("genomes", "bookmarks", "archive", "founders"):
+            p = root / folder / f"{gid}.toml"
+            if p.exists():
+                with open(p, "rb") as f:
+                    return tomllib.load(f)
     raise FileNotFoundError(f"no organism {gid!r} in evo/")
 
 
@@ -523,7 +526,7 @@ class Group:
     def cycle_style(self) -> str:
         """The next style in STYLE_ORDER after the one asked for (or playing); it starts on the
         next 4-bar line. Asked again before then, it moves on one more."""
-        order = [s for s in STYLE_ORDER if s in self.spec.styles] or list(self.spec.styles)
+        order = [s for s in self.spec.order if s in self.spec.styles] or list(self.spec.styles)
         cur = self.next_style or self.style_name
         self.next_style = order[(order.index(cur) + 1) % len(order)] if cur in order else order[0]
         if self.next_style == self.style_name:
@@ -692,7 +695,7 @@ class Group:
                           "parents": self.info[r].get("parents", []), "ready": self.offers[r] is not None}
                       for r in NODES},
             "rate": round(self.rate, 3), "life_range": list(LIFE_BARS), "breeder": self.breeder,
-            "style": self.style_name, "styles": list(STYLE_ORDER), "next_style": self.next_style,
+            "style": self.style_name, "styles": list(self.spec.order), "next_style": self.next_style,
             "combo": self.combo, "pending": (self.pending or {}).get("name"),
             "motion": {k: round(v, 3) for k, v in self.motion.items()},
             "chord": [self.chord_i, self.spec.harmony.name(self.chord_i), self.spec.harmony.chords[self.chord_i % CYCLE][1]],
@@ -731,11 +734,11 @@ class Spec(types.SimpleNamespace):
 
 def build_group(donors: dict, style: str = "idm", gains_db: dict | None = None, chord_s: float = 300.0,
                 seed: int = 1, candidates: dict | None = None, balance: bool = True, rate: float = 0.5,
-                styles: dict | None = None):
+                styles: dict | None = None, order=None):
     """donors: role -> organism id, for all five roles. candidates: role -> ids that may be
     swapped in when no breeder offers a newcomer (default: the role pools; {r: []} for none).
     rate: the evolution rate, 0-1. styles: config.toml's [nodes.styles] (changes to STYLES).
-    Returns a playable piece module."""
+    order: the styles Y moves between (default STYLE_ORDER). Returns a playable piece module."""
     gains_db = gains_db or {}
     missing = [r for r in ROLES if not donors.get(r)]
     if missing:
@@ -755,7 +758,7 @@ def build_group(donors: dict, style: str = "idm", gains_db: dict | None = None, 
     lo, hi = blocks[style]["bpm"]
     clock = genomes[("pulse", donors["pulse"])]
     spec = Spec(donors=dict(donors), style=style, chord_s=float(chord_s), seed=int(seed), balance=balance,
-                styles=blocks, bpm=blocks[style]["start_bpm"] or min(hi, max(lo, float(clock["bpm"]))),
+                styles=blocks, order=tuple(order or STYLE_ORDER), bpm=blocks[style]["start_bpm"] or min(hi, max(lo, float(clock["bpm"]))),
                 steps=int(clock.get("steps", 16)),
                 harmony=Harmony(np.random.default_rng(int(seed)), float(chord_s), float(chord_s)),
                 rate=float(rate), candidates={r: _rotation(donors[r], candidates.get(r, [])) for r in ROLES})

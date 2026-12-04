@@ -362,10 +362,61 @@ class TestNewcomers(unittest.TestCase):
         self.inst = PieceInstance(build_group(FOUNDERS, candidates=SOLO), 1, SR, defaults()["safety"])
         from sonic_bin.nodes.evolution import NodesEvolution
         sess = types.SimpleNamespace(engine=types.SimpleNamespace(piece=self.inst), cfg={})
-        self.ev = NodesEvolution(sess, {}, root=self.root)
+        self.ev = NodesEvolution(sess, {}, root=self.root, style="idm")   # idm takes everyone
 
     def tearDown(self):
         shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_a_style_s_own_population_starts_from_the_living_that_fit_it(self):
+        from sonic_bin.evo.population import Population
+        from sonic_bin.nodes.evolution import style_root
+        from sonic_bin.nodes.styles import fits_style
+        from sonic_bin.evo import genome as GN
+        drone = dict(TestStyleFit.melody(None, 0.05, 1500.0), id="drone")   # slow and long: no chip part
+        GN.save(GN.validate(drone)[0], self.root / "genomes" / "drone.toml")
+        st = json.loads((self.root / "state.json").read_text())
+        st["living"].append("drone")
+        st["votes"] = {"text": 2, "drone": 1}
+        (self.root / "state.json").write_text(json.dumps(st))
+        root = style_root("chip", self.root)
+        want = [gid for gid in st["living"] if fits_style(GN.load(self.root / "genomes" / f"{gid}.toml"), "chip")]
+        self.assertTrue(0 < len(want) < len(st["living"]), want)      # the fixture has both kinds
+        pop = Population(root)
+        self.assertEqual(pop.state["living"], want)
+        self.assertEqual(sorted(p.stem for p in (root / "founders").glob("*.toml")), sorted(want))
+        self.assertTrue(all(pop.lineage[gid]["parents"] == [] for gid in want))   # founders of its own line
+        self.assertEqual(pop.state["votes"], {"text": 2})
+        self.assertEqual(pop.next_id(), "c00001")                       # never clashes with evo/'s ids
+        (root / "genomes" / f"{want[0]}.toml").unlink()
+        style_root("chip", self.root)                                   # seeded once only
+        self.assertFalse((root / "genomes" / f"{want[0]}.toml").exists())
+        self.assertEqual(json.loads((self.root / "state.json").read_text())["living"], st["living"])  # evo/ untouched
+
+    def test_a_style_s_breeder_keeps_only_offspring_that_fit_it(self):
+        from sonic_bin.evo.breeder import accept_child
+        from sonic_bin.evo.population import Population
+        from sonic_bin.nodes.evolution import style_root
+        pop = Population(style_root("chip", self.root))
+        F = {"gate": 1, "total": 0.9, "notes": []}
+        drone = TestStyleFit.melody(None, 0.05, 1500.0)                 # slow and long: no chip part
+        busy = TestStyleFit.melody(None, 0.9, 30.0)
+        for g, want in ((drone, "rejected"), (busy, "living")):
+            g = dict(g, id=pop.next_id(), generation=1)
+            self.assertEqual(accept_child(pop, g, [], [], F, {"min_fitness": 0.3}, set())[4], want)
+        self.assertIn("plays no part in the chip style", pop.lineage["c00001"]["fitness"][0]["notes"])
+
+    def test_a_save_votes_in_the_population_each_organism_lives_in(self):
+        from sonic_bin.evo.review import take_inbox
+        import queue
+        g = self.inst.ctx.state.group
+        self.ev.inq = queue.Queue()
+        self.ev.vote_combo(g, 2)
+        sent = list(self.ev.inq.queue)
+        here = [g.nodes[r].gid for r in NODES if g.nodes[r].gid in self.ev._lineage()]
+        there = [g.nodes[r].gid for r in NODES if g.nodes[r].gid not in self.ev._lineage()]
+        self.assertTrue(here and there, (here, there))
+        self.assertEqual([m[1:3] for m in sent], [(gid, 2) for gid in here])
+        self.assertEqual([m[1:3] for m in take_inbox(self.root)], [(gid, 2) for gid in there])   # evo/'s, next start
 
     def test_only_living_organisms_that_play_the_part_differently_are_offered(self):
         g = self.inst.ctx.state.group
@@ -430,6 +481,14 @@ class TestStyles(unittest.TestCase):
         self.assertEqual(beat[0]["pattern"], {"kind": "every", "n": 8, "offset": 0})     # every other beat
         self.assertEqual(G.node_genome(g, "pulse", 120.0, 16, 0.0)["layer"][0]["pattern"],
                          [L for L in g["layer"] if L["voice"] == "kick"][0]["pattern"])  # idm: its own
+
+    def test_with_chip_only_y_stays_in_chip(self):
+        m = build_group(FOUNDERS, style="chip", candidates=SOLO, seed=2, order=["chip"])
+        inst = PieceInstance(m, 3, SR, defaults()["safety"])
+        g = inst.ctx.state.group
+        self.assertEqual((g.cycle_style(), g.next_style), ("chip", None))
+        render(inst, 2.0, sr=SR, capture_pre=False)
+        self.assertEqual((g.style_name, g.view["styles"]), ("chip", ["chip"]))      # the page shows no Y
 
     def test_y_asks_for_the_next_style_and_it_starts_on_a_4_bar_line(self):
         m = build_group(FOUNDERS, candidates=SOLO, seed=2)

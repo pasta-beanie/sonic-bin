@@ -149,6 +149,11 @@ def evaluate_staged(child: dict, quick_s: float, full_s: float, min_fitness: flo
 def accept_child(pop: Population, child, parents, notes, F, cfg, protect: set):
     if F.get("memory") is not None:                   # what it learned during its pre-listen is inherited
         child.setdefault("cyber", {})["memory"] = F["memory"]
+    style = pop.state.get("style")                    # a style's own population keeps to its style
+    if style and F.get("gate", 0) != 0:
+        from ..nodes.styles import fits_style
+        if not fits_style(child, style):
+            F = {**F, "gate": 0, "notes": F.get("notes", []) + [f"plays no part in the {style} style"]}
     if F.get("gate", 0) == 0 or F.get("total", 0) < cfg["min_fitness"]:
         pop.record(child, parents, notes, F, "rejected")
         pop.store_rejected(child)

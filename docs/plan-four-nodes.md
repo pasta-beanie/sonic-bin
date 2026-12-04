@@ -71,7 +71,7 @@ Your choice (3 December): **IDM, ambient and chip**.
 - **Saved combinations are filed under their style.** Picking a style can start from one of your favourites in it.
 - **Choosing:** a key in the window cycles styles, and the style's name is sent to TouchDesigner too, so the picture can follow.
 
-*Built overnight 4 December:* the key is Y (page or terminal), on the next 4-bar line, and `/sb/style` carries the name. The pools are a filter over the one population (your choice of one breeder): a style's pool is the living organisms whose part fits it, and its lineage is the line of newcomers it brings in (IDEAS 44 asks whether you want separate populations). Saves go to evo/combos/<style>/; Y then L starts a style from its newest favourite.
+*Built overnight 4 December:* the key is Y (page or terminal), on the next 4-bar line, and `/sb/style` carries the name. The pools are a filter over the one population (your choice of one breeder): a style's pool is the living organisms whose part fits it, and its lineage is the line of newcomers it brings in (IDEAS 44 asks whether you want separate populations). *Your answers, 4 December:* chip only for now (`styles_on`); each style its own population, so chip breeds in evo/styles/chip/, seeded from evo/'s living that fit it, keeping only offspring that fit (IDEAS 46). Saves go to evo/combos/<style>/; Y then L starts a style from its newest favourite.
 
 ## Evolution: newcomers from evolve mode's breeder (4 December)
 

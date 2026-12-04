@@ -102,6 +102,11 @@ def timing(r: Render, layer: str) -> dict:
 def gate_lengths(r: Render, layer: str) -> dict:
     """Measured length of each isolated sound vs its scheduled length (pre-bus, exact)."""
     mono = np.max(np.abs(r.pre), axis=1)
+    # a band-limited square or pulse whose edge lands exactly on a sample is exactly 0 there (the
+    # middle of the jump): one zero sample between sounding samples is not an end (an early or
+    # late end still leaves its gap of 2 samples or more, isolated sounds have 2 clear either side)
+    lone = np.flatnonzero((mono[1:-1] == 0) & (mono[:-2] > 0) & (mono[2:] > 0)) + 1
+    mono[lone] = mono[lone - 1]
     starts, ends = runs(mono)
     evs = sorted((e for e in onset_events(r.events, layer, kinds=("click", "noise", "blip"))
                   if e[0] + e[6] < len(r.pre)), key=lambda e: e[0])

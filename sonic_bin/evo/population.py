@@ -112,8 +112,9 @@ class Population:
                 G.save(G.validate(g)[0], p)
 
     def next_id(self) -> str:
+        """g00001, ... (a style's own population: its letter, e.g. c00001 for chip)."""
         self.state["counter"] += 1
-        return f"g{self.state['counter']:05d}"
+        return f"{self.state.get('prefix', 'g')}{self.state['counter']:05d}"
 
     # --- membership ---------------------------------------------------------------------
     def record(self, g: dict, parents, mutations, fitness: dict, status: str):

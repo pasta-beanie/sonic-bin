@@ -189,7 +189,8 @@ class Session:
             self.engine.commands.push("play", self.inst)
         if self.piece_name == "nodes" and self.cfg.get("nodes", {}).get("evolve", True):
             from .nodes.evolution import NodesEvolution
-            self.nodes_evo = NodesEvolution(self, self.cfg.get("evolution", {}))
+            style = getattr(getattr(self.inst, "module", None), "STYLE", "chip")
+            self.nodes_evo = NodesEvolution(self, self.cfg.get("evolution", {}), style=style)   # its own population
             self.nodes_evo.start()
 
     def _start_pump(self):
@@ -879,7 +880,9 @@ def run(argv: list[str]) -> int:
     if sess.evo is not None:
         print("sonic-bin evolve — +: like   -: dislike   n: next   t: training   b: bookmark   0: back to bookmark   space: play/stop   p: panic   z/x: freeze/reset   c: TD loop   [ ]: coupling   esc/q: quit")
     elif sess.piece_name == "nodes":
-        print("sonic-bin nodes — y: next style   s: save this combination   l: load a saved one   space: play/stop   p: panic   c: TD loop   [ ]: coupling   esc/q: quit")
+        on = sess.cfg.get("nodes", {}).get("styles_on")
+        y = "" if on is not None and len(on) < 2 else "y: next style   "     # chip only: nothing to move to
+        print(f"sonic-bin nodes — {y}s: save this combination   l: load a saved one   space: play/stop   p: panic   c: TD loop   [ ]: coupling   esc/q: quit")
     else:
         print("sonic-bin — space: play/stop   p: panic   r: new seed   1-9: piece   arrows: section   a: auto-advance   z: freeze   x: reset   c: TD loop   [ ]: coupling   esc/q: quit")
     print(f"output: {sess.stream.device_name}  ({1000 * sess.stream.output_latency_samples / sess.sr:.1f} ms latency)")

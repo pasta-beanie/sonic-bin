@@ -1,8 +1,13 @@
-"""The four-node mode's evolution (4 December): evolve mode's breeder and population, feeding the
-group's newcomers.
+"""The four-node mode's evolution (4 December): evolve mode's breeder, on the style's own
+population, feeding the group's newcomers.
 
-The same breeder process as `python3 run.py evolve` (sonic_bin/evo/live.py) keeps breeding into
-the one population (evo/genomes, votes, family tree). When a node is due to leave (its lifespan
+Each style has its own population, evo/styles/<style>/ (your choice, 4 December; chip only for
+now). The first time a style plays, its population is seeded from evo/ (evolve mode's, which
+stays as it is): every living organism with a part that fits the style, copied with its fitness
+history and votes as one of the style's founders. From then on the same breeder process as
+`python3 run.py evolve` (sonic_bin/evo/live.py) breeds into it, keeping only offspring with a
+part that fits the style; their ids carry the style's letter (c00001 for chip). Breed one
+overnight with `python -m sonic_bin.evo.overnight --root evo/styles/chip`. When a node is due to leave (its lifespan
 is over or it is depleted: Group.want), this picks its newcomer the way evolve mode picks its next
 organism (Evolution.choose: the newest unheard offspring half the time, else fitter and liked ones
 likelier), among the living that have a part for that node, play it differently from the one
@@ -17,11 +22,16 @@ import copy
 import json
 import logging
 import queue
+import shutil
 import time
+from pathlib import Path
 
+from ..evo import genome as G
 from ..evo.live import Evolution
-from .group import NODES, node_genome, role_layers
-from .styles import fits, tags as style_tags
+from ..evo.population import EVO, Population, read_json
+from ..evo.review import INBOX
+from .group import NODES, load_genome, node_genome, role_layers
+from .styles import fits, fits_style, tags as style_tags
 
 log = logging.getLogger("sonic-bin")
 
@@ -36,11 +46,49 @@ def part_key(g: dict, role: str) -> str:
     return json.dumps(n, sort_keys=True, default=str)
 
 
-class NodesEvolution(Evolution):
-    """The breeder (started and stopped as in evolve mode) plus the four nodes' newcomers."""
+def style_root(style: str, main=EVO) -> Path:
+    """The style's own population folder, main/styles/<style>/, seeded from main's living the
+    first time (see above). Returns the folder."""
+    main = Path(main)
+    root = main / "styles" / style
+    if (root / "state.json").exists():
+        return root
+    st, lin = read_json(main / "state.json", {}), read_json(main / "lineage.json", {})
+    tagged = style_tags(main / "style_tags.toml")
+    pop = Population(root)
+    (root / "founders").mkdir(exist_ok=True)
+    for gid in st.get("living", []):
+        path = main / "genomes" / f"{gid}.toml"
+        try:
+            g = G.load(path)
+        except (OSError, ValueError, G.GenomeError):
+            continue
+        if not fits_style(g, style, tagged):
+            continue
+        for d in ("founders", "genomes"):
+            shutil.copy2(path, root / d / path.name)
+        L = {"generation": int(g.get("generation", 0)), "born": time.time(), "describe": "", "fitness": [],
+             **copy.deepcopy(lin.get(gid, {}))}
+        L.update(parents=[], status="living", mutations=[f"from evo/: a founder of the {style} population"])
+        pop.lineage[gid] = L
+        pop.state["living"].append(gid)
+        if st.get("votes", {}).get(gid):
+            pop.state["votes"][gid] = st["votes"][gid]
+    pop.state.update(prefix=style[0], style=style)
+    pop.save()
+    log.info("evolution: the %s population starts with %d of evo/'s living (%s)", style,
+             len(pop.state["living"]), root)
+    return root
 
-    def __init__(self, session, cfg: dict, root=None):
-        super().__init__(session, cfg, root)
+
+class NodesEvolution(Evolution):
+    """The breeder (started and stopped as in evolve mode) on the style's own population, plus
+    the four nodes' newcomers. root: the main population it is seeded from (default evo/)."""
+
+    def __init__(self, session, cfg: dict, root=None, style: str = "chip"):
+        self.main_root = Path(root or EVO)
+        super().__init__(session, cfg, style_root(style, self.main_root))
+        self._main_lin = None                       # evo/'s family tree, for donors from there
         self.heard = {r: set() for r in NODES}      # who has played each part this session
         self.tried = {r: 0.0 for r in NODES}
         self._parts: dict = {}                      # gid -> {role: part key} (a genome never changes under an id)
@@ -53,6 +101,11 @@ class NodesEvolution(Evolution):
     def parts(self, gid: str) -> dict:
         if gid not in self._parts:
             g = self._load(gid)
+            if g is None:                           # a donor from evo/, outside this population
+                try:
+                    g = load_genome(gid)
+                except FileNotFoundError:
+                    g = None
             self._parts[gid] = {r: part_key(g, r) for r in NODES if g is not None and role_layers(g, r)}
         return self._parts[gid]
 
@@ -79,8 +132,7 @@ class NodesEvolution(Evolution):
         for r in NODES:
             self.heard[r].add(g.nodes[r].gid)
             if not g.info[r]:                       # the donors: where they come from, for the window
-                lin = self._lineage().get(g.nodes[r].gid, {})
-                g.info[r] = {"parents": list(lin.get("parents", [])), "generation": lin.get("generation", 0)}
+                g.info[r] = self.lineage_info(g.nodes[r].gid)
             if not g.want[r] or g.offers[r] is not None or now - self.tried[r] < TRY_EVERY_S:
                 continue
             self.tried[r] = now
@@ -90,12 +142,24 @@ class NodesEvolution(Evolution):
 
     def vote_combo(self, g, weight: int) -> None:
         """A saved combination: `weight` votes for each of the four (the breeder records them,
-        as it records evolve mode's + and -)."""
+        as it records evolve mode's + and -). A donor from evo/ gets its votes there."""
+        lin = self._lineage()
+        why = f"saved in a combination ({g.style_name})"
         for r in NODES:
-            self.inq.put(("vote", g.nodes[r].gid, int(weight), "user", f"saved in a combination ({g.style_name})"))
+            gid = g.nodes[r].gid
+            if gid in lin:
+                self.inq.put(("vote", gid, int(weight), "user", why))
+            else:                                   # evo/'s breeder takes it at its next start
+                with open(self.main_root / INBOX, "a") as f:
+                    f.write(json.dumps({"op": "vote", "id": gid, "value": int(weight), "by": "user",
+                                        "why": why, "t": time.time()}) + "\n")
 
     def lineage_info(self, gid: str) -> dict:
-        lin = self._lineage().get(gid, {})
+        """Parents and generation for the window; organisms from evo/ (the donors, and the
+        style's founders) show their family there."""
+        if self._main_lin is None:
+            self._main_lin = read_json(self.main_root / "lineage.json", {})
+        lin = self._main_lin.get(gid) or self._lineage().get(gid, {})
         return {"parents": list(lin.get("parents", [])), "generation": lin.get("generation", 0)}
 
     def newcomer(self, g, r: str):
@@ -103,7 +167,7 @@ class NodesEvolution(Evolution):
         st = self._state()
         playing = self.parts(g.nodes[r].gid).get(r)
         here = {n.gid for n in g.nodes.values()} | {o[0] for o in g.offers.values() if o is not None}
-        tagged = style_tags(self.root / "style_tags.toml")
+        tagged = style_tags(self.main_root / "style_tags.toml")
         among = {gid for gid in st.get("living", []) if gid not in here      # one organism, one place
                  and r in self.parts(gid) and self.parts(gid)[r] != playing
                  and fits(gid, self._load(gid), r, g.style_name, tagged)}     # ... that fits the style
@@ -116,7 +180,6 @@ class NodesEvolution(Evolution):
         except Exception:
             log.exception("evolution: %s could not be built as %s", gid, r)
             return None
-        lin = self._lineage().get(gid, {})
-        info = {"parents": list(lin.get("parents", [])), "generation": lin.get("generation", 0)}
+        info = self.lineage_info(gid)
         log.info("evolution: %s ready for %s (child of %s)", gid, r, " x ".join(info["parents"]) or "a founder")
         return gid, node, info

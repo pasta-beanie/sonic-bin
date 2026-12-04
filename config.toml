@@ -76,17 +76,19 @@ wires = [
 ]
 
 [nodes]                # python3 run.py nodes: four nodes around a central pulse (docs/plan-four-nodes.md, stage 1)
-style = "idm"
+style = "chip"
+styles_on = ["chip"]   # the styles Y moves between: chip only for now (your choice, 4 Dec); idm and ambient are
+                       # kept and come back by adding them here. Each style breeds its own population, evo/styles/<style>/
 chord_s = 300.0        # each chord holds this long (your choice: about 5 minutes; stage 2 lets the melody earn it)
 seed = 1
 # who plays where: one organism per role (candidates: python -m sonic_bin.nodes.group pools)
 donors = { pulse = "g02689", bass = "g00895", harmony = "g00945", melody = "g00870", texture = "g02316" }
 gains_db = { pulse = 3.0, bass = 3.0, harmony = 0.0, melody = 2.0, texture = 3.0 }   # each node's level, dB
 evolution_rate = 0.5   # how long each organism lives: 0 = most of a set (~45 min), 1 = ~90 s; 0.5 = ~8 min (the page's slider moves it)
-evolve = true          # newcomers from evolve mode's breeder and population ([evolution] settings); false = everyone plays on
+evolve = true          # newcomers from the style's own population and evolve mode's breeder ([evolution] settings); false = everyone plays on
 combo_votes = 2        # S (or the page's save button) saves the four to evo/combos/<style>/; each gets this many votes (IDEAS 45)
 favourite_with_style = false   # true: Y also starts the next style from its newest saved combination (L does it by hand)
-# styles (stage 4): idm, ambient, chip; Y (page or terminal) moves to the next on a 4-bar line.
+# styles (stage 4): idm, ambient, chip; Y (page or terminal) moves to the next in styles_on on a 4-bar line.
 # Each style is a block in sonic_bin/nodes/group.py STYLES; change any part of one here (IDEAS 41-43), e.g.
 # [nodes.styles.chip]
 # bpm = [120.0, 160.0]

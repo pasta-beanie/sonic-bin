@@ -17,6 +17,7 @@ evo/*.taking
 evo/reviews/last.json
 media/reference/
 evo/snapshots/
+evo/styles/
 evo/clip_ledger.json
 renders/clippage/
 renders/clippage_ratings/

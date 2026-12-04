@@ -14,8 +14,9 @@ that ring. IDM takes everyone. A hand tag in evo/style_tags.toml always wins:
 
     g00895 = ["idm", "chip"]       # this organism plays in these styles, whatever it measures
 
-One population, one breeder (your choice, 4 December): a style's pool is the living organisms
-that fit it, and its lineage is the line of newcomers it brings in.
+Each style has its own population (your choice, 4 December; chip only for now): seeded from
+evo/'s living organisms that fit it, and its breeder keeps only offspring with a part that fits
+(sonic_bin/nodes/evolution.py). Newcomers must fit too.
 
     python -m sonic_bin.nodes.styles      every living organism's parts, measured, and their styles
 """
@@ -120,6 +121,11 @@ def fits(gid: str, g: dict, role: str, style: str, tagged: dict | None = None) -
         return style in t
     m = measure(g, role)
     return m is not None and fits_measure(style, role, m)
+
+
+def fits_style(g: dict, style: str, tagged: dict | None = None) -> bool:
+    """Does any of this organism's parts fit the style? (What a style's own population keeps.)"""
+    return any(fits(g.get("id", ""), g, r, style, tagged if tagged is not None else {}) for r in NODES)
 
 
 def main(argv=None):
