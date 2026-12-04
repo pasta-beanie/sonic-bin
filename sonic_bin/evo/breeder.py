@@ -22,7 +22,7 @@ from .review import take_inbox
 
 DEFAULTS = {"population": 16, "min_fitness": 0.3, "interval_s": 2.0, "duty": 0.5, "max_disk_mb": 300.0,
             "crossover": 0.35, "tournament": 3, "seed": 1, "prelisten_s": 40.0, "quick_s": 8.0, "workers": 2,
-            "fresh_blood_every": 50}
+            "fresh_blood_every": 50, "adaptive_mutation": True}
 FOSSIL_EVERY = 50   # births between moves of what's out of play to the fossil record (block 5b)
 VOTE_WORD = {1: "like", -1: "dislike"}
 FAST = {"workers": 3, "duty": 0.7, "interval_s": 1.0, "prelisten_s": 30.0, "quick_s": 6.0, "lifetime_bars": 16}
@@ -86,6 +86,21 @@ def pick_parent(pop: Population, rng, k: int, exclude=()):
     return max(cand, key=pop.selection)
 
 
+# Adaptive mutation (from PyGAD, 4 December 2026): how many changes a mutated child gets, by where its
+# parent stands in the pool. The best third takes small steps (refine what scores and is liked), the
+# weakest third bold ones (explore); the middle keeps the old mix. Mean 1.25 / 1.75 / 2.5 changes.
+STEPS = {"top": [1, 1, 1, 2], "middle": [1, 1, 2, 3], "bottom": [1, 2, 3, 4]}
+
+
+def standing(pop: Population, gid: str) -> str:
+    """"top", "middle" or "bottom" third of the healthy living, by what selection uses."""
+    alive = sorted(pop.healthy_living(), key=pop.selection)
+    if gid not in alive or len(alive) < 3:
+        return "middle"
+    r = alive.index(gid) / (len(alive) - 1)             # 0 = weakest, 1 = best
+    return "top" if r > 2 / 3 else "bottom" if r < 1 / 3 else "middle"
+
+
 def make_child(pop: Population, rng, cfg: dict):
     """Selection and variation only (cheap). Returns (child, parents, notes) or None."""
     a = pick_parent(pop, rng, cfg["tournament"])
@@ -98,6 +113,12 @@ def make_child(pop: Population, rng, cfg: dict):
         parents = [a, b]
         child, more = mutate(child, rng, 1) if rng.random() < 0.5 else (child, [])
         notes += more
+    elif cfg.get("adaptive_mutation", True):
+        where = standing(pop, a)
+        child, notes = mutate(ga, rng, int(rng.choice(STEPS[where])))
+        notes = [f"{'small' if where == 'top' else 'bold' if where == 'bottom' else 'usual'} steps: "
+                 f"a parent in the {where} third of the pool"] + notes
+        parents = [a]
     else:
         child, notes = mutate(ga, rng)
         parents = [a]

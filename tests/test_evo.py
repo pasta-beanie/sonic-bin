@@ -168,6 +168,40 @@ class TestVariation(unittest.TestCase):
         self.assertLess(min(amps), 0.2 * 0.6)              # ... weak steps and roll tails softer
         self.assertEqual(len({round(v, 4) for _, v in a}), 1)   # without a groove every hit is the same
 
+    def test_the_best_parents_take_small_steps_and_the_weakest_bold_ones(self):
+        from unittest import mock
+        from sonic_bin.evo import breeder as B
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            pop = Population(tmp)
+            for i, g in enumerate(founders()[:6]):
+                g = {**g, "id": f"g{i:05d}"}
+                pop.record(g, [], [], {"total": 0.4 + 0.1 * i}, "living")
+                pop.add_living(g)
+            score = {f"g{i:05d}": 0.4 + 0.1 * i for i in range(6)}
+            asked = []
+            real = B.mutate
+            with mock.patch.object(Population, "selection", lambda self, gid: score[gid]), \
+                    mock.patch.object(B, "mutate", lambda g, rng, n=None: (asked.append(n), real(g, rng, n))[1]):
+                cfg = {**DEFAULTS, "crossover": 0.0}
+                for best in (True, False):
+                    asked.clear()
+                    with mock.patch.object(B, "pick_parent", lambda *a, **k: "g00005" if best else "g00000"):
+                        rng = np.random.default_rng(3)
+                        notes = [B.make_child(pop, rng, cfg)[2][0] for _ in range(40)]
+                    if best:
+                        self.assertTrue(set(asked) <= {1, 2})
+                        top_mean = sum(asked) / len(asked)
+                        self.assertEqual(notes[0], "small steps: a parent in the top third of the pool")
+                    else:
+                        self.assertGreater(sum(asked) / len(asked), top_mean + 0.7)
+                        self.assertEqual(notes[0], "bold steps: a parent in the bottom third of the pool")
+                self.assertEqual(B.standing(pop, "g00002"), "middle")
+                B.make_child(pop, np.random.default_rng(1), {**cfg, "adaptive_mutation": False})
+                self.assertIsNone(asked[-1])                                  # switched off: the old mix
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_an_offspring_still_sounds_safe(self):
         rng = np.random.default_rng(9)
         g, _ = mutate(founders()[4], rng, 3)

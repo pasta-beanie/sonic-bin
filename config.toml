@@ -112,6 +112,7 @@ max_disk_mb = 300      # breeding pauses (nothing is deleted) if evo/ grows past
 min_fitness = 0.3      # offspring below this after their pre-listen are rejected
 interval_s = 2         # at least this long between starting offspring
 crossover = 0.35       # share of offspring with two parents
+adaptive_mutation = true  # a top-third parent's child changes a little, a bottom-third parent's a lot (PyGAD)
 fresh_blood_every = 50 # every Nth offspring is a mutated founder from the smallest family (0 = off)
 seed = 1
 prelisten_s = 40       # length of each offspring's offline pre-listen
