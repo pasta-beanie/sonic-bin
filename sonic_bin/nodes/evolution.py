@@ -33,8 +33,10 @@ import shutil
 import time
 from pathlib import Path
 
+import numpy as np
+
 from ..evo import genome as G
-from ..evo.live import Evolution
+from ..evo.live import Evolution, likelier
 from ..evo.population import EVO, Population, history, read_json
 from ..evo.review import INBOX
 from .group import NODES, load_genome, node_genome, role_layers
@@ -49,6 +51,38 @@ def nursery_root() -> Path:
     """The population the Pi breeds (config.toml [nursery] root)."""
     from ..config import ROOT, load
     return ROOT / load()["nursery"]["root"]
+
+
+def opening(style: str, donors: dict, main=EVO, rng=None) -> dict:
+    """The four nodes' first organisms, from the style's own population (for chip, the Pi's copy).
+    Then every vote and save in the session teaches that population (Ben, 4 December). Before,
+    the session opened with [nodes] donors from evo/, and votes for them waited in evo/'s inbox.
+    They are chosen as evolve mode chooses its next organism: fitter and liked ones are likelier.
+    Each node gets its own organism, one with a part for that node that fits the style; the
+    scarcest node chooses first. The pulse keeps its donor. So does a node that no living
+    organism can play, and every node of a style that has no population yet."""
+    root = Path(main) / "styles" / style
+    st, lin = read_json(root / "state.json", {}), read_json(root / "lineage.json", {})
+    rng = rng or np.random.default_rng()
+    tagged = style_tags(Path(main) / "style_tags.toml")
+    can = {r: [] for r in NODES}
+    for gid in st.get("living", []):
+        if gid in st.get("unhealthy", []):
+            continue
+        try:
+            g = G.load(root / "genomes" / f"{gid}.toml")
+        except (OSError, ValueError, G.GenomeError):
+            continue
+        for r in NODES:
+            if role_layers(g, r) and fits(gid, g, r, style, tagged):
+                can[r].append(gid)
+    out, taken = dict(donors), set()
+    for r in sorted(NODES, key=lambda r: len(can[r])):
+        among = [gid for gid in can[r] if gid not in taken]
+        if among:
+            out[r] = among[int(rng.choice(len(among), p=likelier(among, lin, st)))]
+            taken.add(out[r])
+    return out
 
 
 def part_key(g: dict, role: str) -> str:

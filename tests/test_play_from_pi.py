@@ -98,6 +98,19 @@ class TestPlayFromThePi(unittest.TestCase):
         gid, node, info = self.ev.newcomer(g, "harmony")
         self.assertEqual((gid, info["parents"]), ("c00003", ["c00001"]))
 
+    def test_the_session_opens_with_the_pulled_copy(self):
+        for _ in range(10):                                  # c00001 and c00002 each play melody or texture
+            o = NE.opening("idm", FOUNDERS, main=self.main)
+            self.assertEqual({o["melody"], o["texture"]}, {"c00001", "c00002"})   # one organism per node
+            self.assertEqual((o["pulse"], o["bass"], o["harmony"]), ("chip", "chip", "breath"))   # nobody living plays these
+        st = json.loads((self.root / "state.json").read_text())
+        st["unhealthy"] = ["c00002"]
+        (self.root / "state.json").write_text(json.dumps(st))
+        o = NE.opening("idm", FOUNDERS, main=self.main)
+        self.assertNotIn("c00002", o.values())                # never an unhealthy one
+        self.assertEqual(sorted(o[r] == FOUNDERS[r] for r in ("melody", "texture")), [False, True])   # the other keeps its donor
+        self.assertEqual(NE.opening("ambient", FOUNDERS, main=self.main), FOUNDERS)   # no population yet: the donors
+
     def test_the_page_says_where_the_breeder_is(self):
         s = self.ev.sync
         t0 = s.started

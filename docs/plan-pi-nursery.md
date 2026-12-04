@@ -202,7 +202,11 @@ Check it live: play `python3 run.py nodes` for 10 minutes, press + on two organi
 - The page's footer shows "breeder: Pi, last pull HH:MM"; after 30 minutes without the Pi, the red warning line says so.
 - **Live check** (Ben, 4 December, 4 minutes at about 80 s lives):
   - His + on c00243 and − on c00085 reached the Pi when he quit; one second later they were in `state.json`, and the taste summary had been rebuilt.
-  - His save and his other two + went to organisms from `evo/`: the opening four come from `evo/`'s role pools (`pools()` in `sonic_bin/nodes/group.py`). As planned, those votes wait in `evo/inbox.jsonl` for evolve mode, so they don't teach the Pi.
+  - His save and his other two + went to the opening four, the `[nodes] donors` from `evo/`. Their votes wait in `evo/inbox.jsonl` for evolve mode; they didn't teach the Pi.
+  - So, on Ben's word, the four now open with the population's own living organisms:
+    - Set by `[nodes] opening = "population"`; the code is `opening()` in `sonic_bin/nodes/evolution.py`.
+    - They're chosen as evolve mode chooses, with fitter and liked ones likelier. Each node gets its own organism, and the scarcest node chooses first.
+    - The pulse keeps its donor. `opening = "donors"` brings back the old opening.
 
 ## Block 7 (Pi): the clip page on the phone
 

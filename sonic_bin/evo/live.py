@@ -54,6 +54,30 @@ def live_score(tensions: list) -> float:
     return float(np.mean([max(0.0, 1.0 - abs(t - 0.15) * 2) for t in tensions]))
 
 
+def fitness(gid, lin, st) -> float:
+    """How fit an organism is when choosing who plays: its last pre-listen, blended with its live
+    scores, plus its votes. 0 for one that is unknown or unhealthy."""
+    L = lin.get(gid)
+    if not L or gid in st.get("unhealthy", []):
+        return 0.0
+    pre = [f["value"] for f in L["fitness"] if f["kind"] == "prelisten"]
+    live = [f["value"] for f in L["fitness"] if f["kind"] == "live"]
+    base = pre[-1] if pre else 0.0
+    if live:
+        base = 0.6 * base + 0.4 * sum(live) / len(live)
+    v = st.get("votes", {}).get(gid, 0)
+    return max(0.0, base + (0.15 * v if v > 0 else 0.25 * v))
+
+
+def likelier(living, lin, st) -> np.ndarray:
+    """Each organism's chance to be chosen: fitter and liked ones likelier, the taste model's
+    guess counting as far as it has earned (its weight). Sums to 1."""
+    pred = (st.get("taste") or {}).get("pred", {})
+    tw = (st.get("taste") or {}).get("weight", 0.0)
+    w = np.array([(fitness(g, lin, st) * (1 + tw * (pred.get(g, 0.5) - 0.5))) ** 2 + 1e-6 for g in living])
+    return w / w.sum()
+
+
 def _breeder_entry(inq, outq, cfg, root):
     import traceback
     from .breeder import main
@@ -132,17 +156,7 @@ class Evolution:
     def _state(self):
         return self._cached("state.json", {})
 
-    def _fitness(self, gid, lin, st):
-        L = lin.get(gid)
-        if not L or gid in st.get("unhealthy", []):
-            return 0.0
-        pre = [f["value"] for f in L["fitness"] if f["kind"] == "prelisten"]
-        live = [f["value"] for f in L["fitness"] if f["kind"] == "live"]
-        base = pre[-1] if pre else 0.0
-        if live:
-            base = 0.6 * base + 0.4 * sum(live) / len(live)
-        v = st.get("votes", {}).get(gid, 0)
-        return max(0.0, base + (0.15 * v if v > 0 else 0.25 * v))
+    _fitness = staticmethod(fitness)
 
     def _load(self, gid) -> dict | None:
         for d in ("genomes", "bookmarks", "archive", "founders"):
@@ -182,10 +196,7 @@ class Evolution:
         fresh = [g for g in living if g not in (self.played if played is None else played)]
         if fresh and (self.training or self.rng.random() < 0.5):
             return max(fresh, key=lambda g: lin.get(g, {}).get("born", 0))      # newest offspring gets a turn
-        pred = (st.get("taste") or {}).get("pred", {})
-        tw = (st.get("taste") or {}).get("weight", 0.0)
-        w = np.array([(self._fitness(g, lin, st) * (1 + tw * (pred.get(g, 0.5) - 0.5))) ** 2 + 1e-6 for g in living])
-        return living[int(self.rng.choice(len(living), p=w / w.sum()))]
+        return living[int(self.rng.choice(len(living), p=likelier(living, lin, st)))]
 
     def fallback(self) -> str | None:
         """Last bookmark, else the fittest genome that has played live without trouble."""
