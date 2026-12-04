@@ -1,0 +1,165 @@
+# Plan: the Pi nursery (4 December 2026)
+
+The Raspberry Pi 5 breeds the chip population all the time. The Mac is the stage: it plays, votes, saves combos and performs, but never breeds chip. Ratings come in from Ben's phone through the clip page, which the Pi serves on the home network.
+
+Design (agreed with Ben, 4 December):
+1. **Nursery and stage.** The Pi breeds continuously at low priority. Overnight runs on the Mac stop.
+2. **Chip only.** The Pi breeds `evo/styles/chip/`. Evolve mode's `evo/` stays on the Mac, unchanged and not bred. Other styles get a nursery when they come back (IDEAS 46).
+3. **The Pi is the only writer.** The Mac keeps a read-only copy (pulled). Votes, saves, live reports and Claude's verdicts travel to the Pi as lines in the population's `inbox.jsonl`.
+4. **Taste is the bottleneck.** 4,580 births and 114 votes so far. The clip page (`evo/clips.py refill`) is kept topped up by the Pi and served on the home network, so Ben can rate on his phone.
+5. **Guardrails.** Three helpers, low priority, one core left for the Pi's other services. Existing stop rules plus a temperature pause. Daily checkpoints, not hourly. A morning summary through ntfy.
+6. **Claude's role is unchanged.** Claude reviews on the Mac's copy, and its verdicts are pushed through the inbox.
+
+## Rules for every block
+
+- Each block ends with the test suite passing and one commit, with the usual attribution.
+- Blocks marked **Pi** are done in Claude Code on the Pi (VS Code Remote-SSH, user `bencpi`). Blocks marked **Mac** are done on the Mac.
+- Use Ears for every claim about the sound. Put numbers in the report, not adjectives.
+- Delete nothing in `evo/`, `td/`, `renders/` or `collab-notes/`.
+- **Taste calls:** use a sensible default, put it in `config.toml`, and log it in `IDEAS.md` as `open (taste)`.
+- **Until block 6 is done:** don't play nodes mode on the Mac with `evolve = true`. Otherwise two breeders write two different chip populations. Evolve mode (`evo/`) is fine.
+
+## Sessions (each one ends with something that works)
+
+| Session | Blocks | You end with |
+|---|---|---|
+| 1 (about 1.5 h) | 0, 1, 2 | the code on the Pi, tests passing, a real births-per-hour number |
+| 2 (about 1.5 h) | 3, 4 | the nursery running as a service and surviving a reboot |
+| 3 (about 2 h) | 5, 6 | the Mac playing chip from the Pi's population, votes flowing back |
+| 4 (about 2 h) | 7, 8 | rating clips on your phone, a morning summary on ntfy |
+
+---
+
+## Block 0 (Mac): one clean main
+
+On 4 December the Mac is on `overnight-2026-12-04` (with the habitat-page commits on top). The tree also has uncommitted changes: `sonic_bin/app.py`, `sonic_bin/web/bridge.py`, bookmarks, `evo/taste.md` and `td/` changes.
+
+1. Show Ben the uncommitted code changes (`app.py`, `web/bridge.py`) in one line each, and commit them if he says they're wanted. Leave `td/` and `.DS_Store` out, as before.
+2. Run the full test suite. Merge `overnight-2026-12-04` into `main` and push to `origin` (github.com/pasta-beanie/sonic-bin).
+3. The population is not in git (`.gitignore`), so the code travels by git and the population by copying (block 2).
+
+*Done 4 December:* the two code changes were the fix that silences the music about a second after the page closes (instead of seven). Ben wanted them, so they are committed (fd3fa76), merged into `main` and pushed. The 3-hourly clip refill job on the Mac (a Claude scheduled task) is paused until block 7, because it bred `evo/`. Ratings wait on the page meanwhile.
+
+## Block 1 (Pi): install
+
+1. **Look first, then report:** OS version, `python3 --version`, free disk, and whether it's an SD card or an SSD (`lsblk`). Also the cooler (`vcgencmd measure_temp` at idle) and what else runs (`systemctl list-units --type=service --state=running`, `uptime` load).
+2. Clone to `~/sonic-bin` (the GitHub remote; set up a deploy key or token if the repo is private).
+3. Python 3.14, which `requirements.txt` is pinned to: install `uv`, then `uv python install 3.14`. Then `uv venv .venv --python 3.14` and `uv pip install -r requirements.txt`. System packages: `libportaudio2` (sounddevice imports it even when nothing plays), `ffmpeg` (the clip page), `rsync`.
+4. Run the test suite. Some tests may need an audio device or a window. Skip those with a marker on the Pi only (`SONIC_BIN_HEADLESS=1`), never by changing what the test checks. List which ones were skipped and why.
+
+Done when: the tests pass (or skip for a stated reason) on the Pi.
+
+## Block 2 (Pi): benchmark on a copy
+
+1. From the Mac: `rsync -a evo/styles/chip/ bencpi@<pi>:~/sonic-bin/evo/styles/chip/`. This is the Pi's starting population; from now on the Pi's copy is the real one. (It was 608 KB on 4 December, so SD card wear is not a concern for chip.)
+2. Copy it again to `~/bench-chip/` and run on that copy: `python -m sonic_bin.evo.overnight --hours 1 --workers 3 --root ~/bench-chip --check-min 10`.
+3. Every minute, log `vcgencmd measure_temp` and `vcgencmd get_throttled` to `logs/bench-temp.log` (a small loop in the shell is fine).
+4. Report: births per hour, rejected share, mean seconds per pre-listen, peak temperature, any throttling, and load from the Pi's other services. Do the same with 2 and 4 workers for 20 minutes each if 3 throttles or leaves no room.
+5. Write the result as a JOURNAL experiment ("the Pi as nursery") and set the worker count from it.
+
+Done when: there's one number, births per hour at the chosen worker count, with the temperature it runs at.
+
+## Block 3 (Pi, code in the repo): nursery mode
+
+Extend `sonic_bin/evo/overnight.py` rather than writing a new breeder. It is already the same breeder as `run.py`, with stop rules.
+
+- `--forever`: no hour limit. With it, checkpoints come every `checkpoint_h` (default 24) instead of every hour.
+- **Temperature pause:** on Linux, read `/sys/class/thermal/thermal_zone0/temp` each check. Above `pause_c` (default 80), tell the breeder to pause (it already has a duty cycle, so a pause can be duty 0 or a held queue). Resume below `resume_c` (default 70). Log both.
+- **Stop rules:** keep all four. When one fires in `--forever` mode, exit with code 0 and a clear reason, so the service does not restart into a bad population. Ben or Claude looks first.
+- **Notify:** `--notify` sends one ntfy message on start, on a stop rule, and on a crash (topic from config). Use the same pattern as the camera service.
+- Free disk: make `MIN_FREE_GB` a setting.
+- **Inbox ops:** `take_inbox` (`evo/review.py`) understands only votes today. Extend it to the other messages the live session sends the breeder: `live` (metrics), `unhealthy`, `bookmark` and `playing`, mapped to the same breeder messages as the queue. Keep old vote lines working.
+- New `config.toml` section:
+
+```toml
+[nursery]                 # the Pi breeds chip continuously (docs/plan-pi-nursery.md)
+root = "evo/styles/chip"
+workers = 3               # from block 2's benchmark
+duty = 1.0
+checkpoint_h = 24
+pause_c = 80
+resume_c = 70
+min_free_gb = 4
+ntfy_topic = ""           # the same kind of private topic as the camera's
+host = "bencpi@raspberrypi.local"   # used by the Mac's sync (block 5)
+path = "~/sonic-bin"
+```
+
+Tests: temperature pause and resume (fake sensor file), stop rule exits 0, each new inbox op reaches the breeder, old vote lines still work.
+
+## Block 4 (Pi): the service
+
+`deploy/sonic-nursery.service` in the repo, installed to `/etc/systemd/system/`:
+
+```ini
+[Unit]
+Description=sonic-bin nursery (breeds the chip population)
+After=network-online.target
+
+[Service]
+User=bencpi
+WorkingDirectory=/home/bencpi/sonic-bin
+Environment=SONIC_BIN_HEADLESS=1
+ExecStart=/home/bencpi/sonic-bin/.venv/bin/python -m sonic_bin.evo.overnight --forever --notify
+Nice=15
+CPUQuota=300%
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target
+```
+
+(`--forever` reads root, workers and so on from `[nursery]`.) Check it: start it, watch `journalctl -u sonic-nursery -f` for 10 minutes, reboot the Pi, and confirm it comes back and carries on (the id counter continues, nothing is lost). Add two lines to README: how to see it (`systemctl status sonic-nursery`, `logs/overnight.log`) and how to stop it.
+
+Done when: births keep arriving after a reboot.
+
+## Block 5 (Mac, code in the repo): sync
+
+`sonic_bin/tools/pi_sync.py` (Python, so it runs the same way as everything else):
+
+- `pull`: rsync the Pi's `evo/styles/chip/` into the Mac's `evo/styles/chip/`. Copy `genomes/`, `bookmarks/`, `founders/`, `state.json`, `lineage.json` and `taste.md`; skip `snapshots/`. rsync writes each file to a temp name and renames it, so a sonic-bin that's running never reads half a file. Also skip `archive/` unless `--all` is given (an option for reviews).
+- `push`: send the Mac's `evo/styles/chip/outbox.jsonl` to the end of the Pi's `inbox.jsonl` over ssh. Rename the outbox to `outbox.sending` first. Remove it only when the ssh command succeeds; on failure, put the lines back so nothing is lost or sent twice.
+- `status`: is the Pi reachable, is the nursery running, births since the last pull, the latest log line.
+- If the Pi can't be reached, both commands say so in one line and exit without harm. sonic-bin keeps playing the last copy.
+
+Tests: push survives a failed ssh (lines kept), a second push doesn't send twice, pull leaves no partial files (fake remote as a local folder).
+
+## Block 6 (Mac, code in the repo): play from the Pi
+
+`[nodes] breeder = "pi"` (alternative `"local"`, today's behaviour):
+
+- `NodesEvolution` doesn't start a breeder process.
+- Everything that went into the breeder's queue (`vote`, `live`, `unhealthy`, `bookmark`, `playing`) is written to `evo/styles/chip/outbox.jsonl` instead, in the inbox format. Donors from `evo/` still vote in `evo/`'s inbox, as today.
+- At start it pulls. Every `pull_min` minutes (default 10) it pulls in a background thread, never on the audio thread. The population is already re-read when its files change (mtime), so newcomers from the Pi show up by themselves. At quit, and every `pull_min`, it pushes.
+- The habitat page shows "breeder: Pi" with the time of the last pull, and a warning when the Pi hasn't been reached for 30 minutes.
+- **Guard against a second writer:** with `breeder = "pi"`, `python -m sonic_bin.evo.overnight --root evo/styles/chip` on the Mac refuses to start and says why.
+- S saves (combos) stay on the Mac. Their votes go through the outbox like any other vote.
+
+Tests: no breeder process starts, each message type lands in the outbox, a newcomer is chosen from a pulled copy, the guard refuses.
+
+Check it live: play `python3 run.py nodes` for 10 minutes, press + on two organisms and S once, quit. Then confirm on the Pi that the votes are in `state.json` and in the taste summary.
+
+## Block 7 (Pi): the clip page on the phone
+
+1. Read `sonic_bin/evo/clips.py` and how its page saved ratings before (it was republished as an artifact). Then serve the same page from the Pi on the home network: a small stdlib server (`deploy/clip_server.py`, port 8770) that serves the MP3s and `clips.json` and writes each rating as the one-JSON-file-per-organism the page already produces.
+2. Home network only: bind to the LAN address, no port forwarding, not through the portfolio site.
+3. `deploy/sonic-clips.timer` runs `clips refill` every 2 hours. Refill does three things: takes in new ratings (they become votes in the Pi's inbox, picked up within a second), drops rated clips, and tops the page back up to `clips_target` (default 12) unrated clips, least certain first. It must not breed: the nursery is already breeding, so refill only clips. Add a `--no-breed` flag if refill breeds today.
+4. Phone check: open `http://<pi>:8770/`, rate 5 clips, and confirm 5 new votes in `state.json` within the next refill.
+
+## Block 8 (Pi): the morning summary
+
+`deploy/sonic-digest.timer` at 08:40 runs `python -m sonic_bin.evo.nursery_report`. It sends one ntfy message, readable on a lock screen:
+
+- births and rejections in the last 24 h
+- living by part (bass, harmony, melody, texture), niches filled, sound distance
+- taste: votes in the last 24 h, the model's accuracy, its one-line summary
+- clips waiting, with the page's link
+- peak temperature, and any pause or stop
+
+The same text is appended to `logs/nursery-digest.log`, so Claude can read a week of them.
+
+## Afterwards
+
+- Update README ("How the experiment is supervised"), `docs/fitness.md` (where breeding happens) and a JOURNAL experiment with the first week's numbers. The questions to answer: does the taste model's accuracy climb with phone ratings, and does the living chip population sound more like Ben's votes?
+- Open questions for IDEAS (`open (taste)`): how many clips a day feels right; whether old daily checkpoints should ever be thinned (today nothing is deleted); whether `evo/` (evolve mode) gets a second nursery.
