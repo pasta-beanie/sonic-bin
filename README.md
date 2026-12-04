@@ -2,6 +2,8 @@
 
 A cybernetic experiment: a population of sound organisms that evolves on its own. It makes minimal, precise electronic music entirely from maths (pure sine tones, single-sample clicks, gated noise, binary patterns and silence). Ears listens to every offspring and judges it, the organisms regulate themselves, and Claude reviews the runs and corrects the system. It plays the sound, drives TouchDesigner visuals over OSC, and shows a stark black-and-white window.
 
+There are two ways to run it. **Evolve mode** (`python3 run.py`) plays one organism at a time. **Four nodes** (`python3 run.py nodes`) plays four organisms together around a central beat, in the chip style, and shows them in a web page called the *habitat*.
+
 ## Start
 
 Open a terminal and run:
@@ -45,8 +47,48 @@ Useful variations:
 | `python3 run.py --no-depth` | the organism alone, without the bed, pulse and texture layers around it |
 | `python3 run.py --osc-verbose` | send every OSC message (the older `/sonicbin/...` set, the CHOP mirror, the tree), not only the `/sb/...` set |
 | `python3 run.py --device "MacBook"` | play through a particular output, matched by part of its name |
+| `python3 run.py nodes` | the four-node mode (next section) |
 
-## Keys (in the window)
+## Four nodes
+
+```
+python3 run.py nodes
+```
+
+A central beat (the *pulse*) and four nodes around it: **bass**, **harmony**, **melody** and **texture**. Each node is played by one organism from the population, all on one tempo and one shared chord.
+
+- **Style: chip** for now: 120–160 bpm, a kick on every beat and a snare on 2 and 4, a pulse-wave melody, a bouncing square bass. The idm and ambient styles are kept; they come back by adding them to `styles_on` in `config.toml` under `[nodes]`, and then **Y** moves to the next style. `python3 run.py nodes --style ambient` starts in a given style.
+- **Energy:** playing tires a node and resting restores it, so usually two or three of the four play at a time. A node that stays worn out is replaced on the next bar line while the others play on.
+- **Chords:** the chord moves on only when the bass and melody have earned it (the *melodic score* over the last four bars), always on a 4-bar line.
+- **Evolution:** newcomers are bred in the background from chip's own population (`evo/styles/chip/`). The evolution rate sets how long each organism lives: 0 = most of a set (~45 min), 0.5 = about 8 minutes, 1 = about 90 seconds.
+- **Saves:** **S** saves the four with their tempo, chord and style (in `evo/combos/`), and gives each of the four two votes. **L** plays the newest save from the next 4-bar line; press again for older ones.
+
+### The habitat page
+
+Instead of the black-and-white window, the four-node mode opens a web page in your browser, served by sonic-bin itself at `http://127.0.0.1:8765` (this Mac only; the terminal prints the address).
+
+- **Header:** the style, bar and time, the TouchDesigner loop, play / stop and panic.
+- **Colony** (left): one card per node: which organism, playing or resting, its energy, how long it has left, and its own **+** and **−** (one vote each).
+- **Field** (centre): the pulse in the middle and the four organisms around it, flashing on their notes. Under it, the **scope**: a picture of the four voices (rebuilt from the notes, not the real audio).
+- **Vitals** (right): the chord and the melodic score, tempo, motion and chaos, and the *succession* (who replaced whom, and why).
+- **Footer:** the last minute as a strip, the evolution-rate slider, **SAVE** and **LOAD**.
+
+| Key (in the page) | Action |
+|---|---|
+| **Space** | play / stop |
+| **S** | save these four |
+| **L** | play a saved combination (newest first) |
+| **Y** | next style (only when more than one style is on) |
+| **C** | TouchDesigner loop on / off |
+| **[ ]** | coupling down / up |
+| **P** | panic |
+| **D** | details panel (**Esc** closes it) |
+
+The terminal accepts Space, S, L, Y, C, [ ], P and Esc too. **Closing the page quits sonic-bin** (a reload doesn't); `quit_when_closed = false` under `[web]` in `config.toml` keeps it playing without a page.
+
+In this mode sonic-bin sends its own small set of OSC addresses to TouchDesigner (each node's level and energy, beat, bar, chord change, score, style): see section 6 of `docs/td_quickstart.md`.
+
+## Keys (in the black-and-white window)
 
 | Key | Action |
 |---|---|
@@ -68,7 +110,9 @@ Useful variations:
 
 The terminal accepts the same keys (except M, F and H) as a backup.
 
-## The window
+## The black-and-white window
+
+Evolve mode and the hand-written pieces (the four-node mode has the habitat page instead).
 
 - **Top:** play state and the panic key.
 - **Population** (evolve only): the recent family tree. The filled dot is the organism playing, rings are the living, small dots are their ancestors. Only the latest ~40 organisms are drawn.
@@ -103,10 +147,14 @@ Pieces 7 and 8 are *self-regulating*: see `docs/cyber.md`. The window shows thei
   - `visual_offset_ms`, to nudge visuals earlier or later
   - an optional accent colour for the window
   - starting fullscreen
+  - `[nodes]`: the four-node mode: its style, which styles **Y** moves between, the starting organism for each node, their levels, and the evolution rate
+  - `[web]`: the habitat page's port, whether it opens the browser, and whether closing it quits
 
   Restart sonic-bin after changing it.
 - **`sonic_bin/pieces/*.py`**: the pieces. Each starts with a block of plainly named settings (levels, frequencies, patterns). Claude edits these from your feedback; saved changes swap in on the next bar line, while the music plays.
-- **`docs/td_quickstart.md`**: TouchDesigner in one page: the twelve `/sb/...` values sonic-bin sends and a visual for each layer. (`docs/touchdesigner.md` covers the older full set, sent with `--osc-verbose`.)
+- **`docs/td_quickstart.md`**: TouchDesigner in one page: the twelve `/sb/...` values sonic-bin sends and a visual for each layer; section 6 covers the four-node mode's own set. (`docs/touchdesigner.md` covers the older full set, sent with `--osc-verbose`.)
+- **`docs/plan-four-nodes.md`**: how the four-node mode was designed, stage by stage.
+- **`evo/combos/`**: the four-node combinations you saved with **S**, one small file each.
 - **`IDEAS.md`**: the backlog of ideas and suggestions, with where each fits.
 - **`renders/`**: recordings of each piece.
 - **`ears/` and `docs/ears.md`**: how Claude listens. While sonic-bin runs, `python3 -m sonic_bin.ears listen --seconds 20` captures what it is playing. Each listen leaves pictures, measurements and a plain-language description in `ears/sessions/`.
@@ -129,6 +177,7 @@ Describe what you hear in plain words: "sparser", "more high clicks", "the cut c
 - **No sound:** check the checklist's audio line. Try `python3 run.py --device "MacBook"`. If the output device is lost mid-set (headphones unplugged, Bluetooth dropping), sonic-bin reopens the audio by itself, falling back to the system default.
 - **Clicks sound soft or smeared:** the device probably runs at 44.1 kHz (the checklist says so). Set it to 48 kHz in **Audio MIDI Setup** (macOS) or Sound settings (Windows).
 - **Visuals ahead of the sound on Bluetooth headphones:** set `visual_offset_ms = 180` in `config.toml`, and adjust to taste.
+- **The habitat page says "waiting for sonic-bin …":** sonic-bin isn't running (or was quit). Start `python3 run.py nodes` again; the page reconnects by itself.
 - **An edit to a piece didn't take:** the window shows the error. The previous version keeps playing.
 - **Anything else:** look at `logs/sonic-bin.log`, or tell Claude what you saw.
 
