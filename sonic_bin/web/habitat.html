@@ -217,6 +217,7 @@ es.addEventListener("snap", e => {
   snap = JSON.parse(e.data);
   view = snap.nodes;
   roleOf = (snap.layers || []).map(n => (view && view.layers) ? view.layers[n] : null);
+  if (view) news(now());
   if (view && view.bar !== lastBar) {
     lastBar = view.bar; engineAt = now() - view.t;
     const st = {};
@@ -259,8 +260,55 @@ function flashOf(n, t, k) {                    // x k per step since the note; b
   const d = stepN + (t - stepAt) / stepDur() - n;  // and on by time when stopped, so a flash never hangs
   return d <= 0 ? 1 : Math.pow(k, d);
 }
-function noteOn(r, t) {}                       // spores and ripples (step 3)
-function onStep(t) {}                          // chaos and spores move on (step 3)
+// --- chaos: a logistic map the colony's motion and its replacements push towards the edge ------
+let shock = 0, chaos = CHAOS_BASE * 0.7, rMap = 3.57, xMap = 0.37, tear = false;
+let spores = [], chordWaveAt = -9, swapWaves = [], lastChord = null, lastSwaps = null;
+function onStep(t) {
+  shock *= 0.97;
+  const blend = view ? (view.motion || {}).blend || 0 : 0;
+  chaos = Math.max(0, Math.min(1, CHAOS_BASE * 0.7 + blend * 0.25 + shock));
+  rMap = 3.57 + 0.43 * chaos;
+  xMap = rMap * xMap * (1 - xMap);
+  if (!(xMap > 0 && xMap < 1)) xMap = 0.37;
+  if (xMap > 0.96 && chaos > 0.35) tear = true;           // drawn on the next frame only
+  for (const p of spores) {
+    p.x += p.vx; p.y += p.vy;
+    p.vx = p.vx * 0.88 + (Math.random() * 2 - 1) * 0.25 * chaos;
+    p.vy = p.vy * 0.88 + (Math.random() * 2 - 1) * 0.25 * chaos;
+    p.life--;
+  }
+  spores = spores.filter(p => p.life > 0);
+  setText($("rVal"), "r " + rMap.toFixed(3));
+  setText($("chaosVal"), chaos.toFixed(2));
+  setStyle($("chaosFill"), "width", pct(chaos));
+}
+function throwSpores(r, n, col) {              // from just outside the cell, in % of the field's side
+  if (!motionOK()) return;
+  const [px, py] = PLACE[r];
+  for (let i = 0; i < n; i++) {
+    const a = 2 * Math.PI * Math.random(), v = (0.5 + Math.random() * 1.4) * (0.6 + chaos), d = 11.5;
+    const life = 6 + Math.floor(Math.random() * 11);
+    spores.push({ x: 100 * px + Math.cos(a) * d, y: 100 * py + Math.sin(a) * d, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+                  life, life0: life, col, size: 2 + Math.random() });
+  }
+  if (spores.length > 120) spores.splice(0, spores.length - 120);
+}
+function noteOn(r, t) {
+  if (view) throwSpores(r, Math.round(1 + 2 * chaos), STATE_COL[stateOf(view.nodes[r])]);
+}
+function news(t) {                              // a chord change or a replacement since the last snap
+  const ch = view.chords || [], key = ch.length ? ch[ch.length - 1][0] : null;
+  if (lastChord !== null && key !== lastChord) chordWaveAt = t;
+  lastChord = key;
+  const n = view.n_swaps || 0;
+  if (lastSwaps !== null && n > lastSwaps) {
+    for (const w of (view.swaps || []).slice(-(n - lastSwaps))) {
+      shock = 0.3;
+      if (ROLES.includes(w[1])) { swapWaves.push({ role: w[1], at: t }); throwSpores(w[1], 14, COL.amber); }
+    }
+  }
+  lastSwaps = n;
+}
 function heard(t) { lastActive = t; evRateN++; }
 function prune(t) {
   while (hits.length && t - hits[0][0] > STRIP_S + 1) hits.shift();
@@ -653,10 +701,54 @@ function drawField(t) {
   });
 }
 function motionOK() { return true; }           // prefers-reduced-motion (step 5)
-function jitterPoint(ctx, x, y, nx, ny, q, f, first) { first ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }   // step 3
-function organismJitter(f) { return [0, 0]; }  // step 3
-function colourSplit(ctx, u, f) {}             // step 3
-function drawEffects(ctx, t, u, at, C0) {}     // step 3
+function jitterPoint(ctx, x, y, nx, ny, q, f, first) {   // a playing tendril crackles a little on its notes
+  if (f >= 0 && motionOK()) {
+    const j = chaos * (0.3 + 2 * f) * (Math.random() * 2 - 1) * Math.sin(Math.PI * q) * S / 100;
+    x += nx * j; y += ny * j;
+  }
+  first ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+}
+function organismJitter(f) {
+  if (!motionOK() || f < 0.01) return [0, 0];
+  const k = 3 * (S / 540) * chaos * f;
+  return [(Math.random() * 2 - 1) * k, (Math.random() * 2 - 1) * k];
+}
+function colourSplit(ctx, u, f) {               // two offset copies of the energy ring, accent and red
+  const k = chaos * f;
+  if (!motionOK() || k < 0.02) return;
+  ctx.lineWidth = 1;
+  circle(ctx, 2.5 * u * k, 0, 41 * u); ctx.strokeStyle = rgba(COL.accent, 0.45 * k); ctx.stroke();
+  circle(ctx, -2.5 * u * k, 0, 41 * u); ctx.strokeStyle = rgba(COL.red, 0.45 * k); ctx.stroke();
+}
+function drawEffects(ctx, t, u, at, C0) {
+  if (!motionOK()) { tear = false; return; }
+  // 5. spores, moved on between steps by time
+  const frac = Math.min(1, (t - stepAt) / stepDur()), k = S / 100;
+  for (const p of spores) {
+    ctx.fillStyle = rgba(p.col, (p.life - frac) / p.life0);
+    ctx.fillRect((p.x + p.vx * frac) * k, (p.y + p.vy * frac) * k, p.size, p.size);
+  }
+  // 6. a tear, for one frame
+  if (tear) {
+    tear = false;
+    const y = Math.random() * S, h = 2 + 8 * chaos, off = (Math.random() - 0.5) * 0.08 * S;
+    ctx.fillStyle = rgba(COL.accent, 0.1); ctx.fillRect(off, y, S, h);
+    ctx.fillStyle = rgba(COL.red, 0.6); ctx.fillRect(-off, (y + S * (0.3 + 0.4 * Math.random())) % S, S, 1);
+  }
+  // 7. shockwaves: a chord change from the centre, a replacement from its cell
+  const ca = (t - chordWaveAt) / 2.6;
+  if (ca >= 0 && ca < 1) {
+    const e = 1 - (1 - ca) * (1 - ca);
+    circle(ctx, C0[0], C0[1], (0.2 + 1.25 * e) * S / 2);
+    ctx.strokeStyle = rgba(COL.accent, 0.6 * (1 - ca)); ctx.lineWidth = 1; ctx.stroke();
+  }
+  swapWaves = swapWaves.filter(w => t - w.at < 2);
+  for (const w of swapWaves) {
+    const a = (t - w.at) / 2, e = 1 - (1 - a) * (1 - a);
+    circle(ctx, at[w.role][0], at[w.role][1], (0.16 + 0.6 * e) * S / 2);
+    ctx.strokeStyle = rgba(COL.amber, 0.7 * (1 - a)); ctx.lineWidth = 1; ctx.stroke();
+  }
+}
 
 // --- the strip --------------------------------------------------------------------------------
 function drawStrip(t) {
