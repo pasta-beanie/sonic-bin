@@ -62,9 +62,9 @@ class TestPlayFromThePi(unittest.TestCase):
     def test_no_breeder_process_starts_and_the_copy_is_pulled(self):
         self.ev.start()
         deadline = time.time() + 5
-        while self.calls[:2] != ["pull", "push"] and time.time() < deadline:
+        while self.calls[:2] != ["push", "pull"] and time.time() < deadline:
             time.sleep(0.02)
-        self.assertEqual(self.calls[:2], ["pull", "push"])                 # at once, then every pull_min
+        self.assertEqual(self.calls[:2], ["push", "pull"])                 # at once, then every pull_min
         self.assertIsNone(self.ev.proc.pid)                                 # never started
         self.ev.stop()
         self.assertEqual(self.calls[-1], "push")                            # what's waiting goes at quit
@@ -125,6 +125,19 @@ class TestPlayFromThePi(unittest.TestCase):
         self.assertTrue(g.breeder)
         self.assertTrue(g.breeder_note.startswith("breeder: Pi"))
         self.assertFalse(g.breeder_warn)
+
+    def test_the_page_counts_the_votes_the_pi_has_counted(self):
+        s = self.ev.sync
+        s.last_pull = time.time()
+        self.ev.vote_node("c00001", 1, "+ on the habitat page (melody)")
+        self.ev.vote_node("c00002", -1, "- on the habitat page (texture)")
+        self.assertTrue(s.note()[0].endswith(" · 0 votes counted, 2 waiting"))
+        first = json.loads((self.root / PS.OUTBOX).read_text().splitlines()[0])["mid"]
+        st = json.loads((self.root / "state.json").read_text())
+        (self.root / "state.json").write_text(json.dumps({**st, "counted": [first]}))   # a pull brings the Pi's word
+        with mock.patch.object(PS, "_where", lambda: ("pi", "", "", self.root)):
+            s.tally()
+        self.assertTrue(s.note()[0].endswith(" · 1 vote counted, 1 waiting"))
 
     def test_another_style_keeps_its_own_breeder(self):
         sess = types.SimpleNamespace(engine=types.SimpleNamespace(piece=self.inst), cfg={})

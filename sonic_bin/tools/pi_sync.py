@@ -40,6 +40,7 @@ PULL = ["genomes/", "bookmarks/", "founders/", "fossils/", "state.json", "lineag
 OUTBOX, SENDING = "outbox.jsonl", "outbox.sending"
 SEP = "==sonic-bin=="
 WARN_S = 30 * 60                # the page warns when the Pi hasn't been reached for this long
+SOON_S = 30.0                   # after a vote the next sync comes this soon (votes given together travel together)
 
 
 class Failed(Exception):
@@ -153,21 +154,26 @@ def status() -> str:
     return f"nursery: {active or 'unknown'}{temp}. {births}.\nlast log line: {log or '(none)'}"
 
 
-def to_outbox(root, m: tuple) -> None:
-    """sonic-bin's message for the Pi's breeder (block 6), in the inbox format; push sends it."""
+def to_outbox(root, m: tuple) -> str:
+    """sonic-bin's message for the Pi's breeder (block 6), in the inbox format; push sends it.
+    Returns its message id, which the Pi's state.json lists once the breeder has counted it."""
+    line = inbox_line(m)
     with open(Path(root) / OUTBOX, "a") as f:
-        f.write(inbox_line(m) + "\n")
+        f.write(line + "\n")
+    return json.loads(line)["mid"]
 
 
 class Syncer:
-    """sonic-bin's side while the Pi breeds (block 6): pull and push at once, then every every_s
-    in a thread of its own (never the audio thread), and push once more at the end."""
+    """sonic-bin's side while the Pi breeds (block 6): push and pull at once, then every every_s
+    (SOON_S after a vote) in a thread of its own (never the audio thread), and push once more at
+    the end. Push comes first, so the pull brings back what the Pi has counted."""
 
     def __init__(self, every_s: float = 600.0):
         self.every_s = float(every_s)
         self.started = time.time()
         self.last_pull = None                   # when a pull last worked
-        self._stop = threading.Event()
+        self.sent, self.counted = set(), set()  # this session's votes (message ids); those the Pi has counted
+        self._stop, self._soon = threading.Event(), threading.Event()
         self._thread = threading.Thread(target=self._run, name="sonic-bin-pi-sync", daemon=True)
 
     def start(self):
@@ -176,15 +182,31 @@ class Syncer:
     def _run(self):
         while not self._stop.is_set():
             self.once()
-            self._stop.wait(self.every_s)
+            if self._soon.wait(self.every_s) and not self._stop.is_set():
+                self._stop.wait(SOON_S)         # a vote: sync soon, with any others given meanwhile
+            self._soon.clear()
+
+    def voted(self, mid: str):
+        """A vote went into the outbox: count it in the page's line, and sync soon."""
+        self.sent.add(mid)
+        self._soon.set()
+
+    def tally(self):
+        """Which of this session's votes the pulled state.json lists as counted."""
+        try:
+            listed = json.loads((_where()[3] / "state.json").read_text()).get("counted", [])
+        except (OSError, ValueError, AttributeError):
+            return
+        self.counted |= self.sent & set(listed)
 
     def once(self):
+        self._push()
         try:
             log.info("pi sync: %s", pull())
             self.last_pull = time.time()
+            self.tally()
         except Failed as e:
             log.warning("pi sync: pull failed: %s (playing the last copy)", e)
-        self._push()
 
     def _push(self):
         try:
@@ -200,13 +222,18 @@ class Syncer:
             return f"breeder: Pi, not reached for {int((now - since) // 60)} min (playing the last copy)", True
         if self.last_pull is None:
             return "breeder: Pi, first pull ...", False
-        return f"breeder: Pi, last pull {time.strftime('%H:%M', time.localtime(self.last_pull))}", False
+        votes = ""
+        if self.sent:
+            n, waiting = len(self.counted), len(self.sent - self.counted)
+            votes = f" · {n} vote{'' if n == 1 else 's'} counted" + (f", {waiting} waiting" if waiting else "")
+        return f"breeder: Pi, last pull {time.strftime('%H:%M', time.localtime(self.last_pull))}{votes}", False
 
     def finish(self, timeout: float = 10.0):
         """sonic-bin is closing: let a pull or push under way end, then push what's waiting, all
         within `timeout` (what isn't sent waits in outbox.sending for next time)."""
         t0 = time.time()
         self._stop.set()
+        self._soon.set()
         if self._thread.is_alive():
             self._thread.join(timeout)
         if self._thread.is_alive():

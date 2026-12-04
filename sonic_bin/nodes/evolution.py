@@ -164,7 +164,9 @@ class NodesEvolution(Evolution):
             self.inq.put(m)
         else:
             from ..tools.pi_sync import to_outbox
-            to_outbox(self.root, m)
+            mid = to_outbox(self.root, m)
+            if m[0] == "vote":
+                self.sync.voted(mid)
 
     def _mine(self, gid: str) -> bool:
         """Does this organism belong to this population (not a donor from evo/)? Its record says so,

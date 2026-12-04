@@ -41,6 +41,8 @@
   #panic:hover { border-color: var(--red); }
   #warn { display: none; color: var(--red); padding: 0 18px 8px; }
   #warn.on { display: block; }
+  #bpm { color: var(--text2); }
+  body:not(.diag) .diag { display: none !important; }        /* the instrument in front; the rest with D */
 
   /* the three columns */
   main { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; padding: 4px 18px 10px; flex: 1; }
@@ -76,23 +78,6 @@
   .new .code, .new .state { color: var(--amber); }
   .depleted .code, .depleted .state { color: var(--red); }
 
-  /* vitals */
-  #chordName { font-size: 22px; font-weight: 700; color: var(--bright); margin-top: 6px;
-               white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #cells { display: flex; gap: 3px; margin-top: 8px; }
-  #cells i { flex: 1; height: 6px; background: var(--track); transition: background-color 1.4s var(--ease); }
-  #cells i.past { background: #2A4642; }
-  #cells i.now { background: var(--accent); }
-  #thr { width: 2px; background: var(--amber); }
-  #bpmMark { width: 2px; background: var(--bright); }
-  .ends { display: flex; justify-content: space-between; color: var(--text2); font-size: 10px; margin-top: 3px; }
-  .fill.bright { background: var(--bright); }
-  .swap { display: flex; gap: 8px; margin-top: 6px; white-space: nowrap; }
-  .swap .code { font-weight: 700; font-size: 10px; letter-spacing: 0.14em; width: 26px; }
-  .swap .ids { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .swap .ids b { color: var(--amber); font-weight: normal; }
-  .swap .at { color: var(--text2); }
-
   /* field and scope */
   #fieldBox { position: relative; width: 100%; max-width: 540px; }
   #field { display: block; width: 100%; aspect-ratio: 1; }
@@ -111,7 +96,6 @@
   #rate { width: 160px; accent-color: var(--accent); margin: 0; }
   #life { color: var(--text2); min-width: 86px; }
   #pi { color: var(--text2); }
-  #save.done { color: var(--accent); border-color: var(--accent); }
   #hint { color: var(--text2); font-size: 10px; letter-spacing: 0.08em; margin-left: auto; }
 
   /* details (D) */
@@ -125,9 +109,9 @@
 <body>
 <header>
   <span id="brand">sonic-bin</span><span id="sub">// HABITAT</span><span id="dot"></span>
-  <span id="chip">CHIP</span><span id="clock"></span>
+  <span id="chip">CHIP</span><span id="bpm"></span><span id="clock"></span>
   <span class="grow"></span>
-  <button id="td" title="the TouchDesigner loop (C)">TD OFF</button>
+  <button id="td" class="diag" title="the TouchDesigner loop (C)">TD OFF</button>
   <button id="play" title="play / stop (space)">▶ PLAY</button>
   <button id="panic" title="silence now (P)">PANIC</button>
 </header>
@@ -136,38 +120,14 @@
   <section class="side" id="colony"><div class="lbl">COLONY</div></section>
   <section class="centre">
     <div id="fieldBox"><canvas id="field"></canvas><div id="msg"></div></div>
-    <div id="scopeBox">
+    <div id="scopeBox" class="diag">
       <div id="scopeHead"><span class="lbl">SCOPE</span><span class="sec" id="scopeRate"></span></div>
       <canvas id="scope"></canvas>
     </div>
   </section>
-  <section class="side">
-    <div class="lbl">VITALS</div>
-    <div class="card">
-      <div class="lbl">HARMONY</div>
-      <div id="chordName">–</div>
-      <div class="sec" id="chordHeld"></div>
-      <div id="cells"></div>
-      <div class="kv"><span class="lbl">MELODIC SCORE</span><span id="scoreVal"></span></div>
-      <div class="bar" style="margin-top:6px"><div class="fill" id="scoreFill"></div><div class="mark" id="thr"></div></div>
-    </div>
-    <div class="card">
-      <div class="kv" style="margin-top:0"><span class="lbl">TEMPO</span><span id="bpmVal"></span></div>
-      <div class="bar" style="margin-top:8px"><div class="mark" id="bpmMark"></div></div>
-      <div class="ends"><span id="bpmLo"></span><span id="bpmHi"></span></div>
-      <div class="kv"><span class="lbl">MOTION</span><span id="motionVal"></span></div>
-      <div class="bar" style="margin-top:6px"><div class="fill" id="motionFill"></div></div>
-      <div class="kv"><span class="lbl">CHAOS · <span id="rVal"></span></span><span id="chaosVal"></span></div>
-      <div class="bar" style="margin-top:6px"><div class="fill bright" id="chaosFill"></div></div>
-    </div>
-    <div class="card">
-      <div class="kv" style="margin-top:0"><span class="lbl">SUCCESSION</span><span id="nSwaps"></span></div>
-      <div id="swapList"></div>
-    </div>
-  </section>
 </main>
 <footer>
-  <canvas id="strip"></canvas>
+  <canvas id="strip" class="diag"></canvas>
   <div id="controls">
     <span id="evo" title="evolution rate: how long each organism lives before a newcomer from the breeder takes its place">
       <span class="lbl">EVOLUTION</span>
@@ -175,9 +135,7 @@
       <span id="life"></span>
       <span id="pi" title="the Raspberry Pi breeds; this Mac plays its copy (config.toml [nodes] breeder)"></span>
     </span>
-    <button id="save" title="save these four, the tempo, chord and style (S); each of the four gets two votes">SAVE</button>
-    <button id="load" title="play the newest saved combination, then older ones (L)">LOAD</button>
-    <span id="hint">last 60 s · space · S · L · C · [ ] · P</span>
+    <span id="hint" class="diag">last 60 s · space play · S save the four · L load · C TouchDesigner · [ ] · P panic · D</span>
   </div>
 </footer>
 <div id="details"></div>
@@ -282,9 +240,6 @@ function onStep(t) {
   }
   spores = spores.filter(p => p.life > 0);
   buildTrace(t);
-  setText($("rVal"), "r " + rMap.toFixed(3));
-  setText($("chaosVal"), chaos.toFixed(2));
-  setStyle($("chaosFill"), "width", pct(chaos));
 }
 function throwSpores(r, n, col) {              // from just outside the cell, in % of the field's side
   if (!motionOK()) return;
@@ -347,7 +302,7 @@ for (const r of ROLES) {
   const el = document.createElement("div");
   el.className = "card node resting";
   el.innerHTML = `<div class="row"><b class="code">${CODE[r]}</b><span class="gid">–</span><span class="state">–</span></div>
-    <div class="row"><div class="bar"><div class="fill"></div><div class="tick"></div></div><span class="pct"></span></div>
+    <div class="row diag"><div class="bar"><div class="fill"></div><div class="tick"></div></div><span class="pct"></span></div>
     <div class="row"><span class="line"></span><button class="vote" title="dislike: one vote against this organism">−</button><span class="votes">0</span><button class="vote" title="like: one vote for this organism">+</button></div>`;
   $("colony").appendChild(el);
   const [minus, plus] = el.querySelectorAll(".vote");
@@ -364,7 +319,6 @@ function vote(role, d) {
   post("vote", { role, value: d });
   panels();
 }
-const cells = [];
 
 function panels() {
   const playing = !!(snap && snap.playing);
@@ -372,7 +326,7 @@ function panels() {
   setText($("play"), playing ? "■ STOP" : "▶ PLAY");
   const td = snap && snap.td;
   setText($("td"), !td || !td.linked ? "TD OFF" : td.on ? "TD · LOOP " + (+td.coupling).toFixed(2) : "TD · LOOP OFF");
-  setClass($("td"), td && td.linked && td.on ? "on" : "");
+  $("td").classList.toggle("on", !!(td && td.linked && td.on));        // classList: it keeps its .diag
   const warns = ((snap && snap.warn) || []).concat(view && view.breeder_warn ? [view.breeder_note] : []);
   const warn = warns.length ? "! " + warns.join("; ") : "";
   setText($("warn"), warn);
@@ -380,6 +334,7 @@ function panels() {
   setText($("msg"), !connected ? "waiting for sonic-bin …" : !view ? "this page shows the four-node mode:  python3 run.py nodes" : "");
   if (!view) { setText($("clock"), ""); return; }
   setText($("clock"), `bar ${view.bar} · ${mmss(view.t)}`);
+  setText($("bpm"), snap.bpm ? Math.round(snap.bpm) + " BPM" : "");
 
   for (const r of ROLES) {
     const n = view.nodes[r], c = cards[r], st = stateOf(n);
@@ -393,60 +348,16 @@ function panels() {
     if (avg) setStyle(c.tick, "left", pct(n.average));
     setText(c.pct, Math.round(100 * n.energy) + "%");
     const came = n.age < NEW_BARS ? lastSwap(r, n.id) : null;
-    setText(c.line, came ? `← ${came[2]} · ${came[4]}` : `urge ${(+n.urge).toFixed(2)} · ${Math.max(0, n.life - n.age)} bars left`);
+    setText(c.line, came ? `← ${came[2]} · ${came[4]}` : "");          // a newcomer: who it replaced
     setClass(c.line, came ? "line came" : "line");
     const v = sessionVotes[n.id] || 0;
     setText(c.votes, v > 0 ? "+" + v : String(v));
   }
 
-  // harmony
-  const cyc = view.cycle || 8, ci = view.chord[0] % cyc;
-  if (cells.length !== cyc) {
-    $("cells").innerHTML = "";
-    cells.length = 0;
-    for (let i = 0; i < cyc; i++) cells.push($("cells").appendChild(document.createElement("i")));
-  }
-  cells.forEach((el, i) => setClass(el, i === ci ? "now" : i < ci ? "past" : ""));
-  setText($("chordName"), view.chord[1]);
-  const ch = view.chords || [];
-  const since = ch.length ? view.t - ch[ch.length - 1][0] : view.t;
-  setText($("chordHeld"), `${ci + 1}/${cyc} · ${mmss(since)} held`);
-  setText($("scoreVal"), `${(+view.score).toFixed(2)} / ${(+view.thr).toFixed(2)}`);
-  setStyle($("scoreFill"), "width", pct(view.score));
-  setStyle($("thr"), "left", pct(view.thr));
-
-  // tempo and motion
-  const bpm = snap.bpm || 0, [lo, hi] = view.tempo_range || [bpm, bpm];
-  setText($("bpmVal"), bpm.toFixed(0) + " bpm");
-  setText($("bpmLo"), String(Math.round(lo)));
-  setText($("bpmHi"), String(Math.round(hi)));
-  setStyle($("bpmMark"), "left", pct(hi > lo ? (bpm - lo) / (hi - lo) : 0.5));
-  const blend = (view.motion || {}).blend || 0;
-  setText($("motionVal"), blend.toFixed(2));
-  setStyle($("motionFill"), "width", pct(blend));
-
-  // succession
-  setText($("nSwaps"), String(view.n_swaps || 0));
-  const key = JSON.stringify((view.swaps || []).slice(-3));
-  if ($("swapList")._k !== key) {
-    $("swapList")._k = key;
-    $("swapList").innerHTML = "";
-    for (const [at, r, a, b, why] of (view.swaps || []).slice(-3).reverse()) {
-      const row = document.createElement("div");
-      row.className = "swap";
-      const col = why === "lifespan" ? COL.amber : why === "depleted" ? COL.red : COL.text2;
-      row.innerHTML = `<span class="code" style="color:${col}">${CODE[r] || r}</span><span class="ids"></span><span class="at">${(at / 60).toFixed(1)} min</span>`;
-      const ids = row.querySelector(".ids");
-      ids.append(a + " → ");
-      ids.appendChild(document.createElement("b")).textContent = b;
-      $("swapList").appendChild(row);
-    }
-  }
-
   // evolution
   if (now() - rateTouched > 2) { rateEl.value = view.rate; showLife(view.rate); }
   setClass($("evo"), view.breeder ? "" : "off");
-  setText($("pi"), view.breeder_note || "");
+  setText($("pi"), now() - savedAt < 3 ? "saved these four ✓" : view.breeder_note || "");
 }
 
 // --- controls ---------------------------------------------------------------------------------
@@ -463,15 +374,8 @@ function showLife(rt) {
   const min = lifeBars(rt) * (view.beats || 4) / ((snap && snap.bpm) || 120);
   setText(lifeEl, "life ~" + (min < 2.5 ? Math.round(min * 6) * 10 + " s" : Math.round(min) + " min"));
 }
-let savedTimer = null;
-function saveCombo() {
-  post("save");
-  setText($("save"), "SAVED ✓"); setClass($("save"), "done");
-  clearTimeout(savedTimer);
-  savedTimer = setTimeout(() => { setText($("save"), "SAVE"); setClass($("save"), ""); }, 3000);
-}
-$("save").onclick = saveCombo;
-$("load").onclick = () => post("load");
+let savedAt = -9;
+function saveCombo() { post("save"); savedAt = now(); panels(); }
 $("td").onclick = () => post("td_toggle");
 $("play").onclick = () => post("play_toggle");
 $("panic").onclick = () => post("panic");
@@ -487,7 +391,7 @@ addEventListener("keydown", e => {
   if (a && a.tagName === "BUTTON" && (k === " " || k === "Enter")) return;   // the button's own
   if (k === " ") { post("play_toggle"); e.preventDefault(); }
   else if (k === "d" || k === "D") toggleDetails();
-  else if (k === "Escape") $("details").classList.remove("open");
+  else if (k === "Escape") { $("details").classList.remove("open"); document.body.classList.remove("diag"); }
   else if (k === "c" || k === "C") post("td_toggle");
   else if (k === "[") post("td_down");
   else if (k === "]") post("td_up");
@@ -496,7 +400,7 @@ addEventListener("keydown", e => {
   else if (k === "s" || k === "S") saveCombo();
   else if (k === "l" || k === "L") post("load");
 });
-function toggleDetails() { $("details").classList.toggle("open"); showDetails(); }
+function toggleDetails() { document.body.classList.toggle("diag", $("details").classList.toggle("open")); showDetails(); }
 
 // --- canvases ---------------------------------------------------------------------------------
 const field = $("field"), fx = field.getContext("2d");
@@ -911,10 +815,13 @@ function showDetails() {
   L.push(`from the notes   ${f(m.audio)}`);
   L.push(`from the picture ${f(m.picture)}   weight ${f(m.weight)}`);
   L.push(`used             ${f(m.blend)}`);
+  L.push(`chaos            ${f(chaos)}   r ${rMap.toFixed(3)}`);
   L.push("");
   L.push("<b>harmony</b>");
   L.push(`chord ${view.chord[0] + 1}/${view.cycle}  ${view.chord[1]} (${view.chord[2]})`);
   L.push(`melodic score ${f(view.score)}  threshold ${f(view.thr)}`);
+  const [lo, hi] = view.tempo_range || [snap.bpm, snap.bpm];
+  L.push(`tempo ${f(snap.bpm, 0)} bpm  (style range ${f(lo, 0)}–${f(hi, 0)})`);
   L.push("parts  " + Object.entries(view.parts || {}).map(([k, v]) => `${k} ${f(v)}`).join("  "));
   L.push("");
   L.push("<b>replacements</b>  " + view.n_swaps);
