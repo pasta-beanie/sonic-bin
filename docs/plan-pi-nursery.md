@@ -70,6 +70,8 @@ Done when: the tests pass (or skip for a stated reason) on the Pi.
 
 Done when: there's a setting the Pi can hold for days, with its births per hour and the temperature it settles at (well below the 80 °C pause).
 
+*Done 4 December (JOURNAL experiment 16):* 66 births in the hour (1 rejected), 40-56 s per pre-listen on one core, 39-55 °C while breeding (peak 54.9 °C), no throttling, load about 1 of 4 cores. The setting stays at 2 helpers, duty 0.5. One finding changes a line above: SD card wear *is* a concern over months, not because of the organisms but because `lineage.json` grows about 1.6 MB a day and is rewritten twice per birth. The 300 MB disk limit would pause breeding after about two weeks. To decide before then.
+
 ## Block 3 (Pi, code in the repo): nursery mode
 
 Extend `sonic_bin/evo/overnight.py` rather than writing a new breeder. It is already the same breeder as `run.py`, with stop rules.

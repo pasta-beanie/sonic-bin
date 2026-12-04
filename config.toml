@@ -115,7 +115,7 @@ xrun_limit = 3         # dropouts during one organism that count as unhealthy
 
 [nursery]              # the Pi breeds chip continuously (docs/plan-pi-nursery.md): python -m sonic_bin.evo.overnight --forever
 root = "evo/styles/chip"
-workers = 2            # the Pi has no cooling (Ben, 4 December); block 2's benchmark confirms
+workers = 2            # the Pi has no cooling (Ben, 4 December); benchmark: 66 births an hour, peak 55 °C (JOURNAL 16)
 duty = 0.5             # sustainable, not fast (Ben, 4 December)
 checkpoint_h = 24      # a copy of the population once a day (nothing is deleted)
 pause_c = 80           # no new offspring above this temperature (°C) ...
