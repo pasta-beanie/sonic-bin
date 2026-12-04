@@ -4,7 +4,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The clip page on the Pi (docs/plan-pi-nursery.md, block 7), served by sonic_bin/evo/clip_server.py on the
      home network: listen, then like, dislike or skip. Each rating shows how far it got: saved on the Pi,
-     sent to the nursery, counted by it (status.json, asked every 10 s). -->
+     sent to the nursery, counted by it (status.json, asked every 10 s). The nursery line at the top
+     opens the Nursery page (deploy/nursery_page.html). -->
 <title>sonic-bin Training Clips</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
@@ -24,6 +25,7 @@ header { display: flex; justify-content: space-between; align-items: baseline; g
 .brand { letter-spacing: .08em; font-weight: 500; }
 .small { color: var(--dim); font-variant-numeric: tabular-nums; font-size: 13px; }
 .small.warn { color: var(--fg); }
+a.small { text-decoration: none; padding: 6px 0; }
 .org { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .id { font-size: clamp(40px, 13vw, 64px); font-weight: 500; line-height: 1; }
 .state { font-size: 14px; color: var(--dim); min-height: 1.3em; }
@@ -55,7 +57,7 @@ button:focus-visible { outline: 1px dashed var(--fg); outline-offset: 3px; }
 <div class="wrap">
   <header>
     <span class="brand">SONIC-BIN · TRAINING CLIPS</span>
-    <span class="small" id="nursery"></span>
+    <a class="small" id="nursery" href="nursery">nursery →</a>
   </header>
   <section class="org" aria-live="polite">
     <span class="id" id="oid">—</span>
@@ -102,8 +104,8 @@ button:focus-visible { outline: 1px dashed var(--fg); outline-offset: 3px; }
     return `${w} · saved, goes to the nursery in about ${grace} min`;
   }
   function render() {
-    $("nursery").textContent = !reached ? "the Pi can't be reached" : nursery === "running" ? "nursery: running"
-      : nursery ? "nursery: stopped, ratings wait" : "";
+    $("nursery").textContent = !reached ? "the Pi can't be reached" : nursery === "running" ? "nursery: running →"
+      : nursery ? "nursery: stopped, ratings wait →" : "nursery →";
     $("nursery").classList.toggle("warn", !reached || (!!nursery && nursery !== "running"));
     $("grace").textContent = grace;
     if (!clips.length) return;

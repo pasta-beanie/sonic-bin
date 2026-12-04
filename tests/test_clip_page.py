@@ -14,6 +14,7 @@ from unittest import mock
 from sonic_bin.config import ROOT
 from sonic_bin.evo import clips as C
 from sonic_bin.evo import genome as G
+from sonic_bin.evo import clip_server as S
 from sonic_bin.evo.clip_server import serve
 from sonic_bin.evo.population import Population
 from sonic_bin.evo.review import take_inbox
@@ -32,7 +33,9 @@ class TestServer(unittest.TestCase):
         self.root = self.tmp / "chip"                                  # the nursery's population
         self.root.mkdir()
         (self.root / "state.json").write_text("{}")
-        self.srv = serve(self.page, self.ratings, "127.0.0.1", 0, ROOT / "deploy" / "clip_page.html", root=self.root)
+        self.log = self.tmp / "overnight.log"                          # the nursery's log
+        self.srv = serve(self.page, self.ratings, "127.0.0.1", 0, ROOT / "deploy" / "clip_page.html", root=self.root,
+                         log=self.log)
         self.url = f"http://127.0.0.1:{self.srv.server_address[1]}/"
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
@@ -91,6 +94,53 @@ class TestServer(unittest.TestCase):
         self.assertEqual(take_inbox(self.root, counted), [("vote", "c00001", 1, "user", "clip page")])
         (self.root / "state.json").write_text(json.dumps({"counted": counted}))
         self.assertEqual(state(), "counted")
+
+
+    def test_the_nursery_page_follows_the_log_without_repeating_a_line(self):
+        self.assertIn(b"SONIC-BIN \xc2\xb7 NURSERY", self.get("nursery")[1])
+        stamp = lambda i: f"2026-12-04 18:{i // 60:02d}:{i % 60:02d}"
+        self.log.write_text("".join(f"{stamp(i)} born c{i:05d}: living (fitness 0.50)\n" for i in range(250))
+                            + "2026-12-04 18:59:59 born c99999: liv")                  # still being written
+        look = lambda q="": json.loads(self.get("nursery.json" + q)[1])
+        d = look()
+        self.assertEqual(d["lines"][0][1][20:31], "born c00150")                        # the last 100
+        self.assertEqual(d["lines"][-1][1][20:31], "born c00249")
+        self.assertTrue(d["older"])
+        self.assertEqual(look(f"?after={d['end']}")["lines"], [])                         # nothing new yet
+        with open(self.log, "a") as f:
+            f.write("ing (fitness 0.61)\n2026-12-04 19:00:00 breeder: vote counted: c00007 like (clip page)\n")
+        new = look(f"?after={d['end']}")                                                    # after a dropped link too
+        self.assertEqual([t[20:] for _, t in new["lines"]],
+                         ["born c99999: living (fitness 0.61)", "breeder: vote counted: c00007 like (clip page)"])
+        self.assertEqual(look(f"?after={new['end']}")["lines"], [])
+        old = look(f"?before={d['lines'][0][0]}")                                         # load older lines
+        self.assertEqual([t[25:31] for _, t in old["lines"]], [f"c{i:05d}" for i in range(50, 150)])
+        self.assertTrue(old["older"])
+        oldest = look(f"?before={old['lines'][0][0]}")
+        self.assertEqual((len(oldest["lines"]), oldest["older"]), (50, False))
+        self.assertTrue(look("?after=99999999")["reset"])                                 # a new log: start again
+        for bad in ("?after=x", "?before=-1"):
+            with self.assertRaises(urllib.error.HTTPError, msg=bad) as e:
+                self.get("nursery.json" + bad)
+            self.assertEqual(e.exception.code, 400)
+            e.exception.close()
+
+    def test_the_status_line_says_breeding_paused_or_stopped(self):
+        status = lambda: json.loads(self.get("nursery.json")[1])["nursery"]
+
+        def say(text):
+            with open(self.log, "a") as f:
+                f.write(f"2026-12-04 18:00:00 {text}\n")
+        with mock.patch.object(S, "nursery_state", lambda: "running"):
+            say("start: forever, 2 helpers")
+            self.assertEqual(status()["state"], "breeding")
+            say("pause: 81.2 °C (pause at 80, resume at 70)")
+            self.assertEqual((status()["state"], status()["why"]), ("paused", "81.2 °C (pause at 80, resume at 70)"))
+            say("resume: 69.8 °C (pause at 80, resume at 70)")
+            self.assertEqual(status()["state"], "breeding")
+        with mock.patch.object(S, "nursery_state", lambda: "stopped"):
+            say("STOP: only 3 niches filled (minimum 4)")
+            self.assertEqual((status()["state"], status()["why"]), ("stopped", "only 3 niches filled (minimum 4)"))
 
 
 class TestNurseryRefill(unittest.TestCase):

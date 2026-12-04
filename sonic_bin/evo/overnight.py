@@ -21,7 +21,8 @@ exit code 0, so its service does not restart into a bad population: Ben or Claud
 A crash exits 1, and the service restarts it. On Linux the temperature pauses new offspring
 above pause_c and resumes them below resume_c. --notify sends an ntfy message on start, on a
 stop rule and on a crash ([nursery] ntfy_topic; nothing is sent while it is empty).
-Log: logs/overnight.log; summary: evo/reviews/overnight-<date>.json.
+Log: logs/overnight.log (each birth with its fitness, each vote counted, the checks, pauses and
+stops; the Pi's Nursery page shows it); summary: evo/reviews/overnight-<date>.json.
 """
 from __future__ import annotations
 
@@ -238,10 +239,12 @@ def main(argv=None):
             if m and m[0] == "born":
                 gid, fit, parents, notes, status = m[1:6]
                 births[status] = births.get(status, 0) + 1
+                kind = "born"
                 if any(str(n).startswith("fresh blood") for n in notes):
                     fresh["tried"] += 1
                     fresh["joined"] += status == "living"
-                    say(f"fresh blood {gid} from {parents[0]}: {status} (fitness {fit:.2f})")
+                    kind = "fresh blood"
+                say(f"{kind} {gid} from {' × '.join(parents) or 'founder'}: {status} (fitness {fit:.2f})")
             elif m and m[0] == "log":
                 say(f"breeder: {m[1]}")
             now = time.time()

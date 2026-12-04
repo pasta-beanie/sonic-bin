@@ -8,6 +8,11 @@ by it), and whether the nursery is running. Each rating (POST rate, {"id", "v": 
 written as [clips] ratings/<id>.json; every 30 s the ones that have stood [clips] grace_min are
 passed on to the nursery (clips.pass_on), and from then on can't be changed (409). Home network
 only: it listens on the Pi's own LAN address, nothing else, and is never forwarded outside.
+
+/nursery is the read-only Nursery page: the nursery's log (logs/overnight.log) as it grows, and
+one status line (breeding, paused because it is too hot, or stopped). nursery.json gives the
+lines, each named by the byte it starts at: ?after=<byte> the lines since, ?before=<byte> the 100
+before, neither the last 100. It only reads; nothing on this page can pause or change the nursery.
 """
 from __future__ import annotations
 
@@ -21,11 +26,15 @@ import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from ..config import ROOT, load
 from .clips import pass_on, passed, rating_mid
+from .overnight import LOG, THERMAL
 
 PAGE_HTML = ROOT / "deploy" / "clip_page.html"
+NURSERY_HTML = ROOT / "deploy" / "nursery_page.html"
+CHUNK = 256 * 1024                             # the most of the log one answer reads at a time
 ID = re.compile(r"[a-z]\d{5}")                 # g00001 (evolve mode), c00001 (chip)
 
 
@@ -58,6 +67,102 @@ def nursery_state() -> str | None:
     return _nursery["v"]
 
 
+def _lines(data: bytes, at: int) -> list:
+    """[[byte, text], ...]: the whole lines in data, which starts at byte `at` of the log."""
+    out = []
+    for raw in data.split(b"\n")[:-1]:
+        out.append([at, raw.decode("utf-8", "replace")])
+        at += len(raw) + 1
+    return out
+
+
+def _read(path: Path, a: int, b: int) -> bytes:
+    with open(path, "rb") as f:
+        f.seek(a)
+        return f.read(max(0, b - a))
+
+
+def log_lines(path: Path, after: int | None = None, before: int | None = None, n: int = 100) -> dict:
+    """Whole lines of the nursery's log, each with the byte it starts at, its name. after: the lines
+    since (so after a dropped link none repeats; "more" when there are more than one read holds).
+    before: the n lines before it. Neither: the last n. "older" when there are lines before the
+    first one given; "reset" when `after` is past the end (the log was replaced): the last n instead."""
+    try:
+        size = path.stat().st_size
+    except OSError:
+        size = 0
+    if after is not None and after <= size:
+        data = _read(path, after, min(size, after + CHUNK))
+        data = data[:data.rfind(b"\n") + 1]                   # a line still being written waits
+        end = after + len(data)
+        return {"lines": _lines(data, after), "end": end, "more": after < end < size}
+    if before is None:
+        tail = _read(path, max(0, size - CHUNK), size)
+        end = size - len(tail) + tail.rfind(b"\n") + 1
+    else:
+        end = min(before, size)
+    span, lines = CHUNK, []
+    while True:
+        start = max(0, end - span)
+        data = _read(path, start, end)
+        cut = data.find(b"\n") + 1 if start > 0 else 0       # the first piece belongs to an older line
+        if start == 0 or cut:
+            lines = _lines(data[cut:], start + cut)
+        if len(lines) >= n or start == 0:
+            break
+        span *= 2
+    lines = lines[-n:]
+    return {"lines": lines, "end": end, "older": bool(lines) and lines[0][0] > 0, "reset": after is not None}
+
+
+_turns: dict = {}
+_turns_lock = threading.Lock()
+
+
+def log_turns(path: Path) -> dict:
+    """{"pause": the heat pause in force (its log text) or None, "stop": why the last run stopped,
+    or None}: from the log's start, pause, resume and STOP lines, read on from where the last look
+    ended, so each line is read once."""
+    with _turns_lock:
+        t = _turns.setdefault(path, {"pos": 0, "pause": None, "stop": None})
+        try:
+            size = path.stat().st_size
+        except OSError:
+            size = 0
+        if size < t["pos"]:
+            t.update(pos=0, pause=None, stop=None)            # a new log
+        if size > t["pos"]:
+            with open(path, "rb") as f:
+                f.seek(t["pos"])
+                for raw in f:
+                    if not raw.endswith(b"\n"):
+                        break                                 # still being written
+                    t["pos"] += len(raw)
+                    text = raw.decode("utf-8", "replace")[20:].strip()
+                    if text.startswith("start:"):
+                        t.update(pause=None, stop=None)
+                    elif text.startswith("pause:"):
+                        t["pause"] = text[6:].strip()
+                    elif text.startswith("resume:"):
+                        t["pause"] = None
+                    elif text.startswith("STOP:"):
+                        t["stop"] = text[5:].strip()
+        return {"pause": t["pause"], "stop": t["stop"]}
+
+
+def nursery_status(log: Path) -> dict:
+    """The Nursery page's status line: state "breeding", "paused" (too hot) or "stopped" (None
+    where there is no systemd), why, and the Pi's temperature now."""
+    t, service = log_turns(log), nursery_state()
+    state = None if service is None else "stopped" if service != "running" else "paused" if t["pause"] else "breeding"
+    try:
+        temp = round(int(THERMAL.read_text().strip()) / 1000.0, 1)
+    except (OSError, ValueError):
+        temp = None
+    return {"state": state, "why": t["stop"] if state == "stopped" else t["pause"] if state == "paused" else None,
+            "temp_c": temp}
+
+
 def given(page: Path, ratings: Path, root: Path | None) -> dict:
     """The ratings of the clips now on the page: {id: {"v", "t", "state"}}. state: "saved" (on the
     Pi, in its grace), "sent" (passed on to the nursery) or "counted" (the nursery's breeder has
@@ -84,8 +189,10 @@ def given(page: Path, ratings: Path, root: Path | None) -> dict:
 
 
 class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *a, page: Path, ratings: Path, html: Path, root: Path | None, grace_min: float, **k):
+    def __init__(self, *a, page: Path, ratings: Path, html: Path, root: Path | None, grace_min: float, log: Path,
+                 **k):
         self.page, self.ratings, self.html, self.root, self.grace_min = page, ratings, html, root, grace_min
+        self.log = log
         super().__init__(*a, directory=str(page), **k)
 
     def _reply(self, code: int, body: bytes, kind: str):
@@ -97,9 +204,20 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        path = self.path.split("?", 1)[0]
+        path, _, query = self.path.partition("?")
         if path in ("/", "/index.html"):
             return self._reply(200, self.html.read_bytes(), "text/html; charset=utf-8")
+        if path == "/nursery":
+            return self._reply(200, NURSERY_HTML.read_bytes(), "text/html; charset=utf-8")
+        if path == "/nursery.json":
+            try:
+                q = {k: int(v[0]) for k, v in parse_qs(query).items() if k in ("after", "before")}
+            except ValueError:
+                return self.send_error(400)
+            if any(v < 0 for v in q.values()):
+                return self.send_error(400)
+            body = {**log_lines(self.log, q.get("after"), q.get("before")), "nursery": nursery_status(self.log)}
+            return self._reply(200, json.dumps(body).encode(), "application/json")
         if path == "/status.json":
             s = {"ratings": given(self.page, self.ratings, self.root), "nursery": nursery_state(),
                  "grace_min": self.grace_min}
@@ -142,11 +260,11 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def serve(page: Path, ratings: Path, host: str, port: int, html: Path = PAGE_HTML, root: Path | None = None,
-          grace_min: float = 2.0) -> ThreadingHTTPServer:
+          grace_min: float = 2.0, log: Path = LOG) -> ThreadingHTTPServer:
     page.mkdir(parents=True, exist_ok=True)
     ratings.mkdir(parents=True, exist_ok=True)
     return ThreadingHTTPServer((host, port), partial(Handler, page=page, ratings=ratings, html=html, root=root,
-                                                     grace_min=grace_min))
+                                                     grace_min=grace_min, log=log))
 
 
 def hand_over(ratings: Path, root: Path, grace_s: float, stop: threading.Event):

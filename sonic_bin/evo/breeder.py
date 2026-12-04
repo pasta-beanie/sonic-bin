@@ -24,6 +24,7 @@ DEFAULTS = {"population": 16, "min_fitness": 0.3, "interval_s": 2.0, "duty": 0.5
             "crossover": 0.35, "tournament": 3, "seed": 1, "prelisten_s": 40.0, "quick_s": 8.0, "workers": 2,
             "fresh_blood_every": 50}
 FOSSIL_EVERY = 50   # births between moves of what's out of play to the fossil record (block 5b)
+VOTE_WORD = {1: "like", -1: "dislike"}
 FAST = {"workers": 3, "duty": 0.7, "interval_s": 1.0, "prelisten_s": 30.0, "quick_s": 6.0, "lifetime_bars": 16}
 
 
@@ -272,6 +273,9 @@ def main(inq, outq, cfg: dict, root=None):
                 pass
             for m in take_inbox(pop.root, pop.state.setdefault("counted", [])):   # from elsewhere (evo/review.py), once each
                 _handle(pop, m)
+                if m[0] == "vote":                   # the nursery's log shows each one (its Nursery page)
+                    put(("log", f"vote counted: {m[1]} {VOTE_WORD.get(int(m[2]), m[2])}"
+                                + (f" ({m[4]})" if len(m) > 4 and m[4] else "")))
             # collect finished pre-listens
             for fut in [f for f in pending if f.done()]:
                 child, parents, notes = pending.pop(fut)

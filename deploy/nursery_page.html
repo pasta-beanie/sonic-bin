@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- The Nursery page on the Pi, served by sonic_bin/evo/clip_server.py next to the clip page, home network only:
+     the nursery's log as it grows (nursery.json, asked every 5 s) under one status line. It only reads: nothing
+     here can pause or change the nursery. Tap a line to see all of it. -->
+<title>sonic-bin Nursery</title>
+<style>
+/* layout: a sticky top (status, controls) over the log; the clip page's black, white mono and hairlines */
+:root {
+  --bg: #000; --fg: #fff; --dim: #8a8a8a; --faint: #3a3a3a; --line: #5a5a5a; --row: #161616;
+  --mono: "IBM Plex Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --side-l: max(16px, env(safe-area-inset-left, 0px)); --side-r: max(16px, env(safe-area-inset-right, 0px));
+  color-scheme: dark;
+}
+html, body { background: var(--bg); color: var(--fg); margin: 0; overflow-anchor: none; }   /* the page keeps your place itself */
+body { font-family: var(--mono); font-size: 15px; }
+.in { max-width: 760px; margin: 0 auto; }
+.top { position: sticky; top: 0; z-index: 1; background: var(--bg); border-bottom: 1px solid var(--line);
+  padding: max(16px, env(safe-area-inset-top, 0px)) var(--side-r) 12px var(--side-l); }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.brand { letter-spacing: .08em; font-weight: 500; }
+header a { color: var(--dim); text-decoration: none; font-size: 13px; padding: 6px 0; }
+.row { margin-top: 14px; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.status { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+#state { font-size: 22px; font-weight: 500; }
+#why { color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }
+#why:empty { display: none; }
+#meta { color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+#meta.warn { color: var(--fg); }
+button { background: transparent; border: 1px solid var(--line); color: var(--fg); font: inherit; font-size: 13px;
+  min-height: 40px; padding: 0 14px; cursor: pointer; flex: none; }
+button:disabled { color: var(--faint); border-color: var(--faint); cursor: default; }
+button:focus-visible { outline: 1px dashed var(--fg); outline-offset: 3px; }
+main { padding: 8px var(--side-r) 40px var(--side-l); }
+#older { width: 100%; margin-bottom: 8px; }
+.ln { font-size: 13px; line-height: 1.5; padding: 4px 0; border-bottom: 1px solid var(--row); cursor: pointer; }
+.ln > div { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  line-clamp: 2; overflow: hidden; }
+.ln.open > div { display: block; }
+.ln .tm { color: var(--dim); font-variant-numeric: tabular-nums; margin-right: .7em; }
+.ln.sys, .ln.low { color: var(--dim); }          /* checks, starts, ends, checkpoints; rejected births */
+.ln.alert { font-weight: 500; border-left: 2px solid var(--fg); padding-left: 8px; }   /* pauses, stops, errors */
+#empty { color: var(--dim); font-size: 13px; padding: 12px 0; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+<div class="top">
+  <div class="in">
+    <header>
+      <span class="brand">SONIC-BIN · NURSERY</span>
+      <a href="./">← clips</a>
+    </header>
+    <div class="row">
+      <section class="status" aria-live="polite">
+        <span id="state">Connecting…</span>
+        <span id="why"></span>
+        <span id="meta"></span>
+      </section>
+      <button id="follow" aria-pressed="true">pause scroll</button>
+    </div>
+  </div>
+</div>
+<main class="in">
+  <button id="older" hidden>load older lines</button>
+  <div id="log"></div>
+  <div id="empty" hidden>The log is empty.</div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const STAMP = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) ([\s\S]*)$/;
+  const ALERT = /^(STOP:|pause:|resume:|check skipped|notify failed|breeder: (breeding error|breeding paused|breeder stopped))/;
+  const SYS = /^(check:|start:|end:|checkpoint:)/;
+  let end = null, first = null, hasOlder = false, reached = null, updated = null, nursery = null;
+  let follow = true, unseen = 0, busy = false, timer = 0, lastY = 0;
+  const pad = (n) => String(n).padStart(2, "0");
+  const hms = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+
+  function row(raw) {                              // one log line: its time, then its words (two rows; tap for all)
+    const div = document.createElement("div"), body = document.createElement("div");
+    const m = STAMP.exec(raw);
+    const text = m ? m[3] : raw;
+    div.className = "ln " + (ALERT.test(text) || /"crashed": "/.test(text) ? "alert" : SYS.test(text) ? "sys"
+      : /: rejected \(/.test(text) ? "low" : "");
+    if (m) {
+      const tm = document.createElement("span");
+      tm.className = "tm";
+      tm.textContent = m[1] === today() ? m[2] : `${m[1].slice(5)} ${m[2].slice(0, 5)}`;
+      tm.title = `${m[1]} ${m[2]}`;
+      body.append(tm);
+    }
+    body.append(text);
+    div.append(body);
+    return div;
+  }
+  function rows(lines) {
+    const frag = document.createDocumentFragment();
+    for (const [, raw] of lines) frag.append(row(raw));
+    return frag;
+  }
+  function toBottom() { window.scrollTo(0, document.documentElement.scrollHeight); lastY = window.scrollY; }
+  function append(lines) {
+    if (end !== null) lines = lines.filter(([at]) => at >= end);   // never a line twice
+    if (!lines.length) return;
+    $("log").append(rows(lines));
+    if (follow) toBottom(); else unseen += lines.length;
+  }
+  function render() {
+    let word, why = "";
+    if (reached === null) word = "Connecting…";
+    else if (!reached) word = "Disconnected";
+    else if (!nursery || !nursery.state) word = "Nursery state unknown";
+    else if (nursery.state === "breeding") word = "Breeding";
+    else if (nursery.state === "paused") { word = "Paused · too hot"; why = nursery.why || ""; }
+    else { word = "Stopped"; why = nursery.why || ""; }
+    $("state").textContent = word;
+    $("why").textContent = why;
+    const temp = reached && nursery && nursery.temp_c != null ? `${nursery.temp_c.toFixed(0)} °C · ` : "";
+    $("meta").textContent = updated ? `${temp}${reached ? "updated" : "last updated"} ${hms(updated)}`
+      : reached === false ? "the Pi can't be reached; trying every 5 s" : "";
+    $("meta").classList.toggle("warn", reached === false);
+    $("follow").textContent = follow ? "pause scroll" : `follow ↓${unseen ? ` · ${unseen} new` : ""}`;
+    $("follow").setAttribute("aria-pressed", String(follow));
+    $("older").hidden = first === null || !hasOlder;
+    $("empty").hidden = !(reached && end !== null && !$("log").childElementCount);
+  }
+  async function get(url) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 8000);
+    try {
+      const r = await fetch(url, { cache: "no-store", signal: ctl.signal });
+      if (!r.ok) throw new Error(r.status);
+      return await r.json();
+    } finally { clearTimeout(t); }
+  }
+  async function poll() {                          // the lines since the last one we have, and the status
+    if (busy) return;
+    busy = true;
+    clearTimeout(timer);
+    let more = false;
+    try {
+      const d = await get(end === null ? "nursery.json" : `nursery.json?after=${end}`);
+      if (end === null || d.reset) {               // the first look, or a new log: start from its last lines
+        $("log").replaceChildren();
+        end = null;
+        unseen = 0;
+        first = d.lines.length ? d.lines[0][0] : d.end;
+        hasOlder = !!d.older;
+      }
+      append(d.lines);
+      end = d.end;
+      more = !!d.more;
+      nursery = d.nursery;
+      reached = true;
+      updated = new Date();
+    } catch (e) { reached = false; }
+    busy = false;
+    render();
+    timer = setTimeout(poll, more ? 100 : 5000);
+  }
+  $("older").addEventListener("click", async () => {
+    const b = $("older");
+    b.disabled = true;
+    b.textContent = "loading…";
+    const h = document.documentElement.scrollHeight;
+    try {
+      const d = await get(`nursery.json?before=${first}`);
+      $("log").prepend(rows(d.lines));
+      if (d.lines.length) first = d.lines[0][0];
+      hasOlder = !!d.older;
+    } catch (e) { reached = false; }
+    b.disabled = false;
+    b.textContent = "load older lines";
+    render();
+    window.scrollBy(0, document.documentElement.scrollHeight - h);     // stay on the line you were reading
+    lastY = window.scrollY;
+  });
+  $("follow").addEventListener("click", () => {
+    follow = !follow;
+    if (follow) { unseen = 0; toBottom(); }
+    render();
+  });
+  window.addEventListener("scroll", () => {        // scrolling up to read pauses the scroll; the nursery runs on
+    const y = window.scrollY;
+    const nearBottom = window.innerHeight + y >= document.documentElement.scrollHeight - 60;
+    if (follow && y < lastY - 4 && !nearBottom) { follow = false; render(); }
+    lastY = y;
+  }, { passive: true });
+  $("log").addEventListener("click", (e) => {
+    const ln = e.target.closest(".ln");
+    if (ln && !window.getSelection().toString()) ln.classList.toggle("open");
+  });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });   // back from sleep
+  render();
+  poll();
+})();
+</script>

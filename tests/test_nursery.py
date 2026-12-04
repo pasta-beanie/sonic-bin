@@ -111,10 +111,13 @@ class _Ctx:
     """multiprocessing's spawn context, without a breeder: the queues are plain."""
 
     def __init__(self, alive=True):
-        self.alive, self.queues, self.procs = alive, [], []
+        self.alive, self.queues, self.procs, self.news = alive, [], [], []
 
     def Queue(self):
         q = queue.Queue()
+        if len(self.queues) == 1:                                           # the breeder's news (outq)
+            for m in self.news:
+                q.put(m)
         self.queues.append(q)
         return q
 
@@ -182,6 +185,14 @@ class TestNurseryRun(unittest.TestCase):
         self.assertEqual(self.ctx.procs[0][2]["workers"], 1)                # a flag beats [nursery]
 
 
+    def test_each_birth_gets_a_line_with_its_fitness(self):
+        self.ctx.news = [("born", "c00007", 0.62, ["c00001", "c00002"], ["mutate"], "living"),
+                         ("born", "c00008", 0.12, ["c00003"], [], "rejected")]
+        self.run_it("--hours", str(0.2 / 3600), "--workers", "1")
+        log = (self.tmp / "overnight.log").read_text()
+        self.assertIn(" born c00007 from c00001 × c00002: living (fitness 0.62)\n", log)
+        self.assertIn(" born c00008 from c00003: rejected (fitness 0.12)\n", log)
+
 class TestBreederPause(unittest.TestCase):
     def test_no_new_offspring_while_paused(self):
         tmp = Path(tempfile.mkdtemp())
@@ -232,6 +243,30 @@ class TestBreederPause(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+
+    def test_each_vote_counted_gets_a_line_in_the_log(self):
+        tmp = Path(tempfile.mkdtemp())
+        to_inbox(tmp, ("vote", "c00001", 1, "user", "clip page"))
+        inq, outq, handled = queue.Queue(), queue.Queue(), []
+        inq.put(("pause", True))
+
+        def fake_exit(code):
+            raise SystemExit
+
+        try:
+            with mock.patch.object(B, "seed_population"), mock.patch.object(B, "reseed_niches"), \
+                    mock.patch.object(B, "_helper_init"), mock.patch.object(B.os, "_exit", fake_exit), \
+                    mock.patch.object(B, "_handle", lambda pop, m: handled.append(m)), \
+                    mock.patch("concurrent.futures.ProcessPoolExecutor", mock.MagicMock()):
+                t = threading.Thread(target=B.main, args=(inq, outq, {"workers": 1}, str(tmp)), daemon=True)
+                t.start()
+                got = [outq.get(timeout=5) for _ in range(2)]
+                inq.put(("quit",))
+                t.join(5)
+            self.assertEqual(got, [("ready",), ("log", "vote counted: c00001 like (clip page)")])
+            self.assertEqual(handled, [("vote", "c00001", 1, "user", "clip page")])     # counted as before
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 if __name__ == "__main__":
     unittest.main()
