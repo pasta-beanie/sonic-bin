@@ -105,6 +105,13 @@ def make(out: Path, n: int = 60, only: list | None = None, exclude=(), write_lis
     return items
 
 
+def rating_mid(f: Path, d: dict) -> str:
+    """A rating's message id: the organism and when the page saved it. A rating passed on twice (a
+    refill stopped before its ledger was written) has the same id, so the breeder counts it once."""
+    t = d.get("t") or f.stat().st_mtime_ns // 1_000_000
+    return f"{f.stem}-{t}"
+
+
 def ingest(folder: Path, root: Path = EVO, skip_ids=()) -> dict:
     counts = {"like": 0, "dislike": 0, "skip": 0}
     lines = []
@@ -112,15 +119,17 @@ def ingest(folder: Path, root: Path = EVO, skip_ids=()) -> dict:
         if f.stem in skip_ids:
             continue
         try:
-            v = int(json.loads(f.read_text()).get("v", 0))
-        except (ValueError, OSError, AttributeError):
+            d = json.loads(f.read_text())
+            v = int(d.get("v", 0))
+            mid = rating_mid(f, d)
+        except (ValueError, OSError, AttributeError, TypeError):
             continue
         if v == 0:
             counts["skip"] += 1
             continue
         counts["like" if v > 0 else "dislike"] += 1
         lines.append(json.dumps({"op": "vote", "id": f.stem, "value": 1 if v > 0 else -1, "by": "user",
-                                 "why": "clip page", "t": time.time()}))
+                                 "why": "clip page", "t": time.time(), "mid": mid}))
     drop_in(root, lines)                              # whole, so a breeder running meanwhile loses nothing
     return counts
 
@@ -145,7 +154,7 @@ def apply_inbox(root: Path = EVO):
     from .breeder import _handle
     from .review import take_inbox
     pop = Population(root)
-    msgs = take_inbox(root)
+    msgs = take_inbox(root, pop.state.setdefault("counted", []))
     for m in msgs:
         _handle(pop, m)
     if msgs:

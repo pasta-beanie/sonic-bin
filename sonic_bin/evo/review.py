@@ -16,12 +16,14 @@ import json
 import os
 import sys
 import time
+import uuid
 
 import numpy as np
 
 from .population import EVO, Population, history
 
 INBOX = "inbox.jsonl"
+COUNTED_KEEP = 200          # the newest message ids the breeder remembers as counted (state.json "counted")
 
 
 # --- verdicts -----------------------------------------------------------------------------
@@ -32,9 +34,11 @@ def judge(gid: str, value: int, why: str = "", root=EVO):
 # --- the inbox: the breeder's messages as lines, for a breeder that isn't this process's -----
 # One JSON line per message, {"op", "id", ...}: the same five the live session puts on the
 # breeder's queue. A line without "op" is a vote (the first format). Unknown ops are skipped.
+# Each line carries its own message id ("mid"), made once, when the message is: a line sent again
+# (a push retried after a lost answer) has the same mid, and the breeder counts it only once.
 def inbox_line(m: tuple) -> str:
     op, gid = m[0], m[1]
-    d = {"op": op, "id": gid, "t": time.time()}
+    d = {"op": op, "id": gid, "t": time.time(), "mid": uuid.uuid4().hex[:12]}
     if op == "vote":
         d.update(value=int(m[2]), by=m[3] if len(m) > 3 else "user", why=m[4] if len(m) > 4 else "")
     elif op == "live":
@@ -83,9 +87,12 @@ def _age(p) -> tuple:
         return 0, p.name
 
 
-def take_inbox(root) -> list:
+def take_inbox(root, counted: list | None = None) -> list:
     """For the breeder: claim and return the pending lines as breeder messages: inbox.jsonl, and
-    the inbox-*.jsonl files the Mac's pushes leave (each arrives whole, so read and remove)."""
+    the inbox-*.jsonl files the Mac's pushes leave (each arrives whole, so read and remove).
+    counted: the breeder's list of message ids already counted (state.json "counted"). A line
+    whose mid is in it is left out, and each new mid joins it (the newest COUNTED_KEEP are kept),
+    so a message sent twice counts once. Lines without a mid (the older format) always count."""
     lines = []
     for p in sorted(root.glob("inbox-*.jsonl"), key=_age):
         try:
@@ -104,11 +111,20 @@ def take_inbox(root) -> list:
     out = []
     for ln in lines:
         try:
-            m = _message(json.loads(ln))
+            d = json.loads(ln)
+            m = _message(d)
         except (ValueError, KeyError, TypeError, AttributeError):
             continue
-        if m is not None:
-            out.append(m)
+        if m is None:
+            continue
+        mid = d.get("mid")
+        if counted is not None and mid:
+            if mid in counted:
+                continue                          # already counted: a resend
+            counted.append(mid)
+        out.append(m)
+    if counted is not None:
+        del counted[:-COUNTED_KEEP]
     return out
 
 

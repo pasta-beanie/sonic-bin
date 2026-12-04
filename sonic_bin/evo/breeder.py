@@ -270,7 +270,7 @@ def main(inq, outq, cfg: dict, root=None):
                     _handle(pop, m)
             except queue.Empty:
                 pass
-            for m in take_inbox(pop.root):              # votes and reports from elsewhere (evo/review.py)
+            for m in take_inbox(pop.root, pop.state.setdefault("counted", [])):   # from elsewhere (evo/review.py), once each
                 _handle(pop, m)
             # collect finished pre-listens
             for fut in [f for f in pending if f.done()]:

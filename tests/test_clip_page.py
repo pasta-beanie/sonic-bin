@@ -120,10 +120,13 @@ class TestNurseryRefill(unittest.TestCase):
             self.assertEqual(len(page), 3)                                  # topped up to the target
             self.assertFalse(set(page) & {"c00001", "c00002"})              # rated clips are gone
             self.assertFalse((self.page / "clips" / "c00001.mp3").exists())
-            self.assertEqual(take_inbox(self.root), [("vote", "c00001", 1, "user", "clip page")])   # skips teach nothing
+            counted = []                                                    # the breeder's, in state.json
+            self.assertEqual(take_inbox(self.root, counted), [("vote", "c00001", 1, "user", "clip page")])   # skips teach nothing
             again = C.refill(self.page, self.ratings, self.root, breeds=False, target=3)
             self.assertEqual((again["new_ratings"], again["added"]), (0, []))
             self.assertEqual(take_inbox(self.root), [])                     # never passed on twice
+            C.ingest(self.ratings, self.root)                               # a refill stopped before its ledger
+            self.assertEqual(take_inbox(self.root, counted), [])            # passes it on again: counted once
         self.assertEqual((self.root / "state.json").read_text(), self.state)       # the population is untouched
         self.assertEqual((self.root / "lineage.json").read_text(), self.lineage)
 

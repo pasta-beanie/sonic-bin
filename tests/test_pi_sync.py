@@ -96,15 +96,17 @@ class TestPiSync(unittest.TestCase):
         self.assertEqual([m[:2] for m in take_inbox(self.pi)],
                          [("vote", "c00001"), ("bookmark", "c00002"), ("vote", "c00002")])
 
-    def test_a_push_repeated_after_a_lost_answer_does_not_send_twice(self):
+    def test_a_vote_resent_after_a_lost_answer_counts_once(self):
         self.outbox(("vote", "c00001", 1, "user", ""), ("vote", "c00002", 1, "user", ""))
         self.lost.touch()                                                   # it arrived, but the Mac didn't hear so
         with self.assertRaises(PS.Failed):
             PS.push()
         self.assertTrue((self.mac / PS.SENDING).exists())
+        counted = []                                                        # the breeder's, in state.json
+        self.assertEqual(len(take_inbox(self.pi, counted)), 2)              # the breeder takes them at once ...
         self.lost.unlink()
-        self.assertEqual(PS.push(), "sent 2 message(s) to the Pi.")
-        self.assertEqual(len(take_inbox(self.pi)), 2)                       # not 4
+        self.assertEqual(PS.push(), "sent 2 message(s) to the Pi.")         # ... so the resend is a new file
+        self.assertEqual(take_inbox(self.pi, counted), [])                  # and counts for nothing
 
     # --- pull --------------------------------------------------------------------------------
     def test_pull_copies_the_population_and_nothing_else(self):
