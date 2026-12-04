@@ -125,6 +125,7 @@ class Session:
         self.evolve = piece == "evolve"
         self.evo = None
         self.nodes_evo = None          # the four-node mode's newcomers, from the same breeder
+        self._combo_i: dict = {}       # L: which saved combination each style is on
         if self.evolve:
             piece = self.setlist.names[0]              # placeholder until the first organism arrives
         start = piece or perf.get("start_piece") or self.setlist.names[0]
@@ -524,6 +525,59 @@ class Session:
             return
         if op == "style":
             log.info("nodes: style %s from the next 4-bar line", g.cycle_style())
+            if self.cfg.get("nodes", {}).get("favourite_with_style", False):
+                self.load_combo(g, newest=True)         # the style starts from its newest favourite
+        elif op == "save":
+            from .nodes import combos
+            path = combos.save(g)
+            g.combo = f"{g.style_name}/{path.stem}"
+            w = int(self.cfg.get("nodes", {}).get("combo_votes", combos.VOTES))
+            if self.nodes_evo is not None and w > 0:
+                self.nodes_evo.vote_combo(g, w)
+            log.info("nodes: saved %s (%d votes each for %s)", path, w if self.nodes_evo is not None else 0,
+                     ", ".join(g.nodes[r].gid for r in ("bass", "harmony", "melody", "texture")))
+        elif op == "load":
+            self.load_combo(g)
+
+    def load_combo(self, g, newest: bool = False):
+        """L: the newest saved combination in the style playing (or asked for), then each older
+        one, round and round. Its nodes are built here; the group plays them from the next 4-bar line."""
+        from .nodes import combos
+        from .nodes.group import NODES, load_genome
+        style = g.next_style or g.style_name
+        paths = combos.saved(style)
+        if not paths:
+            log.info("nodes: no saved combination in %s yet (S saves one)", style)
+            return
+        i = 0 if newest else (self._combo_i.get(style, -1) + 1) % len(paths)
+        self._combo_i[style] = i
+        try:
+            c = combos.load(paths[i])
+        except (OSError, ValueError) as ex:
+            log.warning("nodes: %s", ex)
+            return
+        built, info = {}, {}
+        for r in NODES:
+            gid = c["nodes"][r]
+            if gid == g.nodes[r].gid:
+                continue
+            try:
+                built[r] = (gid, g.spec.new_node(r, gid, load_genome(gid)))
+            except Exception as ex:                     # archived away, or no longer plays the part
+                log.warning("nodes: %s can't play %s (%s); the %s plays on", gid, r, ex, r)
+                continue
+            if self.nodes_evo is not None:
+                info[r] = self.nodes_evo.lineage_info(gid)
+        pulse = c["nodes"]["pulse"]
+        try:
+            for kind in {st["pulse"] for st in g.spec.styles.values()}:
+                g.spec.pulse_node(pulse, kind)          # every style's variant, built here
+        except Exception as ex:
+            log.warning("nodes: pulse %s can't play (%s); the pulse plays on", pulse, ex)
+            pulse = None
+        g.pending = {"style": c["style"], "bpm": c["bpm"], "chord": c["chord"], "nodes": built, "pulse": pulse,
+                     "info": info, "name": f"{style}/{paths[i].stem}"}
+        log.info("nodes: %s from the next 4-bar line (%d of %d in %s)", paths[i].name, i + 1, len(paths), style)
 
     @staticmethod
     def nodes_view(p):
@@ -821,7 +875,7 @@ def run(argv: list[str]) -> int:
     if sess.evo is not None:
         print("sonic-bin evolve — +: like   -: dislike   n: next   t: training   b: bookmark   0: back to bookmark   space: play/stop   p: panic   z/x: freeze/reset   c: TD loop   [ ]: coupling   esc/q: quit")
     elif sess.piece_name == "nodes":
-        print("sonic-bin nodes — y: next style   space: play/stop   p: panic   c: TD loop   [ ]: coupling   esc/q: quit")
+        print("sonic-bin nodes — y: next style   s: save this combination   l: load a saved one   space: play/stop   p: panic   c: TD loop   [ ]: coupling   esc/q: quit")
     else:
         print("sonic-bin — space: play/stop   p: panic   r: new seed   1-9: piece   arrows: section   a: auto-advance   z: freeze   x: reset   c: TD loop   [ ]: coupling   esc/q: quit")
     print(f"output: {sess.stream.device_name}  ({1000 * sess.stream.output_latency_samples / sess.sr:.1f} ms latency)")
@@ -872,6 +926,10 @@ def run(argv: list[str]) -> int:
                 sess.td_key("down" if k == "[" else "up")
             elif k == "y":
                 sess.nodes_key("style")
+            elif k == "s":
+                sess.nodes_key("save")
+            elif k == "l":
+                sess.nodes_key("load")
             now = time.time()
             if sess.gui is not None:
                 for cmd in sess.gui.commands():

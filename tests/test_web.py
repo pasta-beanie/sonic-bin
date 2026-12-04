@@ -57,6 +57,12 @@ class TestWebBridge(unittest.TestCase):
             self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "evo_rate", "value": bad}), h)[0], 400)
         self.assertEqual(list(self.b.commands()), [("evo_rate", 0.25)])
 
+    def test_style_save_and_load_reach_the_four_node_mode(self):
+        h = {"X-Sonicbin": "1"}
+        for cmd in ("style", "save", "load"):
+            self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": cmd}), h)[0], 204)
+        self.assertEqual(list(self.b.commands()), [("nodes", "style"), ("nodes", "save"), ("nodes", "load")])
+
     def test_the_stream_carries_the_status_and_every_onset_and_step(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
         s.sendall(f"GET /stream HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n\r\n".encode())

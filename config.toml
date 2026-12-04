@@ -84,6 +84,8 @@ donors = { pulse = "g02689", bass = "g00895", harmony = "g00945", melody = "g008
 gains_db = { pulse = 3.0, bass = 3.0, harmony = 0.0, melody = 2.0, texture = 3.0 }   # each node's level, dB
 evolution_rate = 0.5   # how long each organism lives: 0 = most of a set (~45 min), 1 = ~90 s; 0.5 = ~8 min (the page's slider moves it)
 evolve = true          # newcomers from evolve mode's breeder and population ([evolution] settings); false = everyone plays on
+combo_votes = 2        # S (or the page's save button) saves the four to evo/combos/<style>/; each gets this many votes (IDEAS 45)
+favourite_with_style = false   # true: Y also starts the next style from its newest saved combination (L does it by hand)
 # styles (stage 4): idm, ambient, chip; Y (page or terminal) moves to the next on a 4-bar line.
 # Each style is a block in sonic_bin/nodes/group.py STYLES; change any part of one here (IDEAS 41-43), e.g.
 # [nodes.styles.chip]

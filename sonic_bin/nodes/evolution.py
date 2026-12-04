@@ -88,6 +88,16 @@ class NodesEvolution(Evolution):
             if offer is not None:
                 g.offers[r] = offer
 
+    def vote_combo(self, g, weight: int) -> None:
+        """A saved combination: `weight` votes for each of the four (the breeder records them,
+        as it records evolve mode's + and -)."""
+        for r in NODES:
+            self.inq.put(("vote", g.nodes[r].gid, int(weight), "user", f"saved in a combination ({g.style_name})"))
+
+    def lineage_info(self, gid: str) -> dict:
+        lin = self._lineage().get(gid, {})
+        return {"parents": list(lin.get("parents", [])), "generation": lin.get("generation", 0)}
+
     def newcomer(self, g, r: str):
         """(id, node, info) for this part, or None if no living organism can play it differently."""
         st = self._state()

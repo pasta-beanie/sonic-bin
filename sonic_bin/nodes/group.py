@@ -375,6 +375,8 @@ class Group:
         self.style_name = spec.style
         self.style = spec.styles[spec.style]
         self.next_style = None                          # asked for (the window's Y key): starts on a 4-bar line
+        self.pending = None                             # a saved combination (L), built by the main thread: next 4-bar line
+        self.combo = None                               # the last combination saved or loaded, for the window
         self.chord_s = self.style["chord_s"] or spec.chord_s
         self.chord_i, self.chord_at = 0, 0
         self.score, self.parts, self.thr = 0.0, {}, 1.0
@@ -484,8 +486,10 @@ class Group:
             self.notes = [n for n in self.notes if n[0] >= start]
             self.score, self.parts = melodic_score([n for n in self.notes if n[0] < p.step], steps, start,
                                                    self.style["weights"])
-        if p.bar % 4 == 0 and self.next_style and p.bar > 0:
-            self._set_style(self.next_style)            # a 4-bar line: the style ...
+        if p.bar % 4 == 0 and p.bar > 0 and self.pending is not None:
+            self._load_combo(self.pending)              # a 4-bar line: a saved combination ...
+        elif p.bar % 4 == 0 and self.next_style and p.bar > 0:
+            self._set_style(self.next_style)            # ... or the style ...
         self.thr = threshold((p.now - self.chord_at) / p.sr, self.chord_s)
         if p.bar % 4 == 0:                              # ... the chord, the tempo
             if p.bar == 0:
@@ -534,6 +538,35 @@ class Group:
                 self.nodes[r].set_knob(self.views[r], self.knob[r])
         self.busy_window = []                           # the tempo rule starts listening afresh
         p._engine.events.emit((p.now, "style", name))
+
+    def _load_combo(self, c: dict) -> None:
+        """A saved combination plays from this bar line: its organisms, style, tempo and chord.
+        The main thread built its nodes and its pulse (every style's variant) beforehand."""
+        p = self.p
+        self.pending = None
+        for r, (gid, node) in c["nodes"].items():
+            old = self.nodes[r]
+            if gid == old.gid or node is None:
+                continue
+            self._fade(r)
+            self._arrive(r, gid, node, (c.get("info") or {}).get(r))
+            self.offers[r] = None
+            self.swaps.append((p.now, r, old.gid, gid, "loaded", list(self.info[r].get("parents", []))))
+            p._engine.events.emit((p.now, "swap", r, old.gid, gid, "loaded"))
+        style = c["style"] if c["style"] in self.spec.styles else self.style_name
+        pulse = c.get("pulse")
+        if pulse and pulse != self.nodes["pulse"].gid:
+            self._arrive("pulse", pulse, self.spec.pulse_node(pulse, self.spec.styles[style]["pulse"]))
+        if style != self.style_name:
+            self._set_style(style)
+        self.next_style = None
+        if c.get("bpm"):
+            lo, hi = self.style["bpm"]
+            p.set_bpm(min(hi, max(lo, float(c["bpm"]))))
+        self.chord_i, self.chord_at, self.thr = int(c.get("chord", 0)) % CYCLE, p.now, 1.0
+        self._chord(p)
+        self.combo = c.get("name")
+        p._engine.events.emit((p.now, "combo", c.get("name"), style))
 
     def _chord(self, p) -> None:
         self.chords = (self.chords + [(p.now, self.chord_i)])[-12:]
@@ -650,6 +683,7 @@ class Group:
                       for r in NODES},
             "rate": round(self.rate, 3), "life_range": list(LIFE_BARS), "breeder": self.breeder,
             "style": self.style_name, "styles": list(STYLE_ORDER), "next_style": self.next_style,
+            "combo": self.combo, "pending": (self.pending or {}).get("name"),
             "motion": {k: round(v, 3) for k, v in self.motion.items()},
             "chord": [self.chord_i, self.spec.harmony.name(self.chord_i), self.spec.harmony.chords[self.chord_i % CYCLE][1]],
             "score": round(self.score, 3), "thr": round(min(1.0, self.thr), 3),
@@ -738,6 +772,7 @@ def build_group(donors: dict, style: str = "idm", gains_db: dict | None = None, 
     def blocks_gain(kind):
         return next((st["gains_db"].get("pulse", 0.0) for st in blocks.values() if st["pulse"] == kind), 0.0)
     spec.pulse_node = pulse_node
+    spec._pulse_cache = pulses                          # (id, kind) -> Node: built off the audio thread
     spec.new_node = lambda r, gid, g: Node(r, gid, g, spec.bpm, spec.steps, float(gains_db.get(r, 0.0)), tune)
     for r in ROLES:                                     # every candidate is built now, off the audio thread
         for gid in spec.candidates[r]:
