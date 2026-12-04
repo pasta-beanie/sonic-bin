@@ -13,7 +13,7 @@ Design (agreed with Ben, 4 December):
 ## Rules for every block
 
 - Each block ends with the test suite passing and one commit, with the usual attribution.
-- Blocks marked **Pi** are done in Claude Code on the Pi (VS Code Remote-SSH, user `bencpi`). Blocks marked **Mac** are done on the Mac.
+- Blocks marked **Pi** run on the Pi but are done from the Mac over SSH (`ssh bencpi@raspberrypi.local`, key login). Claude Code on the Mac runs the commands there. Code changes are made in the Mac's repo, pushed, and pulled on the Pi, so there is one copy of the code. Long runs are started on the Pi in the background, so they carry on if the Mac sleeps. Blocks marked **Mac** are done on the Mac.
 - Use Ears for every claim about the sound. Put numbers in the report, not adjectives.
 - Delete nothing in `evo/`, `td/`, `renders/` or `collab-notes/`.
 - **Taste calls:** use a sensible default, put it in `config.toml`, and log it in `IDEAS.md` as `open (taste)`.
