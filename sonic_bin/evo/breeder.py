@@ -23,6 +23,7 @@ from .review import take_inbox
 DEFAULTS = {"population": 16, "min_fitness": 0.3, "interval_s": 2.0, "duty": 0.5, "max_disk_mb": 300.0,
             "crossover": 0.35, "tournament": 3, "seed": 1, "prelisten_s": 40.0, "quick_s": 8.0, "workers": 2,
             "fresh_blood_every": 50}
+FOSSIL_EVERY = 50   # births between moves of what's out of play to the fossil record (block 5b)
 FAST = {"workers": 3, "duty": 0.7, "interval_s": 1.0, "prelisten_s": 30.0, "quick_s": 6.0, "lifetime_bars": 16}
 
 
@@ -246,6 +247,7 @@ def main(inq, outq, cfg: dict, root=None):
     seed_population(pop, pop.root / "founders", put, c["prelisten_s"])
     put(("ready",))
     reseed_niches(pop, pop.root / "founders", put, c["prelisten_s"])
+    pop.fossilise()                                 # block 5b: what's out of play leaves the record
     rng = np.random.default_rng([int(c["seed"]), pop.state["counter"]])
     workers = max(1, int(c.get("workers", 2)))
     pool = ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn"), initializer=_helper_init,
@@ -277,6 +279,8 @@ def main(inq, outq, cfg: dict, root=None):
                     F = fut.result()
                     res = accept_child(pop, child, parents, notes, F, c, _protected(pop))
                     put(("born",) + res)
+                    if pop.state["births"] % FOSSIL_EVERY == 0:
+                        pop.fossilise()
                 except Exception as ex:                       # never let one child stop breeding
                     put(("log", f"breeding error: {type(ex).__name__}: {ex}"))
             now = time.time()
@@ -295,7 +299,7 @@ def main(inq, outq, cfg: dict, root=None):
                         fut = pool.submit(evaluate_staged, made[0], c.get("quick_s", 8.0), c["prelisten_s"],
                                           c["min_fitness"], c["duty"])
                         pending[fut] = made
-                        pop.save()                           # the id counter moved on
+                        pop.save_state()                     # the id counter moved on
                     next_t = now + c["interval_s"]
             if os.name != "nt" and os.getppid() == 1:
                 return

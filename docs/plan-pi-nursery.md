@@ -155,6 +155,22 @@ Tests: push survives a failed ssh (lines kept), a second push doesn't send twice
 - **status** also shows the Pi's temperature, since it has no cooling.
 - In the tests the "Pi" is a folder on the Mac reached through a stand-in ssh, so the real rsync and shell commands run.
 
+## Block 5b (code in the repo): the fossil record
+
+Added 4 December (Ben's choice), after block 2 found that `lineage.json` grows about 1 KB per birth and is rewritten at least twice per birth. Real evolution keeps no record of the dead: the living carry their history. So:
+
+1. **`lineage.json` keeps only what's in play:** the living, bookmarks, the one playing, founders, anything voted on or played live, and the newest 200 births. Evolve mode's record: 470 of 4,470 entries, 0.5 MB instead of 4.2 MB.
+2. **Everything else becomes a fossil.** Every 50 births (and at the breeder's start), the breeder appends the leavers once to `fossils/<year-month>.jsonl`, and only then rewrites `lineage.json` without them. Never rewritten, never deleted. A crash in between leaves an entry in both files, never in neither.
+3. **Each entry carries its founder lines** (`roots`, set at birth from its parents, like mitochondrial DNA). The family cap and the return of extinct founders used ancestry only for this. The first split computes them for every entry from the full record.
+4. **A late vote, report or bookmark on a fossil** brings its entry back into `lineage.json` first (searching the newest month first), then counts.
+5. **Readers that want all of history** read both (`population.history`): the review report, the donor pools, the four-node window's family line for donors. The TouchDesigner tree shows what's in play, which is already its recent slice. `pi_sync pull` copies `fossils/` too.
+6. **The nursery's own disk limit:** `[nursery] max_disk_mb = 20000`. The dead organisms' genomes in `archive/` still grow about 2 GB a year (written once each); the 4 GB free-space stop still guards the card.
+7. The save after a new id is taken writes only `state.json`.
+
+Tests: every entry is in exactly one file after a split (or both, after a simulated crash); a vote on a fossil counts and brings it back; stored founder lines equal the old ancestor walk on evolve mode's real record; breeding continues across a split (ids and generations); `history` returns every entry once.
+
+*Done 4 December (`tests/test_fossils.py`):* on a copy of evolve mode's real record the first split moved 4,000 of its 4,470 entries to the fossils; the founder lines stored for all 4,470 equal the old ancestor walk. In a 400-birth run with a split every 50, the record in play never held more than 219 entries. The real record test skips on the Pi, where evolve mode's record doesn't exist (it isn't in git).
+
 ## Block 6 (Mac, code in the repo): play from the Pi
 
 `[nodes] breeder = "pi"` (alternative `"local"`, today's behaviour):

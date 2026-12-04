@@ -189,6 +189,8 @@ def main(argv=None):
         print(msg[0].upper() + msg[1:] + ".")
         return 1
     cfg = {**conf.get("evolution", {}), "workers": workers, "duty": duty, "mode": "normal"}
+    if forever:                                       # the nursery's own limit (block 5b)
+        cfg["max_disk_mb"] = float(N.get("max_disk_mb", 20000.0))
     pop = Population(root)
     start = diversity(pop)
     say(f"start: {'forever' if forever else f'{args.hours:g} h'}, {workers} helpers at duty {duty:g}, "

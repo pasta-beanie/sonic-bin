@@ -121,6 +121,7 @@ checkpoint_h = 24      # a copy of the population once a day (nothing is deleted
 pause_c = 80           # no new offspring above this temperature (°C) ...
 resume_c = 70          # ... until it is back below this
 min_free_gb = 4        # a stop rule: never breed into a nearly full SD card
+max_disk_mb = 20000    # breeding pauses past this; the archive grows ~2 GB a year (block 5b), [evolution]'s 300 is for the Mac
 ntfy_topic = ""        # --notify: an ntfy.sh topic; anyone who knows it reads the notices, so an unguessable one; "" sends nothing
 host = "bencpi@raspberrypi.local"   # the Mac's sync (block 5)
 path = "~/sonic-bin"

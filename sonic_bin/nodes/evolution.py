@@ -28,7 +28,7 @@ from pathlib import Path
 
 from ..evo import genome as G
 from ..evo.live import Evolution
-from ..evo.population import EVO, Population, read_json
+from ..evo.population import EVO, Population, history, read_json
 from ..evo.review import INBOX
 from .group import NODES, load_genome, node_genome, role_layers
 from .styles import fits, fits_style, tags as style_tags
@@ -160,7 +160,7 @@ class NodesEvolution(Evolution):
         """Parents and generation for the window; organisms from evo/ (the donors, and the
         style's founders) show their family there."""
         if self._main_lin is None:
-            self._main_lin = read_json(self.main_root / "lineage.json", {})
+            self._main_lin = history(self.main_root)          # donors may be fossils there
         lin = self._main_lin.get(gid) or self._lineage().get(gid, {})
         return {"parents": list(lin.get("parents", [])), "generation": lin.get("generation", 0)}
 

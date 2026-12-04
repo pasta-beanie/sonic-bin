@@ -844,10 +844,8 @@ def _votes() -> dict:
 def pools(top: int = 8) -> dict:
     """For each role: the organisms that have it, those you liked first, then by their last
     pre-listen fitness. [(id, liked, fitness, what it plays in that role)]"""
-    try:
-        lin = json.loads((EVO / "lineage.json").read_text())
-    except (OSError, ValueError):
-        lin = {}
+    from ..evo.population import history
+    lin = history(EVO)                                  # the fossils too: most donors' records are there
     votes = _votes()
     seen, out = set(), {r: [] for r in ROLES}
     for folder in ("genomes", "bookmarks", "archive"):

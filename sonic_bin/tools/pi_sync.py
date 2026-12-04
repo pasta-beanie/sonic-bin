@@ -7,7 +7,7 @@
 Where: config.toml [nursery] (host, path, root). If the Pi can't be reached, each command says
 so in one line and changes nothing: sonic-bin keeps playing the last copy.
 
-pull copies genomes/, bookmarks/, founders/, state.json, lineage.json and taste.md, never
+pull copies genomes/, bookmarks/, founders/, fossils/, state.json, lineage.json and taste.md, never
 snapshots/. rsync writes every file under a temporary name and moves them all into place at the
 end (--delay-updates), so a sonic-bin that's playing never reads half a file. Nothing on the Mac
 is deleted.
@@ -29,7 +29,7 @@ from ..config import ROOT, load
 
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
 TIMEOUT_S = 300
-PULL = ["genomes/", "bookmarks/", "founders/", "state.json", "lineage.json", "taste.md"]
+PULL = ["genomes/", "bookmarks/", "founders/", "fossils/", "state.json", "lineage.json", "taste.md"]
 OUTBOX, SENDING = "outbox.jsonl", "outbox.sending"
 SEP = "==sonic-bin=="
 

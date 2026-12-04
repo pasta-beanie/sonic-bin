@@ -17,7 +17,7 @@ import time
 
 import numpy as np
 
-from .population import EVO, Population
+from .population import EVO, Population, history
 
 INBOX = "inbox.jsonl"
 
@@ -106,7 +106,7 @@ def _pre(L):
 
 def report(root=EVO, listen: int = 2, seconds: float = 60.0) -> str:
     pop = Population(root)
-    lin, st = pop.lineage, pop.state
+    lin, st = history(root), pop.state                 # the fossils too: births since the last review
     rs_path = root / "reviews" / "last.json"
     since = json.loads(rs_path.read_text())["t"] if rs_path.exists() else 0.0
     now = time.time()

@@ -33,7 +33,7 @@ DEFAULTS: dict = {
     "gui": {"enabled": True, "fullscreen": False, "width": 1280, "height": 720, "fps": 60, "accent": ""},
     "web": {"port": 8765, "open_browser": True, "quit_when_closed": True},
     "nursery": {"root": "evo/styles/chip", "workers": 2, "duty": 0.5, "checkpoint_h": 24.0, "pause_c": 80.0,
-                "resume_c": 70.0, "min_free_gb": 4.0, "ntfy_topic": "", "host": "bencpi@raspberrypi.local",
+                "resume_c": 70.0, "min_free_gb": 4.0, "max_disk_mb": 20000.0, "ntfy_topic": "", "host": "bencpi@raspberrypi.local",
                 "path": "~/sonic-bin"},
     "performance": {"start_piece": "", "autoplay": True, "auto_advance": False},
 }

@@ -94,7 +94,7 @@ def make(out: Path, n: int = 60, only: list | None = None, exclude=(), write_lis
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(wav), "-b:a", "128k",
                         str(out / "clips" / f"{gid}.mp3")], check=True)
         wav.unlink()
-        items.append({"id": gid, "gen": pop.lineage[gid].get("generation", 0), "bpm": round(v["bpm"]),
+        items.append({"id": gid, "gen": pop.lineage.get(gid, {}).get("generation", 0), "bpm": round(v["bpm"]),
                       "layers": len(v["layer"]), "from_s": round(t0, 1)})
         print(len(items), gid, f"from {t0:.1f} s", file=sys.stderr, flush=True)
     if write_list:

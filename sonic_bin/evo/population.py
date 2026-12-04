@@ -4,7 +4,9 @@
   evo/genomes/<id>.toml    living genomes (at most POP_MAX)
   evo/archive/<id>.toml    every genome that left the population, rejected or retired: never deleted
   evo/bookmarks/<id>.toml  permanent copies of bookmarked genomes (B)
-  evo/lineage.json         every genome ever: parents, mutations, generation, fitness history, status
+  evo/lineage.json         the genomes in play: parents, mutations, generation, fitness history, status
+  evo/fossils/<month>.jsonl  every other genome that ever lived, one line each, written once (block 5b
+                           of docs/plan-pi-nursery.md); history() reads both
   evo/state.json           counter, living, bookmarks, playing, votes, unhealthy
 """
 from __future__ import annotations
@@ -43,6 +45,25 @@ def read_json(path: Path, default):
         return json.loads(path.read_text())
     except (OSError, ValueError):
         return default
+
+
+def history(root: Path = EVO) -> dict:
+    """Every organism that ever lived: the fossils (oldest month first, a later line wins), then
+    the record in play, which wins over both. For readers; the breeder keeps only what's in play."""
+    out = {}
+    for p in sorted((Path(root) / "fossils").glob("*.jsonl")):
+        try:
+            text = p.read_text()
+        except OSError:
+            continue
+        for ln in text.splitlines():
+            try:
+                d = json.loads(ln)
+                out[d.pop("id")] = d
+            except (ValueError, KeyError, AttributeError):
+                continue
+    out.update(read_json(Path(root) / "lineage.json", {}))
+    return out
 
 
 def score(L: dict | None, state: dict, gid: str) -> float:
@@ -94,6 +115,65 @@ class Population:
         _write_json(self.lineage_path, self.lineage)
         _write_json(self.state_path, self.state)
 
+    def save_state(self):
+        """Only state.json: when nothing in the record changed (a new id was taken)."""
+        _write_json(self.state_path, self.state)
+
+    # --- the fossil record (block 5b): what's not in play leaves lineage.json, written once ------
+    RECENT = 200                # the newest births stay in play (reviews, clips, the tree look there)
+
+    def in_play(self) -> set:
+        st = self.state
+        keep = set(st["living"]) | set(st.get("bookmarks", [])) | set(st.get("votes", {})) | {st.get("playing")}
+        for gid, L in self.lineage.items():
+            if not L.get("parents") or L.get("bookmarked") or any(f["kind"] in ("vote", "live") for f in L["fitness"]):
+                keep.add(gid)
+        newest = sorted(self.lineage, key=lambda g: self.lineage[g].get("born", 0), reverse=True)
+        return keep | set(newest[:self.RECENT])
+
+    def fossilise(self) -> int:
+        """Move what's out of play to fossils/<year-month>.jsonl and save. The fossils are written
+        (and synced) first, so a crash in between leaves an entry in both files, never in neither."""
+        for gid in self.lineage:                         # the first split: founder lines from the full record
+            self.founder_roots(gid)
+        keep = self.in_play()
+        leave = [g for g in self.lineage if g not in keep]
+        if not leave:
+            return 0
+        path = self.root / "fossils" / f"{time.strftime('%Y-%m')}.jsonl"
+        path.parent.mkdir(exist_ok=True)
+        with open(path, "a") as f:
+            for g in leave:
+                f.write(json.dumps({"id": g, **self.lineage[g]}) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        for g in leave:
+            del self.lineage[g]
+        self.save()
+        return len(leave)
+
+    def revive(self, gid: str) -> dict | None:
+        """Bring a fossil's entry back into the record in play (a late vote, report or bookmark)."""
+        found, head = None, f'{{"id": "{gid}"'
+        for p in sorted((self.root / "fossils").glob("*.jsonl"), reverse=True):
+            try:
+                text = p.read_text()
+            except OSError:
+                continue
+            for ln in text.splitlines():
+                if ln.startswith(head):
+                    try:
+                        found = json.loads(ln)                # the last line for it wins
+                    except ValueError:
+                        pass
+            if found:
+                break
+        if found is None:
+            return None
+        found.pop("id", None)
+        self.lineage[gid] = found
+        return found
+
     def genome(self, gid: str) -> dict:
         for d in (self.living_dir, self.bookmark_dir, self.archive_dir, self.root / "founders"):
             p = d / f"{gid}.toml"
@@ -118,8 +198,10 @@ class Population:
 
     # --- membership ---------------------------------------------------------------------
     def record(self, g: dict, parents, mutations, fitness: dict, status: str):
+        roots = set().union(*(self.founder_roots(p) for p in parents)) if parents else {g["id"]}
         self.lineage[g["id"]] = {
-            "parents": list(parents), "mutations": list(mutations), "generation": int(g.get("generation", 0)),
+            "parents": list(parents), "roots": sorted(roots), "mutations": list(mutations),
+            "generation": int(g.get("generation", 0)),
             "born": time.time(), "status": status, "describe": G.describe(g),
             "fitness": [{"t": time.time(), "kind": "prelisten", "value": fitness.get("total", 0.0),
                          "components": fitness.get("components", {}), "descriptors": fitness.get("descriptors", {}),
@@ -199,16 +281,27 @@ class Population:
         return self.shared_fitness(gid) * factor(self, gid)
 
     def founder_roots(self, gid: str) -> set:
+        """The founder lines an organism descends from. Stored in its entry (`roots`) since block
+        5b; an older entry's are found by walking its ancestors once, then stored."""
+        L = self.lineage.get(gid)
+        if L is not None and "roots" in L:
+            return set(L["roots"])
         seen, stack, roots = set(), [gid], set()
         while stack:
             g = stack.pop()
             if g in seen:
                 continue
             seen.add(g)
-            ps = self.lineage.get(g, {}).get("parents", [])
+            A = self.lineage.get(g, {})
+            if "roots" in A:
+                roots |= set(A["roots"])
+                continue
+            ps = A.get("parents", [])
             if not ps:
                 roots.add(g)
             stack += ps
+        if L is not None:
+            L["roots"] = sorted(roots)
         return roots
 
     def healthy_living(self) -> list[str]:
@@ -225,7 +318,7 @@ class Population:
         return out
 
     def add_fitness(self, gid: str, kind: str, value: float, **extra):
-        L = self.lineage.get(gid)
+        L = self.lineage.get(gid) or self.revive(gid)
         if L is not None:
             L["fitness"].append({"t": time.time(), "kind": kind, "value": value, **extra})
 
@@ -237,7 +330,7 @@ class Population:
         G.save(g, self.bookmark_dir / f"{gid}.toml")
         if gid not in self.state["bookmarks"]:
             self.state["bookmarks"].append(gid)
-        if gid in self.lineage:
+        if gid in self.lineage or self.revive(gid):
             self.lineage[gid]["bookmarked"] = True
 
     # --- niches (light quality-diversity, plan 2 December step 4) --------------------------------

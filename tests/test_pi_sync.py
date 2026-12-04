@@ -34,7 +34,7 @@ class TestPiSync(unittest.TestCase):
         self.repo = self.tmp / "pi" / "sonic-bin"
         self.pi = self.repo / "evo" / "styles" / "chip"
         self.mac = self.tmp / "mac" / "chip"
-        for d in ("genomes", "archive", "bookmarks", "founders", "snapshots/overnight-x", "reviews"):
+        for d in ("genomes", "archive", "bookmarks", "founders", "fossils", "snapshots/overnight-x", "reviews"):
             (self.pi / d).mkdir(parents=True)
         (self.repo / "logs").mkdir()
         (self.repo / "logs" / "overnight.log").write_text("13:40 born c00093\n13:41 born c00094: living\n")
@@ -55,6 +55,7 @@ class TestPiSync(unittest.TestCase):
         (self.pi / "archive" / "c00000.toml").write_text('id = "c00000"\n')
         (self.pi / "snapshots" / "overnight-x" / "state.json").write_text("{}")
         (self.pi / "founders" / "chip.toml").write_text("founder\n")
+        (self.pi / "fossils" / "2026-12.jsonl").write_text('{"id": "c00000", "parents": []}\n')
         (self.pi / "inbox.jsonl").write_text("")
         (self.pi / "state.json").write_text(json.dumps({"births": births, "living": list(living)}))
         (self.pi / "lineage.json").write_text(json.dumps({g: {} for g in living}))
@@ -112,7 +113,7 @@ class TestPiSync(unittest.TestCase):
         (self.mac / "state.json").write_text(json.dumps({"births": 92, "living": []}))
         self.assertEqual(PS.pull(), "pulled from the Pi: 8 births since the last pull, 2 living.")
         self.assertEqual(self.files(self.mac),
-                         ["founders/chip.toml", "genomes/c00001.toml", "genomes/c00002.toml",
+                         ["fossils/2026-12.jsonl", "founders/chip.toml", "genomes/c00001.toml", "genomes/c00002.toml",
                           "lineage.json", "outbox.jsonl", "state.json", "taste.md"])   # no partial or hidden files
         self.assertEqual((self.mac / "state.json").read_text(), (self.pi / "state.json").read_text())
         PS.pull(everything=True)
