@@ -2,8 +2,9 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<!-- The clip page on the Pi (docs/plan-pi-nursery.md, block 7), served by deploy/clip_server.py on the
-     home network. The same page as the clip artifact, but ratings go to the Pi (POST rate). -->
+<!-- The clip page on the Pi (docs/plan-pi-nursery.md, block 7), served by sonic_bin/evo/clip_server.py on the
+     home network: listen, then like, dislike or skip. Each rating shows how far it got: saved on the Pi,
+     sent to the nursery, counted by it (status.json, asked every 10 s). -->
 <title>sonic-bin Training Clips</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
@@ -21,12 +22,12 @@ body { font-family: var(--mono); font-size: 15px; min-height: 100%; }
 header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap;
   border-bottom: 1px solid var(--line); padding-bottom: 12px; }
 .brand { letter-spacing: .08em; font-weight: 500; }
-.count { color: var(--dim); font-variant-numeric: tabular-nums; font-size: 13px; }
-.label { color: var(--dim); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
-.org { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.small { color: var(--dim); font-variant-numeric: tabular-nums; font-size: 13px; }
+.small.warn { color: var(--fg); }
+.org { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .id { font-size: clamp(40px, 13vw, 64px); font-weight: 500; line-height: 1; }
-.meta { color: #cfcfcf; font-size: 14px; }
-.state { font-size: 13px; color: var(--dim); min-height: 1.3em; }
+.state { font-size: 14px; color: var(--dim); min-height: 1.3em; }
+.state.counted { color: var(--fg); }
 .player { display: flex; align-items: center; gap: 16px; }
 .play { flex: none; width: 64px; height: 64px; border-radius: 50%; border: 1px solid var(--fg); background: transparent;
   color: var(--fg); font: inherit; font-size: 20px; cursor: pointer; }
@@ -41,35 +42,25 @@ header { display: flex; justify-content: space-between; align-items: baseline; g
 .vote button b { font-size: 26px; font-weight: 400; line-height: 1; }
 .vote button.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 .vote button:active { background: #222; }
+.vote button:disabled { cursor: default; opacity: .4; }
+.vote button.on:disabled { opacity: 1; }
 button:focus-visible { outline: 1px dashed var(--fg); outline-offset: 3px; }
-.nav { display: flex; justify-content: space-between; gap: 12px; }
+.nav { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .nav button { background: none; border: 0; color: var(--dim); font: inherit; font-size: 13px; cursor: pointer; padding: 6px 0; }
 .nav button:disabled { color: var(--faint); cursor: default; }
-.dots { display: flex; flex-wrap: wrap; gap: 4px; }
-.dots span { width: 8px; height: 8px; border: 1px solid var(--faint); }
-.dots span.l { background: var(--fg); border-color: var(--fg); }
-.dots span.d { border-color: var(--dim); background: repeating-linear-gradient(45deg, var(--dim) 0 1px, transparent 1px 3px); }
-.dots span.s { border-color: var(--dim); }
-.dots span.cur { outline: 1px solid var(--fg); outline-offset: 1px; }
 .note { color: var(--dim); font-size: 13px; line-height: 1.55; border-top: 1px solid var(--faint); padding-top: 14px; }
 .done { border: 1px solid var(--line); padding: 18px; line-height: 1.6; }
-.keys { color: var(--faint); font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
-
 <div class="wrap">
   <header>
     <span class="brand">SONIC-BIN · TRAINING CLIPS</span>
-    <span class="count" id="count">loading…</span>
+    <span class="small" id="nursery"></span>
   </header>
-
   <section class="org" aria-live="polite">
-    <span class="label">organism</span>
     <span class="id" id="oid">—</span>
-    <span class="meta" id="meta">20-second clips from the start of each turn, every one with the beat backbone</span>
     <span class="state" id="state"></span>
   </section>
-
   <section class="player">
     <button class="play" id="play" aria-label="Play">▶</button>
     <div class="track">
@@ -77,64 +68,58 @@ button:focus-visible { outline: 1px dashed var(--fg); outline-offset: 3px; }
       <span class="time" id="time">0:00 / 0:20</span>
     </div>
   </section>
-
   <section class="vote" id="vote">
     <button id="down" data-v="-1"><b>−</b>Dislike</button>
     <button id="skip" data-v="0"><b>N</b>Skip</button>
     <button id="up" data-v="1"><b>+</b>Like</button>
   </section>
-
   <section class="nav">
-    <button id="prev">← previous</button>
-    <button id="next">next →</button>
+    <button id="prev">← back</button>
+    <span class="small" id="count">loading…</span>
   </section>
-
-  <div class="dots" id="dots" aria-hidden="true"></div>
-
-  <div class="done" id="done" hidden>All clips here are rated. Every two hours the Pi gives your ratings to the breeder as your votes, and fresh clips replace the rated ones. Likes and dislikes count like the + and − keys; skips count for nothing.</div>
-
-  <p class="note">Tap a rating and the next clip plays. Every two hours the Pi collects the rated clips and puts new ones in their place. Skip means "no opinion" and teaches nothing. You can go back and change a rating; the last one counts.
-  <br><span class="keys">keys: space play · + like · − dislike · n skip · ← →</span></p>
+  <div class="done" id="done" hidden>All rated. New clips arrive every two hours.</div>
+  <p class="note">A rating goes to the nursery about <span id="grace">2</span> min after you give it; until then you can go back and change it. Skip teaches nothing.</p>
 </div>
-
 <audio id="audio" preload="auto"></audio>
-
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
   const audio = $("audio");
-  let clips = [], ratings = {}, idx = 0, saveOk = true, started = false;
-
+  let clips = [], ratings = {}, idx = 0, reached = true, nursery = null, grace = 2;
+  const posting = new Set();                       // ratings on their way: the Pi's answer doesn't know them yet
   const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-
+  const locked = (r) => r !== undefined && (r.state === "sent" || r.state === "counted");
   function firstUnrated() {
     const i = clips.findIndex((c) => !(c.id in ratings));
     return i < 0 ? clips.length - 1 : i;
   }
-
-  function render() {
-    if (!clips.length) return;
-    const c = clips[idx];
-    $("oid").textContent = c.id;
-    $("meta").textContent = `generation ${c.gen} · ${c.bpm} bpm · ${c.layers} layers · clip ${idx + 1} of ${clips.length}`;
-    const r = ratings[c.id];
-    for (const b of $("vote").querySelectorAll("button")) b.classList.toggle("on", r !== undefined && Number(b.dataset.v) === r.v);
-    $("state").textContent = r === undefined ? "" : r.v > 0 ? "rated: like" : r.v < 0 ? "rated: dislike" : "skipped";
-    const vals = clips.map((c) => ratings[c.id]).filter(Boolean);
-    const n = (v) => vals.filter((x) => x.v === v).length;
-    $("count").textContent = `${vals.length} / ${clips.length} rated · ${n(1)} + · ${n(-1)} − · ${n(0)} skipped`;
-    $("prev").disabled = idx === 0;
-    $("next").disabled = idx === clips.length - 1;
-    $("done").hidden = vals.length < clips.length;
-    const dots = $("dots");
-    if (dots.children.length !== clips.length) dots.replaceChildren(...clips.map(() => document.createElement("span")));
-    clips.forEach((cl, i) => {
-      const x = ratings[cl.id], el = dots.children[i];
-      el.className = (x === undefined ? "" : x.v > 0 ? "l" : x.v < 0 ? "d" : "s") + (i === idx ? " cur" : "");
-    });
-    if (!saveOk) $("state").textContent += (r === undefined ? "" : " · ") + "not saved: the Pi can't be reached";
+  function stateText(r) {
+    if (r === undefined) return "";
+    if (r.v === 0) return "skipped: teaches nothing";
+    const w = r.v > 0 ? "liked" : "disliked";
+    if (r.state === "counted") return `${w} · counted by the nursery ✓`;
+    if (r.state === "sent") return `${w} · sent to the nursery, not counted yet`;
+    return `${w} · saved, goes to the nursery in about ${grace} min`;
   }
-
+  function render() {
+    $("nursery").textContent = !reached ? "the Pi can't be reached" : nursery === "running" ? "nursery: running"
+      : nursery ? "nursery: stopped, ratings wait" : "";
+    $("nursery").classList.toggle("warn", !reached || (!!nursery && nursery !== "running"));
+    $("grace").textContent = grace;
+    if (!clips.length) return;
+    const c = clips[idx], r = ratings[c.id];
+    $("oid").textContent = c.id;
+    for (const b of $("vote").querySelectorAll("button")) {
+      b.classList.toggle("on", r !== undefined && Number(b.dataset.v) === r.v);
+      b.disabled = locked(r);
+    }
+    $("state").textContent = stateText(r);
+    $("state").classList.toggle("counted", r !== undefined && r.state === "counted");
+    const n = clips.filter((x) => x.id in ratings).length;
+    $("count").textContent = `${n} of ${clips.length} rated`;
+    $("prev").disabled = idx === 0;
+    $("done").hidden = n < clips.length;
+  }
   function load(i, autoplay) {
     idx = Math.max(0, Math.min(clips.length - 1, i));
     audio.src = `clips/${clips[idx].id}.mp3`;
@@ -143,24 +128,35 @@ button:focus-visible { outline: 1px dashed var(--fg); outline-offset: 3px; }
     render();
     if (autoplay) audio.play().catch(() => {});
   }
-
+  function refresh() {                             // the Pi's word on every rating, and the nursery
+    return fetch("status.json").then((r) => r.json()).then((s) => {
+      const mine = {};
+      for (const id of posting) if (ratings[id]) mine[id] = ratings[id];
+      ratings = { ...s.ratings, ...mine };
+      nursery = s.nursery;
+      grace = s.grace_min ?? grace;
+      reached = true;
+      render();
+    }).catch(() => { reached = false; render(); });
+  }
   async function rate(v) {
     const c = clips[idx];
-    ratings[c.id] = { v, t: Date.now() };
+    if (locked(ratings[c.id])) return;
+    ratings[c.id] = { v, t: Date.now(), state: "saved" };
+    posting.add(c.id);
     render();
     try {
       const r = await fetch("rate", { method: "POST", headers: { "Content-Type": "application/json" },
                                       body: JSON.stringify({ id: c.id, v }) });
-      if (!r.ok) throw new Error(r.status);
-      if (!saveOk) { saveOk = true; render(); }
-    } catch (e) { saveOk = false; render(); }
+      if (!r.ok && r.status !== 409) throw new Error(r.status);   // 409: already sent, the Pi's word stands
+    } catch (e) { reached = false; }
+    posting.delete(c.id);
+    refresh();
     if (idx < clips.length - 1) load(idx + 1, true);
     else { audio.pause(); render(); }
   }
-
   $("play").addEventListener("click", () => {
     if (!clips.length) return;
-    started = true;
     if (audio.paused) audio.play().catch(() => {}); else audio.pause();
   });
   audio.addEventListener("play", () => { $("play").textContent = "❚❚"; $("play").setAttribute("aria-label", "Pause"); });
@@ -173,10 +169,9 @@ button:focus-visible { outline: 1px dashed var(--fg); outline-offset: 3px; }
   });
   $("vote").addEventListener("click", (e) => {
     const b = e.target.closest("button");
-    if (b && clips.length) rate(Number(b.dataset.v));
+    if (b && !b.disabled && clips.length) rate(Number(b.dataset.v));
   });
   $("prev").addEventListener("click", () => load(idx - 1, !audio.paused));
-  $("next").addEventListener("click", () => load(idx + 1, !audio.paused));
   document.addEventListener("keydown", (e) => {
     if (!clips.length || e.metaKey || e.ctrlKey) return;
     if (e.key === " ") { e.preventDefault(); $("play").click(); }
@@ -184,18 +179,12 @@ button:focus-visible { outline: 1px dashed var(--fg); outline-offset: 3px; }
     else if (e.key === "-") rate(-1);
     else if (e.key === "n" || e.key === "N") rate(0);
     else if (e.key === "ArrowLeft") load(idx - 1, !audio.paused);
-    else if (e.key === "ArrowRight") load(idx + 1, !audio.paused);
   });
-
-  fetch("clips.json").then((r) => r.json()).then((list) => {
+  Promise.all([fetch("clips.json").then((r) => r.json()), refresh()]).then(([list]) => {
     clips = list;
-    load(Object.keys(ratings).length ? firstUnrated() : 0, false);
-    $("count").textContent = `0 / ${clips.length} rated`;
+    if (clips.length) load(firstUnrated(), false);
+    else $("count").textContent = "no clips yet: new ones arrive every two hours";
   }).catch(() => { $("count").textContent = "clips could not be loaded"; });
-
-  fetch("ratings.json").then((r) => r.json()).then((saved) => {     // ratings already on the Pi
-    ratings = saved;
-    if (clips.length && !started) load(firstUnrated(), false); else render();
-  }).catch(() => { saveOk = false; render(); });
+  setInterval(refresh, 10000);
 })();
 </script>

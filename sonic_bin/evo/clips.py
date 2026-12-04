@@ -10,7 +10,9 @@
                                                  ones; prints what changed as JSON (for the republish)
   python -m sonic_bin.evo.clips nursery          the same cycle on the Pi (docs/plan-pi-nursery.md, block 7),
                                                  for the nursery's population and config.toml [clips]: it never
-                                                 breeds or writes the population (the nursery's breeder does both)
+                                                 breeds or writes the population (the nursery's breeder does both).
+                                                 The clip page's server passes ratings on in between, every 30 s,
+                                                 once each has stood [clips] grace_min (pass_on)
 
 The page leads with the organisms the taste model is least sure about: a rating where it was
 50/50 teaches it the most. Each clip climbs into the organism's fullest section (LEAD_S before it starts, then the arrival),
@@ -112,6 +114,37 @@ def rating_mid(f: Path, d: dict) -> str:
     return f"{f.stem}-{t}"
 
 
+def passed(root: Path) -> set:
+    """The organisms whose rating has been passed on (the ledger): never passed on twice."""
+    try:
+        return set(json.loads((Path(root) / LEDGER).read_text()))
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def pass_on(ratings: Path, root: Path = EVO, grace_s: float = 0.0) -> dict:
+    """Ratings not yet passed on become the user's votes (skips teach nothing) and join the ledger.
+    grace_s: only those that have stood this long, so a mis-tap can still be changed on the page.
+    The clip page's server and the refill both call this; a rating they both pass on has the same
+    message id (rating_mid), so the breeder counts it once."""
+    done, now, ready = passed(root), time.time(), set()
+    for f in Path(ratings).rglob("*.json"):
+        try:
+            if now - f.stat().st_mtime >= grace_s:
+                ready.add(f.stem)
+        except OSError:
+            continue
+    new = ready - done
+    if not new:
+        return {"new_ratings": 0, "like": 0, "dislike": 0, "skip": 0}
+    rated = {f.stem for f in Path(ratings).rglob("*.json")}
+    counts = ingest(ratings, root, skip_ids=done | (rated - new))
+    tmp = Path(root) / f".{LEDGER}.{os.getpid()}.part"
+    tmp.write_text(json.dumps(sorted(passed(root) | new)))
+    tmp.replace(Path(root) / LEDGER)                 # whole: the clip page reads it meanwhile
+    return {"new_ratings": len(new), **counts}
+
+
 def ingest(folder: Path, root: Path = EVO, skip_ids=()) -> dict:
     counts = {"like": 0, "dislike": 0, "skip": 0}
     lines = []
@@ -193,21 +226,20 @@ def breed(n: int, limit_s: float = 600.0) -> int:
     return got
 
 
-def refill(page: Path, ratings: Path, root: Path = EVO, breeds: bool = True, target: int = TARGET) -> dict:
+def refill(page: Path, ratings: Path, root: Path = EVO, breeds: bool = True, target: int = TARGET,
+           grace_s: float = 0.0) -> dict:
     """One scheduled cycle. Ratings already passed on (the ledger) are never passed on twice.
     breeds=False: the population has a breeder of its own (the Pi's nursery), which takes the
-    ratings from the inbox and breeds; this only clips what's there."""
-    ledger_path = root / LEDGER
-    done = set(json.loads(ledger_path.read_text())) if ledger_path.exists() else set()
+    ratings from the inbox and breeds; this only clips what's there. A clip leaves the page once
+    its rating has been passed on; one still in its grace stays, so it can still be changed."""
+    got = pass_on(ratings, root, grace_s)
+    done = passed(root)
     rated = {f.stem for f in Path(ratings).rglob("*.json")}
-    new = rated - done
-    counts = ingest(ratings, root, skip_ids=done)
-    ledger_path.write_text(json.dumps(sorted(done | rated)))
     lst = page / "clips.json"
     items = json.loads(lst.read_text()) if lst.exists() else []
     before = [c["id"] for c in items]
-    removed = [c["id"] for c in items if c["id"] in rated]
-    items = [c for c in items if c["id"] not in rated]
+    removed = [c["id"] for c in items if c["id"] in done]
+    items = [c for c in items if c["id"] not in done]
     live = live_session_running() if breeds else True    # breeds=False: like a live session, leave the population be
     if not live:
         apply_inbox(root)
@@ -235,7 +267,7 @@ def refill(page: Path, ratings: Path, root: Path = EVO, breeds: bool = True, tar
     if added or removed or [c["id"] for c in items] != before:
         files = {"clips.json": "clips.json", **{f"clips/{c['id']}.mp3": f"clips/{c['id']}.mp3" for c in added},
                  **{f"clips/{g}.mp3": None for g in removed}}
-    return {"new_ratings": len(new), **counts, "bred": bred, "added": [c["id"] for c in added],
+    return {**got, "bred": bred, "added": [c["id"] for c in added],
             "removed": removed, "unrated_on_page": len(items), "publish_files": files,
             "overwrite_unread": [k for k, v in files.items() if v is None] + (["clips.json"] if files else [])}
 
@@ -247,7 +279,8 @@ def nursery() -> dict:
     C, N = conf.get("clips", {}), conf.get("nursery", {})
     page, ratings = ROOT / C.get("page", "renders/clips-chip"), ROOT / C.get("ratings", "renders/clips-chip-ratings")
     ratings.mkdir(parents=True, exist_ok=True)
-    out = refill(page, ratings, ROOT / N.get("root", "evo/styles/chip"), breeds=False, target=int(C.get("target", 12)))
+    out = refill(page, ratings, ROOT / N.get("root", "evo/styles/chip"), breeds=False, target=int(C.get("target", 12)),
+                 grace_s=60.0 * float(C.get("grace_min", 2)))
     out.pop("publish_files", None)
     out.pop("overwrite_unread", None)
     return out

@@ -133,7 +133,8 @@ path = "~/sonic-bin"
 
 [clips]                # the clip page on the Pi (docs/plan-pi-nursery.md, block 7): rate chip clips on the phone at home
 port = 8770            # http://raspberrypi.local:8770/ (home network only)
-target = 12            # unrated clips the page holds; every 2 hours the Pi takes the ratings in and tops it up
+target = 12            # unrated clips the page holds; every 2 hours the Pi tops it up
+grace_min = 2          # a rating goes to the nursery once it has stood this long; until then the page can change it
 page = "renders/clips-chip"            # the clips and their list (on the Pi)
 ratings = "renders/clips-chip-ratings" # one file per rating, as the page saves them
 

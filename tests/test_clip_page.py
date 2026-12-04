@@ -29,7 +29,10 @@ class TestServer(unittest.TestCase):
         (self.page / "clips.json").write_text(json.dumps([{"id": "c00001"}, {"id": "c00002"}]))
         (self.page / "clips" / "c00001.mp3").write_bytes(b"ID3 not really")
         (self.tmp / "secret.txt").write_text("not for the phone")
-        self.srv = serve(self.page, self.ratings, "127.0.0.1", 0, ROOT / "deploy" / "clip_page.html")
+        self.root = self.tmp / "chip"                                  # the nursery's population
+        self.root.mkdir()
+        (self.root / "state.json").write_text("{}")
+        self.srv = serve(self.page, self.ratings, "127.0.0.1", 0, ROOT / "deploy" / "clip_page.html", root=self.root)
         self.url = f"http://127.0.0.1:{self.srv.server_address[1]}/"
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
@@ -72,9 +75,22 @@ class TestServer(unittest.TestCase):
         self.assertEqual(json.loads((self.ratings / "c00001.json").read_text())["v"], -1)
         for bad in ({"id": "../x", "v": 1}, {"id": "c00001", "v": 2}, {"id": "c00001"}, ["c00001", 1]):
             self.assertEqual(self.post(bad), 400, bad)
-        given = json.loads(self.get("ratings.json")[1])
+        given = json.loads(self.get("status.json")[1])["ratings"]
         self.assertEqual({g: r["v"] for g, r in given.items()}, {"c00001": -1, "c00002": 0})
         self.assertEqual(sorted(p.name for p in self.ratings.iterdir()), ["c00001.json", "c00002.json"])
+
+    def test_the_page_sees_a_rating_saved_then_sent_then_counted(self):
+        state = lambda: json.loads(self.get("status.json")[1])["ratings"]["c00001"]["state"]
+        self.post({"id": "c00001", "v": 1})
+        self.assertEqual(state(), "saved")
+        self.assertEqual(C.pass_on(self.ratings, self.root, grace_s=60)["new_ratings"], 0)   # still in its grace
+        self.assertEqual(C.pass_on(self.ratings, self.root)["new_ratings"], 1)
+        self.assertEqual(state(), "sent")
+        self.assertEqual(self.post({"id": "c00001", "v": -1}), 409)                         # sent: it stands
+        counted = []                                                    # the nursery's breeder takes it
+        self.assertEqual(take_inbox(self.root, counted), [("vote", "c00001", 1, "user", "clip page")])
+        (self.root / "state.json").write_text(json.dumps({"counted": counted}))
+        self.assertEqual(state(), "counted")
 
 
 class TestNurseryRefill(unittest.TestCase):
