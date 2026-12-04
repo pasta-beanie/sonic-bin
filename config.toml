@@ -110,6 +110,7 @@ accent = ""            # one optional accent colour, e.g. "#ff2a2a"; "" = pure b
 [web]                  # the four-node mode (python3 run.py nodes) shows its habitat as a web page instead
 port = 8765            # http://127.0.0.1:8765/ (this Mac only; the next free port if it is taken)
 open_browser = true    # open it in the default browser at start
+quit_when_closed = true  # closing the page quits sonic-bin (as closing the pygame window does)
 
 [performance]
 start_piece = ""       # "" = the first piece in setlist.toml

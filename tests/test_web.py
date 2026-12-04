@@ -1,10 +1,13 @@
 """The habitat page (sonic_bin/web): served on this Mac only, streams the status and every onset
 and step as it is heard, takes a few commands from the page and nothing from other pages, and
-the four-node group's state reaches it as plain JSON."""
+the four-node group's state reaches it as plain JSON; closing the page quits sonic-bin (a reload
+does not)."""
 import http.client
 import json
 import socket
+import time
 import unittest
+from unittest import mock
 
 from sonic_bin.config import defaults
 from sonic_bin.engine.piece import PieceInstance
@@ -71,6 +74,36 @@ class TestWebBridge(unittest.TestCase):
         self.assertEqual(snaps[0]["bpm"], 124.0)
         self.assertNotIn("pieces", snaps[0])
         self.assertNotIn(b"freq", body)
+
+    def open_page(self):
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        s.sendall(f"GET /stream HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n\r\n".encode())
+        got = b""
+        while b"\r\n\r\n" not in got:
+            got += s.recv(4096)
+        return s
+
+    def close_page(self, s):
+        s.close()
+        for _ in range(200):                    # the server notices at its next write
+            self.b.on_event("/sonicbin/step", [0, 0])
+            if not self.b.clients:
+                return
+            time.sleep(0.01)
+        self.fail("the server never noticed the page closing")
+
+    def test_closing_the_page_quits_but_a_reload_does_not(self):
+        self.assertEqual(list(self.b.commands()), [])            # no page yet: sonic-bin plays on
+        with mock.patch.object(B, "CLOSE_GRACE_S", 0.3):
+            self.close_page(self.open_page())
+            self.assertEqual(list(self.b.commands()), [])        # just closed: maybe a reload ...
+            page = self.open_page()                              # ... it was
+            time.sleep(0.4)
+            self.assertEqual(list(self.b.commands()), [])
+            self.close_page(page)                                # closed for good
+            time.sleep(0.4)
+            self.assertEqual(list(self.b.commands()), [("quit",)])
+            self.assertEqual(list(self.b.commands()), [])        # said once
 
 
 class TestGroupView(unittest.TestCase):

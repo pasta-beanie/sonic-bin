@@ -8,6 +8,9 @@ GET /stream    Server-Sent Events: "snap" (the status, sent only when it changed
                they are heard
 POST /cmd      {"cmd": "play_toggle" | "panic" | "td_toggle" | "td_up" | "td_down"}
 
+Closing the page quits sonic-bin, as closing the pygame window does: once a page has been open,
+and the last one has gone for CLOSE_GRACE_S (long enough for a reload), commands() says quit.
+
 Nothing here ever waits on the page: events go into a small queue per open page and are
 dropped if the page stops reading. Commands need the X-Sonicbin header, which other web pages
 can't send to this address, and the Host must be this Mac.
@@ -30,6 +33,7 @@ COMMANDS = {"play_toggle": ("play_toggle",), "panic": ("panic",), "td_toggle": (
 SNAP_KEYS = ("piece", "bpm", "playing", "layers", "mutes", "warn", "td", "nodes")
 SNAP_EVERY_S = 0.2           # the status goes out at most this often (and only when it changed)
 SNAP_ANYWAY_S = 5.0          # ... and at least this often, for a page that just opened
+CLOSE_GRACE_S = 4.0          # the last page gone this long (not a reload): quit
 
 
 class _Server(ThreadingHTTPServer):
@@ -55,6 +59,9 @@ class WebBridge:
         self.dropped = 0
         self._snap = None             # the last status sent (as JSON) ...
         self._snap_t = 0.0            # ... and when
+        self.quit_when_closed = bool(cfg.get("quit_when_closed", True))
+        self._seen_page = False       # a page has been open ...
+        self._gone_at = None          # ... and when the last one left (None while one is open)
 
     # --- the server ----------------------------------------------------------------------
     def start(self) -> None:
@@ -107,6 +114,7 @@ class WebBridge:
                 q: queue.Queue = queue.Queue(maxsize=600)
                 with bridge.lock:                   # listening before the page hears back
                     bridge.clients.append(q)
+                    bridge._seen_page, bridge._gone_at = True, None
                     if bridge._snap is not None:
                         q.put_nowait(b"event: snap\ndata: " + bridge._snap + b"\n\n")
                 self.send_response(200)
@@ -129,6 +137,8 @@ class WebBridge:
                     with bridge.lock:
                         if q in bridge.clients:
                             bridge.clients.remove(q)
+                        if not bridge.clients:
+                            bridge._gone_at = time.monotonic()
 
         for port in range(self.port, self.port + 10):   # the first free port from the configured one
             try:
@@ -200,6 +210,10 @@ class WebBridge:
             self._broadcast(b"event: s\ndata: %d %d\n\n" % (int(args[0]), int(args[1])))
 
     def commands(self):
+        if (self.quit_when_closed and self._seen_page and self._gone_at is not None
+                and time.monotonic() - self._gone_at > CLOSE_GRACE_S):
+            self._gone_at = None
+            yield ("quit",)
         while True:
             try:
                 yield self.cmds.get_nowait()
