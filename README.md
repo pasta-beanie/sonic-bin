@@ -55,6 +55,10 @@ Useful variations:
 python3 run.py nodes
 ```
 
+Or double-click **Sonic Bin.command** in this folder (drag it to the Dock to keep it there): it runs the same command, and the habitat page opens by itself. Closing the page ends the set.
+
+The page keeps the instrument in front: the pulse, the four organisms with their − and + votes, the tempo, the Evolution slider and one line about the Pi (its last sync, and how many of this session's votes it has counted). **D** shows the rest: energies, lineage, scores, harmony, the scope, the last minute's strip, TouchDesigner and the keys (S saves the four, L loads, C the TouchDesigner loop).
+
 A central beat (the *pulse*) and four nodes around it: **bass**, **harmony**, **melody** and **texture**. Each node is played by one organism from the population, all on one tempo and one shared chord.
 
 - **Style: chip** for now: 120–160 bpm, a kick on every beat and a snare on 2 and 4, a pulse-wave melody, a bouncing square bass. The idm and ambient styles are kept; they come back by adding them to `styles_on` in `config.toml` under `[nodes]`, and then **Y** moves to the next style. `python3 run.py nodes --style ambient` starts in a given style.
