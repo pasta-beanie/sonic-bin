@@ -4,6 +4,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import numpy as np
@@ -186,6 +187,29 @@ class TestCaptureAndSession(unittest.TestCase):
             shutil.rmtree(out, ignore_errors=True)
 
 
+class TestEventChunks(unittest.TestCase):
+    """IDEAS 38: a live listen fetches its events in chunks, and gets exactly what one answer gave."""
+
+    def test_chunks_add_up_to_the_one_answer(self):
+        from sonic_bin.ears.tap import EventRecorder
+        rec = EventRecorder(maxlen=1000)
+        for i in range(1500):                                   # the oldest 500 are gone
+            rec((i * 10 - (15 if i % 7 == 0 else 0), "onset", i))   # almost in time order
+        want = rec.since(7000)
+        got, start, until, n = [], None, None, 0
+        while True:
+            r = rec.chunk(7000, start, until, 64, slack=100)
+            self.assertLessEqual(len(r["events"]), 64)
+            got += r["events"]
+            n += 1
+            if not r["more"]:
+                break
+            start, until = r["next"], r["until"]
+            rec((99999, "late", 0))                             # arrives meanwhile: not part of this answer
+        self.assertEqual(got, want)
+        self.assertGreaterEqual(n, len(want) // 64)             # many answers, none longer than asked
+
+
 class TestLiveTap(unittest.TestCase):
     def test_live_capture_through_shared_memory(self):
         from sonic_bin.config import defaults
@@ -207,7 +231,8 @@ class TestLiveTap(unittest.TestCase):
             lt.start(pump)
             eng.commands.push("play", PieceInstance("test_pattern", None, SR, cfg["safety"]))
             time.sleep(0.6)
-            cap = capture.from_live(3.0, progress=False)
+            with mock.patch.object(tap, "EVENTS_CHUNK", 25):     # many small chunks (IDEAS 38)
+                cap = capture.from_live(3.0, progress=False)
             self.assertAlmostEqual(cap.seconds, 3.0, delta=0.01)
             self.assertEqual(cap.state_start["piece"]["name"], "test_pattern")
             F = fx.analyse(cap.audio, cap.sr, cap.events)

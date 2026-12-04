@@ -85,7 +85,7 @@ def split_cyber(events: list) -> tuple[list, dict]:
 
 def from_live(seconds: float, progress=True) -> Capture:
     """Listen to the running engine for `seconds`, starting now."""
-    from .tap import LiveClient
+    from .tap import EVENTS_CHUNK, LiveClient
     c = LiveClient()
     try:
         st0 = c.request(cmd="state")
@@ -111,7 +111,16 @@ def from_live(seconds: float, progress=True) -> Capture:
             print()
         st1 = c.request(cmd="state")
         latency = c.latency
-        raw = c.request(cmd="events", since=e_out0 - latency - 1)["events"]
+        raw, start, until = [], None, None
+        while True:                            # in chunks, so sonic-bin is never held long (IDEAS 38)
+            r = c.request(cmd="events", since=e_out0 - latency - 1, start=start, until=until, limit=EVENTS_CHUNK)
+            if "next" not in r:                # an older sonic-bin: everything at once
+                raw = r["events"]
+                break
+            raw += r["events"]
+            if not r["more"]:
+                break
+            start, until = r["next"], r["until"]
     finally:
         c.close()
     audio = np.concatenate(chunks)[:need]

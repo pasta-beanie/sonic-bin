@@ -451,6 +451,13 @@ class TestStyles(unittest.TestCase):
         self.assertIsNone(g.next_style)
         self.assertEqual(g.view["style"], "ambient")
 
+    def test_run_py_nodes_style_chooses_the_starting_style(self):
+        import os
+        from sonic_bin.engine.piece import load_module
+        with mock.patch.dict(os.environ, {"SONICBIN_NODES_STYLE": "chip"}):
+            m = load_module("nodes")
+        self.assertEqual((m.STYLE, m.BPM), ("chip", STYLES["chip"]["start_bpm"]))
+
     def test_band_limited_squares_alias_far_less(self):
         from sonic_bin.dsp.oscillators import _wave
         f, n = 3517.0, 1 << 15                              # a high chip step: its 7th harmonic folds back

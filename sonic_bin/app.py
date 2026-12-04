@@ -808,7 +808,11 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--fast", action="store_true", help="evolve: fast mode (more helpers, shorter listens and lifetimes)")
     ap.add_argument("--coupling", type=float, help="TouchDesigner loop: start with the loop ON at this coupling 0-1 "
                          "(without it the loop starts off; C turns it on)")
+    ap.add_argument("--style", choices=("idm", "ambient", "chip"),
+                    help="nodes: start in this style (default: config.toml [nodes] style); Y moves on")
     args = ap.parse_args(argv)
+    if args.style:
+        os.environ["SONICBIN_NODES_STYLE"] = args.style     # read by pieces/nodes.py when it is built
 
     sys.setswitchinterval(0.001)     # let the audio thread get the interpreter quickly
     gc_pauses = []

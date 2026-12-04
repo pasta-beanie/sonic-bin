@@ -22,6 +22,7 @@ s + bus_latency.
 """
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import socket
@@ -40,6 +41,8 @@ HEADER = 8
 RING_SECONDS = 60
 EARS_DIR = ROOT / "ears"
 LIVE_FILE = EARS_DIR / "live.json"
+EVENTS_CHUNK = 2000                # events per answer when a listen fetches its events (IDEAS 38)
+EVENTS_CHUNK_MAX = 20000
 
 
 # --- writer (inside the engine process) ---------------------------------------
@@ -139,16 +142,43 @@ def piece_params(module) -> dict:
 
 
 class EventRecorder:
-    """EventPump raw listener: keeps the last few minutes of engine events (engine samples)."""
+    """EventPump raw listener: keeps the last few minutes of engine events (engine samples).
+    Every event has a number (the count of events before it), so a reader can fetch them in
+    chunks (IDEAS 38: one 5-minute answer held the interpreter for 135 ms)."""
 
     def __init__(self, maxlen: int = 400_000):
         self.events: deque = deque(maxlen=maxlen)
+        self.total = 0                         # events ever recorded; the oldest kept is number total - len
 
     def __call__(self, ev: tuple):
         self.events.append(ev)
+        self.total += 1
 
     def since(self, sample: int) -> list:
         return [list(e) for e in list(self.events) if e[0] >= sample]
+
+    def chunk(self, sample: int, start: int | None, until: int | None, limit: int, slack: int) -> dict:
+        """At most `limit` events at or after `sample`: from event number `start` (None: the first
+        that can be, found by halving, `slack` samples early because events arrive almost in time
+        order) up to number `until` (None: the newest now). {"events", "next", "until", "more"}"""
+        ev = self.events
+        n = len(ev)
+        first = self.total - n
+        until = self.total if until is None else min(int(until), self.total)
+        if start is None:
+            lo, hi = 0, n
+            while lo < hi:                     # the first kept event at or after sample - slack
+                mid = (lo + hi) // 2
+                if ev[mid][0] < sample - slack:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            start = first + lo
+        i0 = max(0, int(start) - first)
+        i1 = min(n, i0 + int(limit), until - first)
+        out = [list(e) for e in itertools.islice(ev, i0, max(i0, i1)) if e[0] >= sample]
+        nxt = first + max(i0, i1)
+        return {"events": out, "next": nxt, "until": until, "more": nxt < until}
 
 
 class _Handler(socketserver.StreamRequestHandler):
@@ -160,6 +190,9 @@ class _Handler(socketserver.StreamRequestHandler):
                 cmd = req.get("cmd")
                 if cmd == "state":
                     resp = engine_state(srv.engine, srv.extra())
+                elif cmd == "events" and req.get("limit"):   # in chunks (IDEAS 38)
+                    resp = srv.recorder.chunk(int(req.get("since", 0)), req.get("start"), req.get("until"),
+                                              min(int(req["limit"]), EVENTS_CHUNK_MAX), 2 * int(srv.engine.sr))
                 elif cmd == "events":
                     resp = {"events": srv.recorder.since(int(req.get("since", 0)))}
                 else:
