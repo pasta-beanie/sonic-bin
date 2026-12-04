@@ -278,6 +278,7 @@ function onStep(t) {
     p.life--;
   }
   spores = spores.filter(p => p.life > 0);
+  buildTrace(t);
   setText($("rVal"), "r " + rMap.toFixed(3));
   setText($("chaosVal"), chaos.toFixed(2));
   setStyle($("chaosFill"), "width", pct(chaos));
@@ -518,6 +519,7 @@ function frame() {
   const t = now();
   if (t - evRateT >= 1) { evRate = evRateN / (t - evRateT); evRateN = 0; evRateT = t; }
   drawField(t);
+  drawScope(t);
   drawStrip(t);
 }
 requestAnimationFrame(frame);
@@ -748,6 +750,64 @@ function drawEffects(ctx, t, u, at, C0) {
     circle(ctx, at[w.role][0], at[w.role][1], (0.16 + 0.6 * e) * S / 2);
     ctx.strokeStyle = rgba(COL.amber, 0.7 * (1 - a)); ctx.lineWidth = 1; ctx.stroke();
   }
+}
+
+// --- the scope: four chip voices summed, rebuilt from the onsets (not the real audio) -------------
+const SCOPE_N = 180;
+let trace = new Float32Array(SCOPE_N), traces = [], scopePhase = 0;
+function buildTrace(t) {                        // once a step
+  if (!view) return;
+  traces = [trace, ...traces].slice(0, 2);      // the afterglow: the two before
+  const on = r => view.nodes[r].state === "playing";
+  const F = r => on(r) ? flashOf(onsetN[r], t, 0.62) : 0, E = r => +view.nodes[r].energy || 0;
+  const amp = (r, k) => on(r) ? (0.25 + 0.75 * F(r)) * (0.4 + 0.6 * E(r)) * k : 0;
+  const ab = amp("bass", 0.34), am = amp("melody", 0.24);
+  const ah = on("harmony") ? 0.18 * (0.5 + 0.5 * E("harmony")) : 0, an = 0.3 * F("texture");
+  const cyc = [2, 2.5, 3][view.chord[0] % 3];
+  scopePhase += 0.7;
+  const next = new Float32Array(SCOPE_N);
+  for (let i = 0; i < SCOPE_N; i++) {
+    const th = 2 * Math.PI * cyc * i / (SCOPE_N - 1) + scopePhase;
+    const sq = Math.sin(th) >= 0 ? 1 : -1;                              // bass: square
+    const pw = (((4 * th) / (2 * Math.PI)) % 1 + 1) % 1 < 0.25 ? 1 : -1;  // melody: 25 % pulse at 4x
+    const tri = 2 / Math.PI * Math.asin(Math.sin(3 * th));               // harmony: triangle at 3x
+    next[i] = ab * sq + am * pw + ah * tri + an * (Math.random() * 2 - 1);
+  }
+  trace = next;
+}
+function drawScope(t) {
+  const ctx = sx, W = SW, H = 96, mid = H / 2, k = (H / 2 - 6) / 1.1;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#070C0E"; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = COL.track; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
+  ctx.beginPath(); ctx.moveTo(0, mid + 0.5); ctx.lineTo(W, mid + 0.5);
+  for (let i = 1; i < 4; i++) { const x = Math.round(W * i / 4) + 0.5; ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+  ctx.strokeStyle = "#0F1A1B"; ctx.stroke();
+  let n = 0;
+  for (let i = hits.length - 1; i >= 0 && t - hits[i][0] < 4; i--) n++;
+  setText($("scopeRate"), `${(n / 4).toFixed(1)} notes/s · sum of 4`);
+  if (!view) return;
+  let cur = trace;
+  if (motionOK() && Math.random() < 0.15 * chaos) {         // bitcrush
+    const q = 2 / (2 + (1 - chaos) * 8);
+    cur = cur.map(v => Math.round(v / q) * q);
+  }
+  if (motionOK() && xMap > 0.85) {                          // a window pushed off the line
+    cur = Float32Array.from(cur);
+    const w = Math.round(10 + 40 * chaos), a = Math.floor(Math.random() * (SCOPE_N - w));
+    for (let i = a; i < a + w; i++) cur[i] += (xMap - 0.5) * 0.6 * chaos;
+  }
+  const line = (tr, a, width) => {
+    ctx.beginPath();
+    for (let i = 0; i < SCOPE_N; i++) {
+      const x = W * i / (SCOPE_N - 1), y = Math.max(2, Math.min(H - 2, mid - tr[i] * k));
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.strokeStyle = rgba(COL.accent, a); ctx.lineWidth = width; ctx.stroke();
+  };
+  if (traces[1]) line(traces[1], 0.08, 1.5);
+  if (traces[0]) line(traces[0], 0.2, 1.5);
+  line(cur, 1, 1.5);
 }
 
 // --- the strip --------------------------------------------------------------------------------
