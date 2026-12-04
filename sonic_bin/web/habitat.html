@@ -129,6 +129,7 @@ addEventListener("keydown", e => {
   else if (k === "[") post("td_down");
   else if (k === "]") post("td_up");
   else if (k === "p" || k === "P") post("panic");
+  else if (k === "y" || k === "Y") post("style");
 });
 document.getElementById("toggle").onclick = toggleDetails;
 function toggleDetails() { details.classList.toggle("open"); showDetails(); }
@@ -261,6 +262,7 @@ function header(t) {
   text("sonic-bin · habitat", 20, 22, "#666", "left", 12);
   if (snap) {
     let line = snap.playing ? "" : "stopped   ";
+    if (view && view.style) line += view.style + (view.next_style ? ` → ${view.next_style} (next 4-bar line)` : "") + "   ";
     if (view && view.chord) line += `chord ${view.chord[0] + 1}/${view.cycle}  ${view.chord[1]}   `;
     if (view) line += `melodic score ${view.score.toFixed(2)} / ${view.thr.toFixed(2)}   replacements ${view.n_swaps}`;
     text(line, 20, 42, "#ddd", "left", 13);
@@ -320,7 +322,7 @@ function strip(t, y0, h) {
     }
   }
   if (hits.length && t - hits[0][0] > STRIP_S + 5) prune(t);
-  text("space play/stop · D details · C TD loop · [ ] coupling", x0, H - 16, "#444", "left", 10);
+  text("space play/stop · Y style · D details · C TD loop · [ ] coupling", x0, H - 16, "#444", "left", 10);
 }
 
 // --- details ---------------------------------------------------------------------------

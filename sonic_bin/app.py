@@ -451,6 +451,8 @@ class Session:
             self.evo.toggle_training()
         elif op == "back" and self.evo is not None:
             self.evo.back()
+        elif op == "nodes":
+            self.nodes_key(cmd[1])
         elif op == "evo_rate" and self.nodes_evo is not None:
             self.nodes_evo.rate = max(0.0, min(1.0, float(cmd[1])))
         elif op == "quit":
@@ -514,6 +516,14 @@ class Session:
             "event": self.latest_event(cyb),
             "nodes": self.nodes_view(p),
         }
+
+    def nodes_key(self, op: str):
+        """The four-node mode's own keys (Y: the next style, on the next 4-bar line)."""
+        g = getattr(getattr(getattr(self.engine.piece, "ctx", None), "state", None), "group", None)
+        if g is None:
+            return
+        if op == "style":
+            log.info("nodes: style %s from the next 4-bar line", g.cycle_style())
 
     @staticmethod
     def nodes_view(p):
@@ -810,6 +820,8 @@ def run(argv: list[str]) -> int:
     print()
     if sess.evo is not None:
         print("sonic-bin evolve — +: like   -: dislike   n: next   t: training   b: bookmark   0: back to bookmark   space: play/stop   p: panic   z/x: freeze/reset   c: TD loop   [ ]: coupling   esc/q: quit")
+    elif sess.piece_name == "nodes":
+        print("sonic-bin nodes — y: next style   space: play/stop   p: panic   c: TD loop   [ ]: coupling   esc/q: quit")
     else:
         print("sonic-bin — space: play/stop   p: panic   r: new seed   1-9: piece   arrows: section   a: auto-advance   z: freeze   x: reset   c: TD loop   [ ]: coupling   esc/q: quit")
     print(f"output: {sess.stream.device_name}  ({1000 * sess.stream.output_latency_samples / sess.sr:.1f} ms latency)")
@@ -858,6 +870,8 @@ def run(argv: list[str]) -> int:
                 sess.td_key("toggle")
             elif k in ("[", "]"):
                 sess.td_key("down" if k == "[" else "up")
+            elif k == "y":
+                sess.nodes_key("style")
             now = time.time()
             if sess.gui is not None:
                 for cmd in sess.gui.commands():

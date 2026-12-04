@@ -15,5 +15,6 @@ from sonic_bin.nodes.group import build_group
 _c = load().get("nodes", {})
 _m = build_group(_c.get("donors", {}), style=str(_c.get("style", "idm")), gains_db=_c.get("gains_db"),
                  chord_s=float(_c.get("chord_s", 300.0)), seed=int(_c.get("seed", 1)),
-                 candidates={}, rate=float(_c.get("evolution_rate", 0.5)))   # newcomers: the breeder's
+                 candidates={}, rate=float(_c.get("evolution_rate", 0.5)),   # newcomers: the breeder's
+                 styles=_c.get("styles"))
 globals().update({k: v for k, v in vars(_m).items() if not k.startswith("__")})

@@ -6,7 +6,7 @@ GET /          the page (habitat.html)
 GET /stream    Server-Sent Events: "snap" (the status, sent only when it changed, at most 5 a
                second) and "o" (an onset: layer) and "s" (a step: step, bar), at the moment
                they are heard
-POST /cmd      {"cmd": "play_toggle" | "panic" | "td_toggle" | "td_up" | "td_down"},
+POST /cmd      {"cmd": "play_toggle" | "panic" | "td_toggle" | "td_up" | "td_down" | "style"},
                or {"cmd": "evo_rate", "value": 0-1} (the evolution rate slider)
 
 Closing the page quits sonic-bin, as closing the pygame window does: once a page has been open,
@@ -30,7 +30,7 @@ log = logging.getLogger("sonicbin.web")
 
 PAGE = Path(__file__).with_name("habitat.html")
 COMMANDS = {"play_toggle": ("play_toggle",), "panic": ("panic",), "td_toggle": ("td", "toggle"),
-            "td_up": ("td", "up"), "td_down": ("td", "down")}
+            "td_up": ("td", "up"), "td_down": ("td", "down"), "style": ("nodes", "style")}
 SNAP_KEYS = ("piece", "bpm", "playing", "layers", "mutes", "warn", "td", "nodes")
 SNAP_EVERY_S = 0.2           # the status goes out at most this often (and only when it changed)
 SNAP_ANYWAY_S = 5.0          # ... and at least this often, for a page that just opened

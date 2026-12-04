@@ -84,6 +84,14 @@ donors = { pulse = "g02689", bass = "g00895", harmony = "g00945", melody = "g008
 gains_db = { pulse = 3.0, bass = 3.0, harmony = 0.0, melody = 2.0, texture = 3.0 }   # each node's level, dB
 evolution_rate = 0.5   # how long each organism lives: 0 = most of a set (~45 min), 1 = ~90 s; 0.5 = ~8 min (the page's slider moves it)
 evolve = true          # newcomers from evolve mode's breeder and population ([evolution] settings); false = everyone plays on
+# styles (stage 4): idm, ambient, chip; Y (page or terminal) moves to the next on a 4-bar line.
+# Each style is a block in sonic_bin/nodes/group.py STYLES; change any part of one here (IDEAS 41-43), e.g.
+# [nodes.styles.chip]
+# bpm = [120.0, 160.0]
+# start_bpm = 140.0
+# chord_s = 120.0
+# pulse = "four"          # "own" (the organism's kick), "four" (kick every beat, snare on 2 and 4), "heartbeat"
+# gains_db = { harmony = -4.0, texture = -3.0 }
 
 [evolution]            # python3 run.py   (add --fast to hear many generations quickly)
 mode = "normal"        # "fast": 3 helpers, shorter listens and lifetimes

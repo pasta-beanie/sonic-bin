@@ -73,6 +73,7 @@ class PieceInstance:
         self.sr = sr
         self.bpm = float(getattr(m, "BPM", 120))
         self.steps_per_bar = int(getattr(m, "STEPS_PER_BAR", 16))
+        self.bandlimit = bool(getattr(m, "BANDLIMIT", False))     # band-limited square and pulse waves
         self.beats_per_bar = int(getattr(m, "BEATS_PER_BAR", 4))
         self.grids = dict(getattr(m, "GRIDS", {}))
         self.sections = list(getattr(m, "SECTIONS", []))
@@ -209,7 +210,8 @@ class Context:
         ol, orr = self._offsets(offset)
         n = self._dur(ms, samples, steps, 30)
         a = self._inst.level_for(hz, float(amp))
-        v = Blip(self.now + int(delay), n, L, gl, gr, ol, orr, float(hz), self.sr, a, float(ramp), wave, duty)
+        v = Blip(self.now + int(delay), n, L, gl, gr, ol, orr, float(hz), self.sr, a, float(ramp), wave, duty,
+                 self._inst.bandlimit)
         self._add(v, amp)
         self._engine.events.emit((v.start, "freq", L.index, float(hz)))
 
@@ -236,7 +238,7 @@ class Context:
         key = (L.index, voice)
         t = e.tones.get(key)
         if t is None:
-            t = Tone(L, self.sr, wave, duty)
+            t = Tone(L, self.sr, wave, duty, self._inst.bandlimit)
             t.exact = e.cyber is not None or e.layer_meter is not None   # pieces that listen to themselves: exact at any block size
             e.tones[key] = t
         at = self.now + int(delay)

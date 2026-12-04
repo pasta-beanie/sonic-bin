@@ -4,6 +4,10 @@ Blip  — a gated tone with an exact length, position-based (pure function of
         local time, so it renders identically whatever the block size).
 Tone  — a persistent, phase-continuous oscillator whose frequency, level and
         pan can change at exact sample positions without phase jumps.
+
+Square and pulse waves can be band-limited (IDEAS 3, 4 December): each edge is smoothed with a
+polyBLEP, so a high square stays clean instead of folding back as inharmonic hiss. A piece opts
+in with BANDLIMIT = True (the four-node mode does); everyone else keeps the plain edges.
 """
 from __future__ import annotations
 
@@ -28,21 +32,37 @@ def pan_gains(pan: float) -> tuple[float, float]:
     return math.cos(a), math.sin(a)
 
 
-def _wave(phase_cycles: np.ndarray, wave: str, duty: float, out: np.ndarray) -> np.ndarray:
-    """phase in cycles -> waveform, written into out."""
+def _add_blep(out: np.ndarray, t: np.ndarray, dt: float, sign: float) -> None:
+    """Smooth an edge of height 2 * sign at phase 0 of t (cycles, [0, 1)): the polyBLEP residual."""
+    i = np.flatnonzero(t < dt)
+    if i.size:
+        x = t[i] / dt
+        out[i] += sign * (x + x - x * x - 1.0)
+    i = np.flatnonzero(t > 1.0 - dt)
+    if i.size:
+        x = (t[i] - 1.0) / dt
+        out[i] += sign * (x * x + x + x + 1.0)
+
+
+def _wave(phase_cycles: np.ndarray, wave: str, duty: float, out: np.ndarray, dt: float = 0.0) -> np.ndarray:
+    """phase in cycles -> waveform, written into out. dt > 0 (cycles per sample): square and
+    pulse are band-limited."""
     if wave == "sine":
         np.multiply(phase_cycles, TWO_PI, out=out)
         np.sin(out, out=out)
-    elif wave == "square":
+    elif wave in ("square", "pulse"):
+        d = 0.5 if wave == "square" else duty
+        t = np.mod(phase_cycles, 1.0) if dt > 0 else None
         np.mod(phase_cycles, 1.0, out=out)
-        np.less(out, 0.5, out=out)          # bool -> 0/1 written as float
+        np.less(out, d, out=out)            # bool -> 0/1 written as float
         np.multiply(out, 2.0, out=out)
         out -= 1.0
-    elif wave == "pulse":
-        np.mod(phase_cycles, 1.0, out=out)
-        np.less(out, duty, out=out)
-        np.multiply(out, 2.0, out=out)
-        out -= 1.0
+        if dt > 0:
+            dt = min(float(dt), 0.5)
+            _add_blep(out, t, dt, 1.0)                      # the rise at 0 ...
+            t -= d
+            np.mod(t, 1.0, out=t)
+            _add_blep(out, t, dt, -1.0)                     # ... and the fall at the duty
     else:
         raise ValueError(f"unknown wave {wave!r}")
     return out
@@ -51,20 +71,22 @@ def _wave(phase_cycles: np.ndarray, wave: str, duty: float, out: np.ndarray) -> 
 class Blip:
     kind = "blip"
     __slots__ = ("start", "length", "layer", "gl", "gr", "off_l", "off_r",
-                 "inc", "amp", "ramp", "wave", "duty", "_env")
+                 "inc", "amp", "ramp", "wave", "duty", "_env", "bl")
 
-    def __init__(self, start, length, layer, gl, gr, off_l, off_r, hz, sr, amp, ramp, wave="sine", duty=0.5):
+    def __init__(self, start, length, layer, gl, gr, off_l, off_r, hz, sr, amp, ramp, wave="sine", duty=0.5,
+                 bl=False):
         self.start, self.length, self.layer = start, length, layer
         self.gl, self.gr, self.off_l, self.off_r = gl, gr, off_l, off_r
         self.inc = hz / sr
         self.amp, self.ramp, self.wave, self.duty = amp, ramp, wave, duty
         self._env = None
+        self.bl = bl                  # band-limited edges
 
     def render(self, out: np.ndarray, t0: int, n: int, tmp: np.ndarray) -> None:
         o = out[:n]
         np.add(IDX[:n], t0, out=o)
         o *= self.inc
-        _wave(o, self.wave, self.duty, o)
+        _wave(o, self.wave, self.duty, o, self.inc if self.bl else 0.0)
         env = gate(tmp, t0, n, self.length, self.ramp)
         o *= env
         o *= self.amp
@@ -76,10 +98,11 @@ class Tone:
 
     kind = "tone"
 
-    def __init__(self, layer, sr: int, wave: str = "sine", duty: float = 0.5):
+    def __init__(self, layer, sr: int, wave: str = "sine", duty: float = 0.5, bl: bool = False):
         self.layer = layer
         self.sr = sr
         self.wave, self.duty = wave, duty
+        self.bl = bl                  # band-limited edges
         self.phase = 0.0          # cycles, [0, 1)
         self.phase_r = 0.0        # extra phase offset for the right channel, cycles
         self.hz = 0.0
@@ -171,8 +194,9 @@ class Tone:
                 np.multiply(IDX[:m], inc, out=ph)
                 ph += self.phase
                 amps = ramp_values(self.amp, self.target, self.step, m, s2)
+            dt = inc if self.bl else 0.0
             if self.phase_r == 0.0:
-                _wave(ph, self.wave, self.duty, ph)
+                _wave(ph, self.wave, self.duty, ph, dt)
                 ph *= amps
                 if gain != 1.0:
                     ph *= gain
@@ -184,10 +208,10 @@ class Tone:
                 # right channel carries a phase offset (stereo precision)
                 if self.gr:
                     tmp = (ph + self.phase_r)
-                    _wave(tmp, self.wave, self.duty, tmp)
+                    _wave(tmp, self.wave, self.duty, tmp, dt)
                     mix[pos:seg_end, 1] += tmp * amps * (self.gr * gain)
                 if self.gl:
-                    _wave(ph, self.wave, self.duty, ph)
+                    _wave(ph, self.wave, self.duty, ph, dt)
                     mix[pos:seg_end, 0] += ph * amps * (self.gl * gain)
             self.amp = float(amps[-1])
             self.phase = (self.phase + inc * m) % 1.0

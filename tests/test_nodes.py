@@ -58,7 +58,7 @@ class TestNodes(unittest.TestCase):
         g = inst.ctx.state.group
         for r in ROLES:
             self.assertTrue(g.nodes[r].layers, r)
-        self.assertEqual(len(m.LAYERS), 8)
+        self.assertEqual(len(m.LAYERS), 9)                # 8 + chip's snare, silent in the other styles
         lo, hi = STYLES["idm"]["bpm"]
         self.assertTrue(lo <= m.BPM <= hi)
         self.assertEqual(m.BPM, 124.0)                   # the pulse donor's own tempo, inside the style
@@ -376,6 +376,14 @@ class TestNewcomers(unittest.TestCase):
         g.offers["texture"] = ("text", None, {})            # one organism, one place: text is offered elsewhere
         self.assertIsNone(self.ev.newcomer(g, "melody"))
 
+    def test_newcomers_fit_the_group_s_style(self):
+        g = self.inst.ctx.state.group
+        (self.root / "style_tags.toml").write_text('text = ["idm"]\n')
+        g.style_name = "ambient"
+        self.assertIsNone(self.ev.newcomer(g, "melody"))    # text is tagged idm only
+        g.style_name = "idm"
+        self.assertEqual(self.ev.newcomer(g, "melody")[0], "text")
+
     def test_a_due_node_gets_an_offer_from_the_main_loop(self):
         g = self.inst.ctx.state.group
         self.ev.poll()
@@ -385,6 +393,109 @@ class TestNewcomers(unittest.TestCase):
         self.ev.poll()
         self.assertEqual(g.offers["melody"][0], "text")
         self.assertEqual(g.rate, 0.9)
+
+
+class TestStyles(unittest.TestCase):
+    """Stage 4: idm, ambient and chip (sonic_bin/nodes/group.py STYLES, sonic_bin/nodes/styles.py)."""
+
+    def test_each_style_starts_in_its_own_tempo_range(self):
+        self.assertEqual(G.STYLE_ORDER, ("idm", "ambient", "chip"))
+        for name in G.STYLE_ORDER:
+            m = build_group(FOUNDERS, style=name, candidates=SOLO)
+            lo, hi = STYLES[name]["bpm"]
+            self.assertTrue(lo <= m.BPM <= hi, (name, m.BPM))
+        self.assertLess(STYLES["ambient"]["bpm"][1], STYLES["idm"]["bpm"][0])     # ambient is slower
+        self.assertGreater(STYLES["ambient"]["chord_s"], STYLES["chip"]["chord_s"])  # and holds its chords longer
+        with self.assertRaises(ValueError):
+            build_group(FOUNDERS, style="polka", candidates=SOLO)
+
+    def test_a_setting_in_config_changes_one_part_of_a_style(self):
+        b = G.style_blocks({"chip": {"bpm": [150, 170], "gains_db": {"melody": -2.0}}})
+        self.assertEqual(b["chip"]["bpm"], (150, 170))
+        self.assertEqual(b["chip"]["gains_db"], {"harmony": -4.0, "texture": -3.0, "melody": -2.0})
+        self.assertEqual(b["ambient"], STYLES["ambient"])
+        self.assertEqual(STYLES["chip"]["bpm"], (120.0, 160.0))                   # the table itself is untouched
+        m = build_group(FOUNDERS, style="chip", candidates=SOLO, styles={"chip": {"start_bpm": 155.0}})
+        self.assertEqual(m.BPM, 155.0)
+
+    def test_chip_keeps_a_kick_and_snare_grid_and_ambient_a_heartbeat(self):
+        g = G.load_genome("chip")
+        four = G.node_genome(g, "pulse", 140.0, 16, 0.0, pulse="four")["layer"]
+        kick, snare = four
+        self.assertEqual(kick["pattern"], {"kind": "every", "n": 4, "offset": 0})        # every beat
+        self.assertEqual(snare["voice"], "noise")
+        self.assertEqual(snare["pattern"], {"kind": "every", "n": 8, "offset": 4})       # 2 and 4
+        beat = G.node_genome(g, "pulse", 72.0, 16, 0.0, pulse="heartbeat")["layer"]
+        self.assertEqual(len(beat), 1)
+        self.assertEqual(beat[0]["pattern"], {"kind": "every", "n": 8, "offset": 0})     # every other beat
+        self.assertEqual(G.node_genome(g, "pulse", 120.0, 16, 0.0)["layer"][0]["pattern"],
+                         [L for L in g["layer"] if L["voice"] == "kick"][0]["pattern"])  # idm: its own
+
+    def test_y_asks_for_the_next_style_and_it_starts_on_a_4_bar_line(self):
+        m = build_group(FOUNDERS, candidates=SOLO, seed=2)
+        inst = PieceInstance(m, 3, SR, defaults()["safety"])
+        g = inst.ctx.state.group
+        self.assertEqual((g.cycle_style(), g.cycle_style(), g.cycle_style()), ("ambient", "chip", "idm"))
+        self.assertIsNone(g.next_style)                     # all the way round: stay
+        g.cycle_style()
+        r = render(inst, 20.0, sr=SR, capture_pre=False)
+        bar = SR * 60.0 * 4 / m.BPM
+        style = [e for e in r.events if e[1] == "style"]
+        self.assertEqual([e[2] for e in style], ["ambient"])
+        first_bar = min(e[0] for e in r.events if e[1] == "score")
+        self.assertAlmostEqual((style[0][0] - first_bar) / bar, 4.0, places=3)       # bar 4, the first line
+        self.assertEqual(g.style_name, "ambient")
+        self.assertEqual(g.p._engine.transport.bpm, STYLES["ambient"]["start_bpm"])
+        self.assertEqual(g.chord_s, STYLES["ambient"]["chord_s"])
+        self.assertEqual(g.nodes["pulse"].genome["layer"][0]["pattern"]["n"], 2 * 4)  # the heartbeat
+        self.assertIsNone(g.next_style)
+        self.assertEqual(g.view["style"], "ambient")
+
+    def test_band_limited_squares_alias_far_less(self):
+        from sonic_bin.dsp.oscillators import _wave
+        f, n = 3517.0, 1 << 15                              # a high chip step: its 7th harmonic folds back
+        phase = np.arange(n) * f / SR
+        win = np.hanning(n)
+        bins = np.fft.rfftfreq(n, 1 / SR)
+        harm = np.zeros(bins.size, bool)
+        for k in range(1, int(SR / 2 / f) + 1, 2):         # the square's own odd harmonics
+            harm |= np.abs(bins - k * f) < 40.0
+        def alias_db(dt):
+            spec = np.abs(np.fft.rfft(_wave(phase, "square", 0.5, np.empty(n), dt) * win)) ** 2
+            return 10 * np.log10(spec[~harm].sum() / spec[harm].sum())
+        naive, bl = alias_db(0.0), alias_db(f / SR)
+        self.assertGreater(naive - bl, 10.0, (naive, bl))   # at least 10 dB less folded energy
+
+
+class TestStyleFit(unittest.TestCase):
+    """Which organisms' parts can play in a style: measured from the genome, a hand tag wins."""
+
+    def melody(self, p, length_ms):
+        return {"id": "x", "tuning": {"root_hz": 220.0},
+                "layer": [{"name": "m", "voice": "blip", "level": 0.2, "length_ms": length_ms,
+                           "pattern": {"kind": "prob", "p": p}}]}
+
+    def test_dense_short_notes_are_chip_not_ambient_and_slow_long_ones_the_reverse(self):
+        from sonic_bin.nodes import styles as S
+        busy, slow = self.melody(0.9, 30.0), self.melody(0.05, 1500.0)
+        self.assertEqual(S.measure(busy, "melody")["density"], 7.2)
+        self.assertEqual([s for s in G.STYLE_ORDER if S.fits("x", busy, "melody", s, {})], ["idm", "chip"])
+        self.assertEqual([s for s in G.STYLE_ORDER if S.fits("x", slow, "melody", s, {})], ["idm", "ambient"])
+        self.assertIsNone(S.measure(busy, "bass"))
+        self.assertFalse(S.fits("x", busy, "bass", "idm", {}))           # no such part, no style
+
+    def test_a_hand_tag_wins(self):
+        from sonic_bin.nodes import styles as S
+        busy = self.melody(0.9, 30.0)
+        self.assertTrue(S.fits("x", busy, "melody", "ambient", {"x": ["ambient"]}))
+        self.assertFalse(S.fits("x", busy, "melody", "idm", {"x": ["ambient"]}))
+        d = Path(tempfile.mkdtemp())
+        try:
+            (d / "style_tags.toml").write_text('g00895 = ["idm", "chip"]\n')
+            self.assertEqual(S.tags(d / "style_tags.toml"), {"g00895": ["idm", "chip"]})
+            self.assertEqual(S.tags(d / "none.toml"), {})
+        finally:
+            shutil.rmtree(d)
 
 
 class TestSpaceOnlyDepth(unittest.TestCase):

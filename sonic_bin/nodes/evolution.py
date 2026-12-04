@@ -6,7 +6,8 @@ the one population (evo/genomes, votes, family tree). When a node is due to leav
 is over or it is depleted: Group.want), this picks its newcomer the way evolve mode picks its next
 organism (Evolution.choose: the newest unheard offspring half the time, else fitter and liked ones
 likelier), among the living that have a part for that node, play it differently from the one
-playing, and are not already playing (or offered) elsewhere in the group, builds its node here (never on the audio thread) and offers it to the group
+playing, fit the group's style (sonic_bin/nodes/styles.py) and are not already playing (or
+offered) elsewhere in the group, builds its node here (never on the audio thread) and offers it to the group
 (Group.offers). The group takes it at the next bar line it may leave on; with nothing offered,
 the old organism plays on.
 """
@@ -20,6 +21,7 @@ import time
 
 from ..evo.live import Evolution
 from .group import NODES, node_genome, role_layers
+from .styles import fits, tags as style_tags
 
 log = logging.getLogger("sonic-bin")
 
@@ -91,8 +93,10 @@ class NodesEvolution(Evolution):
         st = self._state()
         playing = self.parts(g.nodes[r].gid).get(r)
         here = {n.gid for n in g.nodes.values()} | {o[0] for o in g.offers.values() if o is not None}
+        tagged = style_tags(self.root / "style_tags.toml")
         among = {gid for gid in st.get("living", []) if gid not in here      # one organism, one place
-                 and r in self.parts(gid) and self.parts(gid)[r] != playing}
+                 and r in self.parts(gid) and self.parts(gid)[r] != playing
+                 and fits(gid, self._load(gid), r, g.style_name, tagged)}     # ... that fits the style
         gid = self.choose(exclude=g.nodes[r].gid, among=among, played=self.heard[r])
         if gid is None:
             return None
