@@ -37,7 +37,7 @@ VOTE_ROLES = ("bass", "harmony", "melody", "texture")
 SNAP_KEYS = ("piece", "bpm", "playing", "layers", "mutes", "warn", "td", "nodes")
 SNAP_EVERY_S = 0.2           # the status goes out at most this often (and only when it changed)
 SNAP_ANYWAY_S = 5.0          # ... and at least this often, for a page that just opened
-CLOSE_GRACE_S = 4.0          # the last page gone this long (not a reload): quit
+CLOSE_GRACE_S = 1.0          # the last page gone this long: quit (a reload is back within ~20 ms)
 
 
 class _Server(ThreadingHTTPServer):

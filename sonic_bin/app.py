@@ -772,6 +772,12 @@ class Session:
         return c.gui_state()
 
     def stop(self):
+        # fade out first: the rest closes in silence (the breeder can take seconds to leave)
+        self.engine.commands.push("panic")
+        t = time.time()
+        while not self.engine.bus.silent and time.time() - t < 0.3:
+            time.sleep(0.01)
+        time.sleep(0.05)
         if self.evo is not None:
             self.evo.stop()
         if self.nodes_evo is not None:
@@ -784,12 +790,6 @@ class Session:
             self.gui.stop()
         if self.pump is not None:
             self.pump.stop()
-        # fade out cleanly before closing the device
-        self.engine.commands.push("panic")
-        t = time.time()
-        while not self.engine.bus.silent and time.time() - t < 0.3:
-            time.sleep(0.01)
-        time.sleep(0.05)
         self.stream.stop()
         if getattr(self, "cyber_link", None) is not None:
             self.cyber_link.stop()              # after the audio, so no tick is ever counted late
