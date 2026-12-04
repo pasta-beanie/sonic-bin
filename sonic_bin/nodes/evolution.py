@@ -210,6 +210,7 @@ class NodesEvolution(Evolution):
         else:
             g.breeder = True
             g.breeder_note, g.breeder_warn = self.sync.note()
+            self.sync.playing({r: g.nodes[r].gid for r in NODES})     # the Nursery page marks them
         if self.rate is not None:
             g.rate = self.rate
         now = time.time()

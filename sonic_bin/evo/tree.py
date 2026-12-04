@@ -20,6 +20,7 @@ OSC (port 7000, OSC In DAT), sent by TreeEmitter from the live session:
 from __future__ import annotations
 
 import collections
+import json
 import math
 import re
 import sys
@@ -195,8 +196,10 @@ def nursery_tree(root, hours: float = 24.0, now: float | None = None) -> dict:
     H, state = _history(root)
     now = time.time() if now is None else now
     living = [g for g in state.get("living", []) if g in H]
+    mac = mac_playing(root)
     since = now - hours * 3600 if hours > 0 else 0.0
     keep = {g for g, L in H.items() if float(L.get("born", 0)) >= since} | set(living)
+    keep |= {g for g in mac.get("four", {}).values() if g in H}
     keep |= {p for g in list(keep) for p in H[g].get("parents", []) if p in H}
     votes = state.get("votes", {})
     out = []
@@ -205,7 +208,19 @@ def nursery_tree(root, hours: float = 24.0, now: float | None = None) -> dict:
         st = "living" if g in living else "rejected" if L.get("status") == "rejected" else "retired"
         out.append([g, ps[0] if ps else "", ps[1] if len(ps) > 1 else "", round(float(L.get("born", 0)), 1), st,
                     round(score(L, state, g), 3), round(float(L.get("left", 0)), 1), votes.get(g, 0)])
-    return {"now": round(now, 1), "since": round(since, 1), "pool": living, "nodes": out}
+    return {"now": round(now, 1), "since": round(since, 1), "pool": living, "nodes": out, "mac": mac}
+
+
+def mac_playing(root) -> dict:
+    """The four on the Mac, as its sync last sent them (tools/pi_sync.tell_playing): {"t", "open",
+    "four": {part: id}}, or {} if it never did."""
+    from pathlib import Path
+    try:
+        d = json.loads((Path(root) / "mac-playing.json").read_text())
+        four = {str(k): str(v) for k, v in (d.get("four") or {}).items()}
+        return {"t": float(d.get("t", 0)), "open": bool(d.get("open")), "four": four}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
 
 
 def nursery_node(root, gid: str) -> dict | None:

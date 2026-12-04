@@ -16,6 +16,10 @@ push renames outbox.jsonl to outbox.sending, then writes it on the Pi as one new
 inbox-<hash>.jsonl, moved into place whole, so the breeder never reads half of it. The sending
 file goes only once that succeeded; after a failure its lines wait for the next push. The name is
 the content's hash, so a push repeated after a lost answer replaces its own file, not a second copy.
+
+While a set plays, the four organisms on the Mac go to the Pi as mac-playing.json in its population
+folder (tell_playing): at each change and every HEARTBEAT_S, and {"open": false} at the end. Only the
+Nursery page reads it; the breeder never does, and pull never brings it back.
 """
 from __future__ import annotations
 
@@ -40,6 +44,8 @@ PULL = ["genomes/", "bookmarks/", "founders/", "fossils/", "state.json", "lineag
 OUTBOX, SENDING = "outbox.jsonl", "outbox.sending"
 SEP = "==sonic-bin=="
 WARN_S = 30 * 60                # the page warns when the Pi hasn't been reached for this long
+HEARTBEAT_S = 300.0             # the four are sent again this often, so the page knows the set still plays
+MAC_PLAYING = "mac-playing.json"
 SOON_S = 30.0                   # after a vote the next sync comes this soon (votes given together travel together)
 
 
@@ -131,6 +137,15 @@ def push() -> str:
     return f"sent {sent} message(s) to the Pi." if sent else "nothing to send."
 
 
+def tell_playing(four: dict, open_: bool = True) -> None:
+    """Write which organism plays each part on the Mac to the Pi, whole (a temporary name, then mv)."""
+    host, _, pop, _ = _where()
+    data = json.dumps({"t": time.time(), "open": bool(open_), "four": four if open_ else {}}).encode()
+    r = _ssh(host, f'cd {_q(pop)} && t=$(mktemp .mac-playing-XXXXXX) && cat > "$t" && mv "$t" {MAC_PLAYING}', data)
+    if r.returncode != 0:
+        raise Failed(_last(r.stderr))
+
+
 def status() -> str:
     host, path, pop, local = _where()
     cmd = (f"systemctl --user is-active sonic-nursery 2>/dev/null; echo {SEP}; "
@@ -175,9 +190,35 @@ class Syncer:
         self.sent, self.counted = set(), set()  # this session's votes (message ids); those the Pi has counted
         self._stop, self._soon = threading.Event(), threading.Event()
         self._thread = threading.Thread(target=self._run, name="sonic-bin-pi-sync", daemon=True)
+        self.four, self._told = None, None      # the four on the Mac now; the last four the Pi has
+        self._four_changed = threading.Event()
+        self._teller = threading.Thread(target=self._tell, name="sonic-bin-pi-four", daemon=True)
 
     def start(self):
         self._thread.start()
+        self._teller.start()
+
+    def playing(self, four: dict):
+        """The four organisms on the Mac (part -> id): cheap, called often; the Pi hears of changes."""
+        if four != self.four:
+            self.four = dict(four)
+            self._four_changed.set()
+
+    def _tell(self):
+        """Its own thread, so a slow pull never delays it: each change at once, else every HEARTBEAT_S."""
+        while not self._stop.is_set():
+            self._four_changed.wait(HEARTBEAT_S)
+            self._four_changed.clear()
+            if self._stop.is_set() or not self.four:
+                continue
+            four = self.four
+            try:
+                tell_playing(four)
+                self._told = four
+            except Failed as e:
+                log.warning("pi sync: the four didn't reach the Pi: %s", e)
+                self._stop.wait(SOON_S)          # try again soon, not at once
+                self._four_changed.set()
 
     def _run(self):
         while not self._stop.is_set():
@@ -237,11 +278,19 @@ class Syncer:
         t0 = time.time()
         self._stop.set()
         self._soon.set()
+        self._four_changed.set()
         if self._thread.is_alive():
             self._thread.join(timeout)
         if self._thread.is_alive():
             return
-        last = threading.Thread(target=self._push, daemon=True)
+        def last_words():
+            self._push()
+            if self._told is not None:
+                try:
+                    tell_playing({}, open_=False)        # the set has ended: the page stops highlighting
+                except Failed as e:
+                    log.warning("pi sync: couldn't tell the Pi the set ended: %s", e)
+        last = threading.Thread(target=last_words, daemon=True)
         last.start()
         last.join(max(0.0, timeout - (time.time() - t0)))
 

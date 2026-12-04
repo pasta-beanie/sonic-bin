@@ -3,6 +3,7 @@ reached through a stand-in ssh that runs the command here, so rsync and the shel
 real ones; a flag file makes the stand-in fail the way an unreachable Pi does."""
 import io
 import json
+import time
 import shutil
 import tempfile
 import unittest
@@ -134,6 +135,41 @@ class TestPiSync(unittest.TestCase):
         self.assertIn("pull failed", out.getvalue())
         self.assertEqual(self.files(self.mac), ["state.json"])
         self.assertEqual((self.mac / "state.json").read_text(), '{"births": 92}')
+
+    # --- the four on the Mac (the Nursery page rings them) ----------------------------------
+    def test_the_four_reach_the_pi_at_each_change_and_the_end_says_so(self):
+        told = []
+        real = PS.tell_playing
+        with mock.patch.object(PS, "tell_playing", lambda four, open_=True: (told.append(dict(four)), real(four, open_))), \
+                mock.patch.object(PS.Syncer, "_run", lambda self: None), mock.patch.object(PS.Syncer, "_push", lambda self: None):
+            s = PS.Syncer()
+            s.start()
+            four = {"bass": "c00001", "harmony": "c00002", "melody": "g00845", "texture": "c00003"}
+            for _ in range(50):
+                s.playing(dict(four))                                     # called on every poll: sent once
+            deadline = time.time() + 5
+            while not (self.pi / PS.MAC_PLAYING).exists() and time.time() < deadline:
+                time.sleep(0.02)
+            self.assertEqual(told, [four])
+            d = json.loads((self.pi / PS.MAC_PLAYING).read_text())
+            self.assertEqual((d["open"], d["four"]), (True, four))
+            s.finish(timeout=5)
+        d = json.loads((self.pi / PS.MAC_PLAYING).read_text())
+        self.assertEqual((d["open"], d["four"]), (False, {}))
+        self.assertEqual(list(self.pi.glob(".mac-playing-*")), [])          # never half a file
+        self.assertNotIn(PS.MAC_PLAYING, PS.PULL)                            # it never comes back to the Mac
+
+    def test_an_unreachable_pi_never_stops_the_set(self):
+        self.down.touch()
+        with self.assertRaises(PS.Failed):
+            PS.tell_playing({"bass": "c00001"})
+        with mock.patch.object(PS.Syncer, "_run", lambda self: None), mock.patch.object(PS.Syncer, "_push", lambda self: None):
+            s = PS.Syncer()
+            s.start()
+            s.playing({"bass": "c00001"})
+            time.sleep(0.3)
+            s.finish(timeout=2)                                              # never told: nothing to close
+        self.assertFalse((self.pi / PS.MAC_PLAYING).exists())
 
     # --- status ------------------------------------------------------------------------------
     def test_status_says_births_since_the_last_pull_and_the_last_log_line(self):

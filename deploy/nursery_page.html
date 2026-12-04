@@ -4,7 +4,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The Nursery page on the Pi, served by sonic_bin/evo/clip_server.py next to the clip page, home network only.
      One status line; the family tree (tree.json, asked every 20 s): births left to right in time, each organism's
-     line as long as it stayed in the pool, the pool of 16 at the right edge; click one for its details (node.json).
+     line as long as it stayed in the pool, the pool of 16 at the right edge, the four
+     playing on the Mac ringed (mac-playing.json, sent by the Mac's sync); click one for its details (node.json).
      On a phone, a short summary instead of the tree. The nursery's log (nursery.json, every 5 s) in a drawer.
      It only reads: nothing here can pause or change the nursery. -->
 <title>sonic-bin Nursery</title>
@@ -70,6 +71,11 @@ svg .label .s { fill: var(--dim); }
 svg .leader { stroke: var(--faint); }
 svg .sel { fill: none; stroke: var(--fg); stroke-width: 1.5; pointer-events: none; }
 svg .rel { fill: none; stroke: var(--dim); stroke-width: 1; pointer-events: none; }
+svg .mac { fill: none; stroke: var(--fg); stroke-width: 1.5; pointer-events: none; }
+svg .part { fill: var(--fg); font-size: 10px; pointer-events: none; }
+#mac { font-size: 13px; margin: 0 0 10px; min-height: 1.2em; }
+#mac .d { color: var(--dim); }
+#mac a { color: var(--fg); cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); }
 svg .pulse { fill: none; stroke: var(--fg); pointer-events: none; animation: pulse 2.4s ease-out 3; }
 @keyframes pulse { from { r: 3; opacity: 1; } to { r: 18; opacity: 0; } }
 
@@ -136,6 +142,7 @@ details[open] summary::before { content: "▾ "; }
       <button class="win" data-h="24">24 h</button>
     </span>
   </div>
+  <div id="mac" aria-live="polite"></div>
   <div id="tree"></div>
   <div class="legend">
     <span><i>●━━</i> in the pool now</span>
@@ -143,6 +150,7 @@ details[open] summary::before { content: "▾ "; }
     <span>× failed its pre-listen</span>
     <span>┄ second parent (shown for the pool's ancestry)</span>
     <span><i>+</i> / − votes</span>
+    <span><i>◯ bass</i> playing on the Mac</span>
   </div>
   <div id="recent"></div>
   <details id="drawer">
@@ -187,13 +195,19 @@ details[open] summary::before { content: "▾ "; }
 
   // ---- the family tree ------------------------------------------------------------------------
   let hours = Number(localStorage.getItem("nursery.hours") ?? 3);
+  const MAC_FRESH_S = 12 * 60;                    // the Mac sends its four every 5 min while a set plays
   let tree = null, known = null, fresh = new Set(), selected = null, treeTimer = 0;
+
+  function macFour() {                              // part -> id while a set plays on the Mac; else {}
+    const m = tree && tree.mac;
+    return m && m.open && tree.now - m.t < MAC_FRESH_S ? m.four : {};
+  }
 
   function layout(T) {
     // x: birth time; an organism born before the window (a parent, an old pool member) sits in the
     // "earlier" column. Each organism keeps a lane from its birth until it left the pool (the pool:
     // until now) or its last child was born; its last child carries the lane on (like a git graph).
-    const box = $("tree").clientWidth, L = 64, R = 150, W = Math.max(200, box - L - R);
+    const box = $("tree").clientWidth, L = 64, R = Object.keys(macFour()).length ? 210 : 150, W = Math.max(200, box - L - R);
     const nodes = T.nodes.map(([id, p1, p2, born, status, fit, left, votes]) =>
       ({ id, p1, p2, born, status, fit, left, votes, kids: [] }));
     const by = new Map(nodes.map((n) => [n.id, n]));
@@ -233,6 +247,7 @@ details[open] summary::before { content: "▾ "; }
     const host = $("tree");
     if (!tree) return;
     if (!tree.nodes.length) { host.innerHTML = '<div class="none">No organisms in this window yet.</div>'; return; }
+    const onMac = new Map(Object.entries(macFour()).map(([part, id]) => [id, part]));
     const G = layout(tree), TOP = 26, row = Math.max(5, Math.min(16, 520 / Math.max(1, G.lanes)));
     const y = (n) => TOP + 8 + n.lane * row, H = TOP + 16 + G.lanes * row + 10;
     const svg = el("svg", { viewBox: `0 0 ${G.L + G.W + G.R} ${H}`, height: H, role: "img",
@@ -275,6 +290,12 @@ details[open] summary::before { content: "▾ "; }
       if (n.votes) el("text", { class: `vote${n.votes < 0 ? " neg" : ""}`, x: n.x, y: ny - 5 }, svg).textContent =
         n.votes > 0 ? "+".repeat(Math.min(3, n.votes)) : "−".repeat(Math.min(3, -n.votes));
       if (fresh.has(n.id)) el("circle", { class: "pulse", cx: n.x, cy: ny, r: 3 }, svg);
+      const part = onMac.get(n.id);
+      if (part) {
+        el("circle", { class: "mac", cx: n.x, cy: ny, r: 6.5 }, svg);
+        if (n.status !== "living")                 // the pool's labels say it already
+          el("text", { class: "part", x: n.x - 9, y: ny - 6, "text-anchor": "end" }, svg).textContent = part;
+      }
       const hit = el("circle", { class: "hit", cx: n.x, cy: ny, r: Math.max(5, row / 2 + 1), "data-id": n.id }, svg);
       el("title", {}, hit).textContent = `${n.id} · ${n.status === "living" ? "in the pool" : n.status} · ${n.fit.toFixed(2)}`;
     }
@@ -294,6 +315,7 @@ details[open] summary::before { content: "▾ "; }
       const t = el("text", { class: "label", x: lx, y: n.ly + 4, "data-id": n.id }, svg);
       t.textContent = n.id + " ";
       el("tspan", { class: "s" }, t).textContent = n.fit.toFixed(2) + (n.votes ? ` ${n.votes > 0 ? "+" : "−"}${Math.abs(n.votes)}` : "");
+      if (onMac.has(n.id)) el("tspan", {}, t).textContent = ` ◯ ${onMac.get(n.id)}`;
     }
     if (selected && G.by.has(selected)) {
       const s = G.by.get(selected);
@@ -320,6 +342,24 @@ details[open] summary::before { content: "▾ "; }
     add(String(c.living)); add(` still in the pool of ${tree.pool.length}`, "d");
   }
 
+  function drawMac() {                              // one line: the four on the Mac, or that no set plays
+    const box = $("mac"), m = tree && tree.mac;
+    box.replaceChildren();
+    if (!m || !m.t) return;
+    const four = macFour(), parts = Object.keys(four);
+    const dim = (text) => { const e = document.createElement("span"); e.className = "d"; e.textContent = text; box.append(e); };
+    if (!parts.length) { dim(m.open ? `on the Mac: not heard from since ${hm(m.t)}` : `on the Mac: no set playing (ended ${hm(m.t)})`); return; }
+    dim("on the Mac now · ");
+    const ids = new Set(tree.nodes.map((n) => n[0]));
+    parts.forEach((part, i) => {
+      if (i) dim(" · ");
+      dim(part + " ");
+      const id = four[part];
+      if (ids.has(id)) { const a = document.createElement("a"); a.textContent = id; a.onclick = () => open(id); box.append(a); }
+      else box.append(id);                         // a donor from evo/, not the nursery's
+    });
+  }
+
   function drawRecent() {                          // the phone: the last births instead of the tree
     if (!tree) return;
     const by = new Map(tree.nodes.map((n) => [n[0], n]));
@@ -333,7 +373,9 @@ details[open] summary::before { content: "▾ "; }
       tm.className = "tm";
       tm.textContent = hm(born);
       const what = status === "living" ? "in the pool" : status === "rejected" ? "failed its pre-listen" : "retired";
-      ln.append(tm, `${id} from ${[p1, p2].filter(Boolean).join(" × ") || "the founders"} · ${what} · ${fit.toFixed(2)}`);
+      const part = Object.entries(macFour()).find(([, g]) => g === id);
+      ln.append(tm, `${id} from ${[p1, p2].filter(Boolean).join(" × ") || "the founders"} · ${what} · ${fit.toFixed(2)}`
+        + (part ? ` · ◯ ${part[0]} on the Mac` : ""));
       box.append(ln);
     }
     if (!last.length) box.textContent = "No births in this window yet.";
@@ -347,7 +389,7 @@ details[open] summary::before { content: "▾ "; }
       fresh = known ? new Set([...ids].filter((id) => !known.has(id))) : new Set();
       known = ids;
       tree = T;
-      drawCounts(); drawTree(); drawRecent();
+      drawCounts(); drawMac(); drawTree(); drawRecent();
       if (fresh.size) setTimeout(() => { fresh = new Set(); }, 7500);
     } catch (e) { /* the status line says when the Pi can't be reached */ }
     treeTimer = setTimeout(pollTree, 20000);

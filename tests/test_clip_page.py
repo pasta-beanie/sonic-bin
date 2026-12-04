@@ -166,6 +166,12 @@ class TestServer(unittest.TestCase):
         self.assertEqual(rows["c00003"][1:3], ["c00002", "c00001"])
         self.assertGreater(rows["c00002"][6], 0)                       # when it left is on record
         self.assertEqual((rows["c00001"][6], rows["c00003"][7]), (0, 1))
+        self.assertEqual(t["mac"], {})                                 # no set has told the Pi yet
+        (self.root / "mac-playing.json").write_text(json.dumps(
+            {"t": 1.0, "open": True, "four": {"bass": "c00002", "texture": "g00999"}}))
+        t = json.loads(self.get("tree.json?hours=3")[1])
+        self.assertEqual(t["mac"]["four"], {"bass": "c00002", "texture": "g00999"})
+        self.assertIn("c00002", {n[0] for n in t["nodes"]})                # retired on the Pi, still drawn
         d = json.loads(self.get("node.json?id=c00004")[1])
         self.assertEqual((d["status"], d["prelisten"]["notes"], d["mutations"]), ("rejected", ["too quiet"], ["a change"]))
         self.assertEqual(json.loads(self.get("node.json?id=c00002")[1])["children"], ["c00003", "c00004"])
