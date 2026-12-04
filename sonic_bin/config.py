@@ -35,6 +35,7 @@ DEFAULTS: dict = {
     "nursery": {"root": "evo/styles/chip", "workers": 2, "duty": 0.5, "checkpoint_h": 24.0, "pause_c": 80.0,
                 "resume_c": 70.0, "min_free_gb": 4.0, "max_disk_mb": 20000.0, "ntfy_topic": "", "host": "bencpi@raspberrypi.local",
                 "path": "~/sonic-bin"},
+    "clips": {"port": 8770, "target": 12, "page": "renders/clips-chip", "ratings": "renders/clips-chip-ratings"},
     "performance": {"start_piece": "", "autoplay": True, "auto_advance": False},
 }
 

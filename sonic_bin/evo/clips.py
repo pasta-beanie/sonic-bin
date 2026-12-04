@@ -8,6 +8,9 @@
   python -m sonic_bin.evo.clips refill PAGE DIR  the scheduled cycle: ingest new ratings from DIR, drop rated
                                                  clips from PAGE, breed and clip until PAGE holds TARGET unrated
                                                  ones; prints what changed as JSON (for the republish)
+  python -m sonic_bin.evo.clips nursery          the same cycle on the Pi (docs/plan-pi-nursery.md, block 7),
+                                                 for the nursery's population and config.toml [clips]: it never
+                                                 breeds or writes the population (the nursery's breeder does both)
 
 The page leads with the organisms the taste model is least sure about: a rating where it was
 50/50 teaches it the most. Each clip climbs into the organism's fullest section (LEAD_S before it starts, then the arrival),
@@ -28,7 +31,7 @@ import time
 from pathlib import Path
 
 from .population import EVO, Population
-from .review import INBOX
+from .review import drop_in
 
 CLIP_S = 20.0
 LEAD_S = 8.0           # seconds of the climb before the fullest section arrives
@@ -73,13 +76,13 @@ def candidates(pop: Population, n: int, exclude=()) -> list:
     return out[:n]
 
 
-def make(out: Path, n: int = 60, only: list | None = None, exclude=(), write_list: bool = True) -> list:
+def make(out: Path, n: int = 60, only: list | None = None, exclude=(), write_list: bool = True, root: Path = EVO) -> list:
     from ..config import defaults
     from ..engine.piece import PieceInstance
     from ..tools.offline import render, write_wav
     from . import genome as G
     from .organism import build_module
-    pop = Population()
+    pop = Population(root)
     (out / "clips").mkdir(parents=True, exist_ok=True)
     items = []
     chosen = [(0, gid, pop.genome(gid)) for gid in only] if only else candidates(pop, n, exclude)
@@ -118,9 +121,7 @@ def ingest(folder: Path, root: Path = EVO, skip_ids=()) -> dict:
         counts["like" if v > 0 else "dislike"] += 1
         lines.append(json.dumps({"op": "vote", "id": f.stem, "value": 1 if v > 0 else -1, "by": "user",
                                  "why": "clip page", "t": time.time()}))
-    if lines:
-        with open(root / INBOX, "a") as fh:
-            fh.write("\n".join(lines) + "\n")
+    drop_in(root, lines)                              # whole, so a breeder running meanwhile loses nothing
     return counts
 
 
@@ -183,8 +184,10 @@ def breed(n: int, limit_s: float = 600.0) -> int:
     return got
 
 
-def refill(page: Path, ratings: Path, root: Path = EVO) -> dict:
-    """One scheduled cycle. Ratings already passed on (the ledger) are never passed on twice."""
+def refill(page: Path, ratings: Path, root: Path = EVO, breeds: bool = True, target: int = TARGET) -> dict:
+    """One scheduled cycle. Ratings already passed on (the ledger) are never passed on twice.
+    breeds=False: the population has a breeder of its own (the Pi's nursery), which takes the
+    ratings from the inbox and breeds; this only clips what's there."""
     ledger_path = root / LEDGER
     done = set(json.loads(ledger_path.read_text())) if ledger_path.exists() else set()
     rated = {f.stem for f in Path(ratings).rglob("*.json")}
@@ -196,11 +199,11 @@ def refill(page: Path, ratings: Path, root: Path = EVO) -> dict:
     before = [c["id"] for c in items]
     removed = [c["id"] for c in items if c["id"] in rated]
     items = [c for c in items if c["id"] not in rated]
-    live = live_session_running()
+    live = live_session_running() if breeds else True    # breeds=False: like a live session, leave the population be
     if not live:
         apply_inbox(root)
     added, bred = [], 0
-    need = TARGET - len(items)
+    need = target - len(items)
     exclude = done | rated | {c["id"] for c in items}
     if need > 0:
         have = len(candidates(Population(root), 10 ** 6, exclude))
@@ -212,7 +215,7 @@ def refill(page: Path, ratings: Path, root: Path = EVO) -> dict:
         pool = [gid for _, gid, _ in candidates(pop, 10 ** 6, exclude)]
         pick = by_uncertainty(pool, predict)[:need]
         if pick:
-            added = make(page, only=pick, write_list=False)
+            added = make(page, only=pick, write_list=False, root=root)
             items += added
     order = by_uncertainty([c["id"] for c in items], predict)
     items.sort(key=lambda c: order.index(c["id"]))
@@ -227,6 +230,20 @@ def refill(page: Path, ratings: Path, root: Path = EVO) -> dict:
             "removed": removed, "unrated_on_page": len(items), "publish_files": files,
             "overwrite_unread": [k for k, v in files.items() if v is None] + (["clips.json"] if files else [])}
 
+
+def nursery() -> dict:
+    """The Pi's cycle (block 7): config.toml [clips] and [nursery]; never breeds."""
+    from ..config import ROOT, load
+    conf = load()
+    C, N = conf.get("clips", {}), conf.get("nursery", {})
+    page, ratings = ROOT / C.get("page", "renders/clips-chip"), ROOT / C.get("ratings", "renders/clips-chip-ratings")
+    ratings.mkdir(parents=True, exist_ok=True)
+    out = refill(page, ratings, ROOT / N.get("root", "evo/styles/chip"), breeds=False, target=int(C.get("target", 12)))
+    out.pop("publish_files", None)
+    out.pop("overwrite_unread", None)
+    return out
+
+
 if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "make":
         only = sys.argv[sys.argv.index("--only") + 1].split(",") if "--only" in sys.argv else None
@@ -236,5 +253,7 @@ if __name__ == "__main__":
         print(ingest(Path(sys.argv[2])))
     elif len(sys.argv) >= 4 and sys.argv[1] == "refill":
         print(json.dumps(refill(Path(sys.argv[2]), Path(sys.argv[3]))))
+    elif len(sys.argv) >= 2 and sys.argv[1] == "nursery":
+        print(json.dumps(nursery()))
     else:
         print(__doc__)

@@ -107,6 +107,7 @@ class TestPlayFromThePi(unittest.TestCase):
         self.assertEqual(s.note(s.last_pull + 31 * 60),
                          ("breeder: Pi, not reached for 31 min (playing the last copy)", True))
         g = self.inst.ctx.state.group
+        s.last_pull = time.time()                                           # just pulled
         self.ev.poll()                                                      # the window shows these, once a bar
         self.assertTrue(g.breeder)
         self.assertTrue(g.breeder_note.startswith("breeder: Pi"))

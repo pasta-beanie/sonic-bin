@@ -11,7 +11,9 @@ Reports are kept in evo/reviews/.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import sys
 import time
 
@@ -45,8 +47,20 @@ def inbox_line(m: tuple) -> str:
 
 
 def to_inbox(root, m: tuple) -> None:
-    with open(root / INBOX, "a") as f:
-        f.write(inbox_line(m) + "\n")
+    drop_in(root, [inbox_line(m)])
+
+
+def drop_in(root, lines: list) -> None:
+    """Hand the breeder lines as one whole file, inbox-<hash>.jsonl: written under a temporary
+    name, then moved. An append to inbox.jsonl could land in a file the breeder (another process)
+    is taking at that moment, and be lost."""
+    if not lines:
+        return
+    data = ("\n".join(lines) + "\n").encode()
+    now = time.time_ns()                          # in the name too: Linux file times are coarse (ms)
+    tmp = root / f".inbox-{os.getpid()}-{now}.part"
+    tmp.write_bytes(data)
+    tmp.replace(root / f"inbox-{now:020d}-{hashlib.sha1(data).hexdigest()[:12]}.jsonl")
 
 
 def _message(d: dict) -> tuple | None:
@@ -62,11 +76,11 @@ def _message(d: dict) -> tuple | None:
     return None
 
 
-def _age(p) -> float:
+def _age(p) -> tuple:
     try:
-        return p.stat().st_mtime
+        return p.stat().st_mtime_ns, p.name
     except OSError:
-        return 0.0
+        return 0, p.name
 
 
 def take_inbox(root) -> list:

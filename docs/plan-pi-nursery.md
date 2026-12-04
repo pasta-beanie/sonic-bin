@@ -196,7 +196,7 @@ Check it live: play `python3 run.py nodes` for 10 minutes, press + on two organi
 
 ## Block 7 (Pi): the clip page on the phone
 
-1. Read `sonic_bin/evo/clips.py` and how its page saved ratings before (it was republished as an artifact). Then serve the same page from the Pi on the home network: a small stdlib server (`deploy/clip_server.py`, port 8770) that serves the MP3s and `clips.json` and writes each rating as the one-JSON-file-per-organism the page already produces.
+1. Read `sonic_bin/evo/clips.py` and how its page saved ratings before (it was republished as an artifact). Then serve the same page from the Pi on the home network: a small stdlib server (`sonic_bin/evo/clip_server.py`, so the tests can import it; port 8770) that serves the MP3s and `clips.json` and writes each rating as the one-JSON-file-per-organism the page already produces.
 2. Home network only: bind to the LAN address, no port forwarding, not through the portfolio site.
 3. `deploy/sonic-clips.timer` runs `clips refill` every 2 hours. Refill does three things: takes in new ratings (they become votes in the Pi's inbox, picked up within a second), drops rated clips, and tops the page back up to `clips_target` (default 12) unrated clips, least certain first. It must not breed: the nursery is already breeding, so refill only clips. Add a `--no-breed` flag if refill breeds today.
 4. Phone check: open `http://<pi>:8770/`, rate 5 clips, and confirm 5 new votes in `state.json` within the next refill.

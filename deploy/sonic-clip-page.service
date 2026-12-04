@@ -1,0 +1,16 @@
+# The clip page on the Pi (docs/plan-pi-nursery.md, block 7): http://raspberrypi.local:8770/ on the home network.
+# A user service, like the nursery:
+#   systemctl --user enable --now ~/sonic-bin/deploy/sonic-clip-page.service
+
+[Unit]
+Description=sonic-bin clip page (rate chip clips on the phone, home network only)
+
+[Service]
+WorkingDirectory=%h/sonic-bin
+ExecStart=%h/sonic-bin/.venv/bin/python -m sonic_bin.evo.clip_server
+Nice=10
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
