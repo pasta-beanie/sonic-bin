@@ -21,17 +21,25 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import shlex
 import subprocess
 import sys
+import threading
+import time
+from pathlib import Path
 
 from ..config import ROOT, load
+from ..evo.review import inbox_line
+
+log = logging.getLogger("sonic-bin")
 
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
 TIMEOUT_S = 300
 PULL = ["genomes/", "bookmarks/", "founders/", "fossils/", "state.json", "lineage.json", "taste.md"]
 OUTBOX, SENDING = "outbox.jsonl", "outbox.sending"
 SEP = "==sonic-bin=="
+WARN_S = 30 * 60                # the page warns when the Pi hasn't been reached for this long
 
 
 class Failed(Exception):
@@ -143,6 +151,69 @@ def status() -> str:
         births = "no population found on the Pi"
     log = log[:157] + "..." if len(log) > 160 else log
     return f"nursery: {active or 'unknown'}{temp}. {births}.\nlast log line: {log or '(none)'}"
+
+
+def to_outbox(root, m: tuple) -> None:
+    """sonic-bin's message for the Pi's breeder (block 6), in the inbox format; push sends it."""
+    with open(Path(root) / OUTBOX, "a") as f:
+        f.write(inbox_line(m) + "\n")
+
+
+class Syncer:
+    """sonic-bin's side while the Pi breeds (block 6): pull and push at once, then every every_s
+    in a thread of its own (never the audio thread), and push once more at the end."""
+
+    def __init__(self, every_s: float = 600.0):
+        self.every_s = float(every_s)
+        self.started = time.time()
+        self.last_pull = None                   # when a pull last worked
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="sonic-bin-pi-sync", daemon=True)
+
+    def start(self):
+        self._thread.start()
+
+    def _run(self):
+        while not self._stop.is_set():
+            self.once()
+            self._stop.wait(self.every_s)
+
+    def once(self):
+        try:
+            log.info("pi sync: %s", pull())
+            self.last_pull = time.time()
+        except Failed as e:
+            log.warning("pi sync: pull failed: %s (playing the last copy)", e)
+        self._push()
+
+    def _push(self):
+        try:
+            log.info("pi sync: %s", push())
+        except Failed as e:
+            log.warning("pi sync: push failed: %s", e)
+
+    def note(self, now: float | None = None) -> tuple:
+        """(what the page says, whether it is a warning)"""
+        now = time.time() if now is None else now
+        since = self.last_pull or self.started
+        if now - since >= WARN_S:
+            return f"breeder: Pi, not reached for {int((now - since) // 60)} min (playing the last copy)", True
+        if self.last_pull is None:
+            return "breeder: Pi, first pull ...", False
+        return f"breeder: Pi, last pull {time.strftime('%H:%M', time.localtime(self.last_pull))}", False
+
+    def finish(self, timeout: float = 10.0):
+        """sonic-bin is closing: let a pull or push under way end, then push what's waiting, all
+        within `timeout` (what isn't sent waits in outbox.sending for next time)."""
+        t0 = time.time()
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(timeout)
+        if self._thread.is_alive():
+            return
+        last = threading.Thread(target=self._push, daemon=True)
+        last.start()
+        last.join(max(0.0, timeout - (time.time() - t0)))
 
 
 def main(argv=None):

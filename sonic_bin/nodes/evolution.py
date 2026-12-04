@@ -15,6 +15,12 @@ playing, fit the group's style (sonic_bin/nodes/styles.py) and are not already p
 offered) elsewhere in the group, builds its node here (never on the audio thread) and offers it to the group
 (Group.offers). The group takes it at the next bar line it may leave on; with nothing offered,
 the old organism plays on.
+
+With [nodes] breeder = "pi" (docs/plan-pi-nursery.md, block 6) the Raspberry Pi breeds the
+nursery's population ([nursery] root, chip) and this Mac only plays: no breeder process starts
+here; a thread pulls the Pi's copy at start and every pull_min minutes (newcomers come from it:
+the files are re-read when they change) and pushes this side's votes, which wait in
+outbox.jsonl. Other styles keep their own local breeder.
 """
 from __future__ import annotations
 
@@ -22,6 +28,7 @@ import copy
 import json
 import logging
 import queue
+import re
 import shutil
 import time
 from pathlib import Path
@@ -36,6 +43,12 @@ from .styles import fits, fits_style, tags as style_tags
 log = logging.getLogger("sonic-bin")
 
 TRY_EVERY_S = 2.0          # a node that is due but has no one to offer looks again this often
+
+
+def nursery_root() -> Path:
+    """The population the Pi breeds (config.toml [nursery] root)."""
+    from ..config import ROOT, load
+    return ROOT / load()["nursery"]["root"]
 
 
 def part_key(g: dict, role: str) -> str:
@@ -85,14 +98,45 @@ class NodesEvolution(Evolution):
     """The breeder (started and stopped as in evolve mode) on the style's own population, plus
     the four nodes' newcomers. root: the main population it is seeded from (default evo/)."""
 
-    def __init__(self, session, cfg: dict, root=None, style: str = "chip"):
+    def __init__(self, session, cfg: dict, root=None, style: str = "chip", breeder: str = "local",
+                 pull_min: float = 10.0):
         self.main_root = Path(root or EVO)
         super().__init__(session, cfg, style_root(style, self.main_root))
+        self.sync = None                            # the Pi breeds this population (block 6)
+        if breeder == "pi" and Path(self.root).resolve() == nursery_root().resolve():
+            from ..tools.pi_sync import Syncer
+            self.sync = Syncer(float(pull_min) * 60)
         self._main_lin = None                       # evo/'s family tree, for donors from there
         self.heard = {r: set() for r in NODES}      # who has played each part this session
         self.tried = {r: 0.0 for r in NODES}
         self._parts: dict = {}                      # gid -> {role: part key} (a genome never changes under an id)
         self.rate = None                            # set by the window's slider; None: the config's
+
+    def start(self):
+        if self.sync is None:
+            return super().start()
+        self.sync.start()
+        log.info("evolution: the Pi breeds %s; this Mac plays its copy (pulled now and every %g min)",
+                 self.root, self.sync.every_s / 60)
+
+    def stop(self):
+        if self.sync is None:
+            return super().stop()
+        self.sync.finish()
+
+    def _send(self, m: tuple) -> None:
+        """A message for this population's breeder: on its queue, or for the Pi in the outbox."""
+        if self.sync is None:
+            self.inq.put(m)
+        else:
+            from ..tools.pi_sync import to_outbox
+            to_outbox(self.root, m)
+
+    def _mine(self, gid: str) -> bool:
+        """Does this organism belong to this population (not a donor from evo/)? Its record says so,
+        or its id: a newborn on the Pi may not have reached this copy yet."""
+        prefix = self._state().get("prefix")
+        return gid in self._lineage() or bool(prefix and re.fullmatch(re.escape(prefix) + r"\d{5}", gid))
 
     def group(self):
         p = self.sess.engine.piece
@@ -125,7 +169,11 @@ class NodesEvolution(Evolution):
         g = self.group()
         if g is None:
             return
-        g.breeder = self.proc.is_alive()
+        if self.sync is None:
+            g.breeder = self.proc.is_alive()
+        else:
+            g.breeder = True
+            g.breeder_note, g.breeder_warn = self.sync.note()
         if self.rate is not None:
             g.rate = self.rate
         now = time.time()
@@ -149,8 +197,8 @@ class NodesEvolution(Evolution):
     def vote_node(self, gid: str, weight: int, why: str) -> None:
         """Votes for one organism, in the population it lives in (a donor from evo/: in evo/'s
         inbox, which its breeder takes at its next start)."""
-        if gid in self._lineage():
-            self.inq.put(("vote", gid, int(weight), "user", why))
+        if self._mine(gid):
+            self._send(("vote", gid, int(weight), "user", why))
         else:
             with open(self.main_root / INBOX, "a") as f:
                 f.write(json.dumps({"op": "vote", "id": gid, "value": int(weight), "by": "user",

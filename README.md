@@ -189,5 +189,7 @@ Claude is the outer loop. After a run, Claude reads `python -m sonic_bin.evo.rev
 
 The Raspberry Pi breeds the chip population around the clock (`docs/plan-pi-nursery.md`); the Mac plays.
 
+- **Playing it:** `python3 run.py nodes` plays the Pi's copy (`config.toml [nodes] breeder = "pi"`). It fetches the copy at start and every 10 minutes and sends your votes and saves back; the page's footer shows the last fetch, and the red line warns after 30 minutes without the Pi. Without the Pi it plays the last copy.
+
 - **See it:** on the Pi, `systemctl --user status sonic-nursery` (running or not, and why it last stopped); `~/sonic-bin/logs/overnight.log` (every 10 minutes: births so far and the temperature; every pause for heat). From the Mac: `python -m sonic_bin.tools.pi_sync status`.
 - **Stop it:** `systemctl --user stop sonic-nursery` (the breeder finishes what it's doing; nothing is lost). `systemctl --user disable sonic-nursery` keeps it from starting at boot.

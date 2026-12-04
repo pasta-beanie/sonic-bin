@@ -190,7 +190,9 @@ class Session:
         if self.piece_name == "nodes" and self.cfg.get("nodes", {}).get("evolve", True):
             from .nodes.evolution import NodesEvolution
             style = getattr(getattr(self.inst, "module", None), "STYLE", "chip")
-            self.nodes_evo = NodesEvolution(self, self.cfg.get("evolution", {}), style=style)   # its own population
+            nc = self.cfg.get("nodes", {})               # its own population; [nodes] breeder = "pi": bred there
+            self.nodes_evo = NodesEvolution(self, self.cfg.get("evolution", {}), style=style,
+                                            breeder=nc.get("breeder", "local"), pull_min=nc.get("pull_min", 10.0))
             self.nodes_evo.start()
 
     def _start_pump(self):

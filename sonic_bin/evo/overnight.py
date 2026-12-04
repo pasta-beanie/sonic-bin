@@ -32,6 +32,7 @@ import multiprocessing as mp
 import queue
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -73,6 +74,21 @@ def diversity(pop: Population) -> dict:
 
 def free_gb(path) -> float:
     return shutil.disk_usage(path).free / 1e9
+
+
+def second_writer(root, conf: dict) -> str | None:
+    """Block 6: while the Pi breeds the nursery's population ([nodes] breeder = "pi"), no other
+    machine may breed it, or two breeders would write two different populations."""
+    N = conf.get("nursery", {})
+    if conf.get("nodes", {}).get("breeder", "local") != "pi":
+        return None
+    if Path(root).expanduser().resolve() != (ROOT / N.get("root", "evo/styles/chip")).resolve():
+        return None
+    pi = str(N.get("host", "")).split("@")[-1].split(".")[0]
+    if socket.gethostname().split(".")[0] == pi:
+        return None                                   # the Pi itself: the nursery
+    return (f"the Pi breeds {N.get('root')} (config.toml [nodes] breeder = \"pi\"): a second breeder here "
+            f"would write a second population. Breed it on the Pi, or set breeder = \"local\".")
 
 
 def stop_reason(d: dict, min_free_gb: float = MIN_FREE_GB) -> str | None:
@@ -177,6 +193,9 @@ def main(argv=None):
     check_s = args.check_min * 60
     if forever:                                       # systemd's stop: end cleanly, not a crash
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    if why := second_writer(root, conf):
+        print(why[0].upper() + why[1:])
+        return 1
     if sonic_bin_running():
         print("sonic-bin is running: close it first (the breeder must be the population's only writer).")
         return 1

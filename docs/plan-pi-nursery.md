@@ -186,6 +186,14 @@ Tests: no breeder process starts, each message type lands in the outbox, a newco
 
 Check it live: play `python3 run.py nodes` for 10 minutes, press + on two organisms and S once, quit. Then confirm on the Pi that the votes are in `state.json` and in the taste summary.
 
+*Done 4 December (`tests/test_play_from_pi.py`), except the live check, which needs Ben's own votes:*
+- The four-node mode only ever sent votes (+ / − and saves). They now go through `_send`: on the breeder's queue, or with `breeder = "pi"` into the outbox.
+- A vote counts for the Pi's population if its record or its id says so (`c` and five digits): a newborn may not have reached the Mac's copy yet. Donors from `evo/` vote in `evo/`'s inbox, as before.
+- Only the nursery's population (`[nursery] root`) is bred on the Pi; another style would keep its own local breeder.
+- The guard recognises the Pi by its hostname (from `[nursery] host`), because the Pi's `config.toml` says `breeder = "pi"` too.
+- Smoke run on the Mac (40 s, silent, no page): it pulled 66 births at start, started no breeder process, and pushed at quit. `overnight --root evo/styles/chip` on the Mac is refused, with the reason.
+- The page's footer shows "breeder: Pi, last pull HH:MM"; after 30 minutes without the Pi, the red warning line says so.
+
 ## Block 7 (Pi): the clip page on the phone
 
 1. Read `sonic_bin/evo/clips.py` and how its page saved ratings before (it was republished as an artifact). Then serve the same page from the Pi on the home network: a small stdlib server (`deploy/clip_server.py`, port 8770) that serves the MP3s and `clips.json` and writes each rating as the one-JSON-file-per-organism the page already produces.

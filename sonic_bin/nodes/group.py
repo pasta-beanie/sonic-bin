@@ -407,6 +407,7 @@ class Group:
         self.want = {r: False for r in NODES}           # due to leave: the main thread prepares a newcomer ...
         self.offers = {r: None for r in NODES}          # ... and puts it here: (id, Node, info)
         self.breeder = False                            # the main thread says it is there
+        self.breeder_note, self.breeder_warn = "", False   # where it is, when the Pi breeds (block 6)
         self.slot_index = {name: p._inst.layer(name).index for r in ROLES for name in SLOTS[r]}
         self.view: dict = {}
         for r in ROLES:
@@ -695,6 +696,7 @@ class Group:
                           "parents": self.info[r].get("parents", []), "ready": self.offers[r] is not None}
                       for r in NODES},
             "rate": round(self.rate, 3), "life_range": list(LIFE_BARS), "breeder": self.breeder,
+            "breeder_note": self.breeder_note, "breeder_warn": self.breeder_warn,
             "style": self.style_name, "styles": list(self.spec.order), "next_style": self.next_style,
             "tempo_range": list(self.style["bpm"]),
             "combo": self.combo, "pending": (self.pending or {}).get("name"),
