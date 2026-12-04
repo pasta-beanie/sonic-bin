@@ -21,3 +21,5 @@ evo/styles/
 evo/clip_ledger.json
 renders/clippage/
 renders/clippage_ratings/
+# this machine's private settings (the ntfy topic): the repo is public
+config.local.toml

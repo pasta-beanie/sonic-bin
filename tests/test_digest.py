@@ -100,5 +100,21 @@ class TestMorningSummary(unittest.TestCase):
         self.assertIn("15 born", (self.tmp / "digest.log").read_text())
 
 
+class TestPrivateTopic(unittest.TestCase):
+    def test_the_topic_lives_in_config_local_toml(self):
+        """The repo is public: the topic is set in config.local.toml (not in git), which wins."""
+        from sonic_bin import config as C
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            (tmp / "config.toml").write_text('[nursery]\nntfy_topic = ""\nworkers = 2\n')
+            (tmp / "config.local.toml").write_text('[nursery]\nntfy_topic = "a-private-topic"\n')
+            cfg = C.load(tmp / "config.toml", tmp / "config.local.toml")
+            self.assertEqual((cfg["nursery"]["ntfy_topic"], cfg["nursery"]["workers"]), ("a-private-topic", 2))
+            self.assertEqual(C.load(tmp / "config.toml")["nursery"]["ntfy_topic"], "")   # another file: not this machine's
+            self.assertIn("config.local.toml", (C.ROOT / ".gitignore").read_text().splitlines())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

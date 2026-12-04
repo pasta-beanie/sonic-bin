@@ -7,6 +7,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT / "config.toml"
+LOCAL_PATH = ROOT / "config.local.toml"    # this machine's private settings (the ntfy topic): not in git,
+                                           # because the repo is public; it wins over config.toml
 
 DEFAULTS: dict = {
     "audio": {"device": "", "samplerate": 48000, "blocksize": 512, "latency": "low"},
@@ -40,10 +42,14 @@ DEFAULTS: dict = {
 }
 
 
-def load(path: Path | None = None) -> dict:
+def load(path: Path | None = None, local: Path | None = None) -> dict:
+    """The defaults, then config.toml, then config.local.toml (by default only with config.toml)."""
     cfg = copy.deepcopy(DEFAULTS)
-    p = path or CONFIG_PATH
-    if p.exists():
+    if local is None and path is None:
+        local = LOCAL_PATH
+    for p in (path or CONFIG_PATH, local):
+        if p is None or not p.exists():
+            continue
         with open(p, "rb") as f:
             user = tomllib.load(f)
         for section, values in user.items():

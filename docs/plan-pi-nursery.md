@@ -251,7 +251,7 @@ peak 62 °C, no pauses
 
 - Votes count once per organism, as the taste model counts them: five + presses on one organism are one vote. Births and votes include the fossils, so nothing that left the record in play is missed.
 - Pauses, stops and crashes come from the nursery's log; a crash is only in a run's `end:` line, which also has that run's own peak temperature.
-- Until `[nursery] ntfy_topic` is set on the Pi (an unguessable name, chosen by Ben: anyone who knows it can read the messages), nothing is sent and only the log is written. `sonic-digest.timer` runs at 08:40; `Persistent=true` sends a missed one when the Pi comes back on.
+- Until `[nursery] ntfy_topic` is set on the Pi (an unguessable name, chosen by Ben: anyone who knows it can read the messages), nothing is sent and only the log is written. It's set in the Pi's `config.local.toml`, which git ignores and which wins over `config.toml`: the repo is public, so the topic must never be in it. `sonic-digest.timer` runs at 08:40; `Persistent=true` sends a missed one when the Pi comes back on.
 
 ## Afterwards
 
