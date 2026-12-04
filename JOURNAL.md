@@ -267,3 +267,30 @@ The second rhythm step after the beat backbone (the user's Aphex Twin direction)
 **Found and fixed: the backbone was being regulated away.** The kick's decay follows the length control, so the kick's low band fell 19 dB while it still fired the same 50 times. The kick may now be lengthened by regulation but never shortened below its own length. After the fix it is 9 dB lower in absolute terms and about 3 dB lower relative to the mix; the strokes show through the whole render.
 
 **Open.** Whether the user hears this as the intended direction; the clip page will tell. The doubled onset count also changes what the density sensor sees, so grooved organisms tend to settle shorter and tighter.
+
+## Experiment 15: one group, three styles (overnight 2026-12-04)
+
+**Question.** Is a style a property of the group rather than of its organisms (the plan's claim)? Concretely: can the same five organisms, given a different block of settings, sound clearly different in the numbers?
+
+**Setup.** The styles idm, ambient and chip are now blocks of settings in `sonic_bin/nodes/group.py`: tempo range and start, chord hold, how the pulse plays, the melodic score's weights, per-node levels, note counts and lengths, waves, and a bouncing bass. Nothing about the organisms changes. The user's group (config.toml `[nodes]`) played each style for 3 minutes from the same seed, offline, through Ears (`ears/sessions/20261204-015*_style-*`).
+
+**Result.** The three differ clearly, each pair in at least two measures:
+
+| | idm | ambient | chip |
+|---|---|---|---|
+| tempo | 127 → 131 bpm | 72 bpm | 140 → 144 bpm |
+| onsets a second | 10.0 | 2.8 | 20.4 |
+| strongest period | 120 ms | 625 ms | 105 ms |
+| mean steady-tone length | 0.23 s | 0.88 s | 0.22 s |
+| mean centroid | 347 Hz | 360 Hz | 739 Hz |
+| below 250 Hz / high band | 75 % / 0 % | 73 % / 0 % | 69 % / 9 % |
+
+Ambient differs from idm in time (tempo, density, length), not in colour: the bass and the drone carry most of the energy in every style, so brightness and the low band barely move. Chip differs from idm in density and colour (its snare and pulse-wave melody put 9 % of the energy above 4 kHz). Chip's squares are band-limited first (polyBLEP): 13-17 dB less folded-back energy at 0.9-3.5 kHz.
+
+**Which organisms may play a style** is measured from each part's genome (notes a second at 120 bpm, how much of the time it sounds, roughly where it sits). The rules are lenient: on 4 December ambient kept 10 of 16 melody parts and 13 of 16 textures, chip 14 and 10. The one harmony and the four basses fit everywhere. So the style filter cannot yet do much: the population is short of exactly the parts that would make the styles sound most different (harmony, bass).
+
+**Breeding.** Three hours of the overnight breeder afterwards (1,671 offspring, 4 helpers): harmony players 1 → 3, bass 4 → 3 (now kept at three or more by the part rule), melody 16 → 14, texture 16 → 15; the niches evened out (smallest 1 → 3) and the mean sound distance rose 0.80 → 0.83.
+
+**Also built.** Saved combinations (S, L; a save is 2 votes for each of the four). The four-node mode's own TouchDesigner set (39.6 messages a second over 12 addresses). Ears live listens fetch events in chunks: the interpreter is held 8-10 ms instead of 67-68 ms.
+
+**Open.** Whether the styles sound right to the user (IDEAS 40-45). Whether the bass and drone should change with the style too: today they stay, which is why ambient and idm share their colour.
