@@ -218,10 +218,13 @@ class Population:
         src = self.living_dir / f"{gid}.toml"
         if src.exists():
             shutil.move(str(src), str(self.archive_dir / f"{gid}.toml"))
-        if gid in self.state["living"]:
+        was_living = gid in self.state["living"]
+        if was_living:
             self.state["living"].remove(gid)
         if gid in self.lineage:
             self.lineage[gid]["status"] = status
+            if was_living:
+                self.lineage[gid]["left"] = time.time()   # when it left the pool (the Nursery page's tree)
 
     def store_rejected(self, g: dict):
         G.save(g, self.archive_dir / f"{g['id']}.toml")

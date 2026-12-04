@@ -12,7 +12,9 @@ only: it listens on the Pi's own LAN address, nothing else, and is never forward
 /nursery is the read-only Nursery page: the nursery's log (logs/overnight.log) as it grows, and
 one status line (breeding, paused because it is too hot, or stopped). nursery.json gives the
 lines, each named by the byte it starts at: ?after=<byte> the lines since, ?before=<byte> the 100
-before, neither the last 100. It only reads; nothing on this page can pause or change the nursery.
+before, neither the last 100. tree.json?hours=<h> is the family tree the page draws (births in the
+last h hours, at most a week, with their parents and the pool); node.json?id=<id> one organism's details.
+It only reads; nothing on this page can pause or change the nursery.
 """
 from __future__ import annotations
 
@@ -31,6 +33,7 @@ from urllib.parse import parse_qs
 from ..config import ROOT, load
 from .clips import pass_on, passed, rating_mid
 from .overnight import LOG, THERMAL
+from .tree import nursery_node, nursery_tree
 
 PAGE_HTML = ROOT / "deploy" / "clip_page.html"
 NURSERY_HTML = ROOT / "deploy" / "nursery_page.html"
@@ -218,6 +221,23 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_error(400)
             body = {**log_lines(self.log, q.get("after"), q.get("before")), "nursery": nursery_status(self.log)}
             return self._reply(200, json.dumps(body).encode(), "application/json")
+        if path in ("/tree.json", "/node.json"):
+            if self.root is None:
+                return self.send_error(404)
+            q = {k: v[0] for k, v in parse_qs(query).items()}
+            if path == "/node.json":
+                d = nursery_node(self.root, q.get("id", "")) if ID.fullmatch(q.get("id", "")) else None
+                if d is None:
+                    return self.send_error(404)
+            else:
+                try:
+                    hours = float(q.get("hours", 24))
+                except ValueError:
+                    return self.send_error(400)
+                if not 0 < hours <= 24 * 7:                        # a week at most: ~70 births an hour
+                    return self.send_error(400)
+                d = nursery_tree(self.root, hours)
+            return self._reply(200, json.dumps(d).encode(), "application/json")
         if path == "/status.json":
             s = {"ratings": given(self.page, self.ratings, self.root), "nursery": nursery_state(),
                  "grace_min": self.grace_min}

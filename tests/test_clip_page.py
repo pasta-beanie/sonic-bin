@@ -142,6 +142,40 @@ class TestServer(unittest.TestCase):
             say("STOP: only 3 niches filled (minimum 4)")
             self.assertEqual((status()["state"], status()["why"]), ("stopped", "only 3 niches filled (minimum 4)"))
 
+    def test_the_family_tree_shows_the_window_its_parents_the_pool_and_when_each_left(self):
+        (self.root / "state.json").unlink()                           # a population's own fresh state
+        pop = Population(self.root, pop_max=2)
+        g = G.load(FOUNDER)
+        old, mid, kid, bad = ({**g, "id": i} for i in ("c00001", "c00002", "c00003", "c00004"))
+        for c, ps, st in ((old, [], "living"), (mid, ["c00001"], "living"), (kid, ["c00002", "c00001"], "living"),
+                          (bad, ["c00002"], "rejected")):
+            pop.record(c, ps, ["a change"], {"total": 0.7, "notes": ["too quiet"] if st == "rejected" else []}, st)
+            if st == "living":
+                pop.add_living(c)
+            else:
+                pop.store_rejected(c)
+        pop.lineage["c00001"]["born"] -= 48 * 3600                     # a founder from two days ago
+        pop.archive("c00002")                                         # it leaves the pool now
+        pop.state["votes"]["c00003"] = 1
+        pop.save()
+        t = json.loads(self.get("tree.json?hours=3")[1])
+        self.assertEqual(t["pool"], ["c00001", "c00003"])
+        rows = {n[0]: n for n in t["nodes"]}
+        self.assertEqual(set(rows), {"c00001", "c00002", "c00003", "c00004"})   # the old founder: a parent and in the pool
+        self.assertEqual([rows[i][4] for i in sorted(rows)], ["living", "retired", "living", "rejected"])
+        self.assertEqual(rows["c00003"][1:3], ["c00002", "c00001"])
+        self.assertGreater(rows["c00002"][6], 0)                       # when it left is on record
+        self.assertEqual((rows["c00001"][6], rows["c00003"][7]), (0, 1))
+        d = json.loads(self.get("node.json?id=c00004")[1])
+        self.assertEqual((d["status"], d["prelisten"]["notes"], d["mutations"]), ("rejected", ["too quiet"], ["a change"]))
+        self.assertEqual(json.loads(self.get("node.json?id=c00002")[1])["children"], ["c00003", "c00004"])
+        for bad_q in ("node.json?id=c09999", "node.json?id=../x", "tree.json?hours=x", "tree.json?hours=0",
+                      "tree.json?hours=9999"):
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                self.get(bad_q)
+            self.assertIn(e.exception.code, (400, 404))
+            e.exception.close()
+
 
 class TestNurseryRefill(unittest.TestCase):
     def setUp(self):
