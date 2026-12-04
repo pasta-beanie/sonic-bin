@@ -201,6 +201,12 @@ Check it live: play `python3 run.py nodes` for 10 minutes, press + on two organi
 3. `deploy/sonic-clips.timer` runs `clips refill` every 2 hours. Refill does three things: takes in new ratings (they become votes in the Pi's inbox, picked up within a second), drops rated clips, and tops the page back up to `clips_target` (default 12) unrated clips, least certain first. It must not breed: the nursery is already breeding, so refill only clips. Add a `--no-breed` flag if refill breeds today.
 4. Phone check: open `http://<pi>:8770/`, rate 5 clips, and confirm 5 new votes in `state.json` within the next refill.
 
+*Done 4 December (`tests/test_clip_page.py`), except the phone check, which needs Ben's own ratings:*
+- The page is the artifact's page with its storage swapped: it saves each rating with `POST rate`, and the server writes it as `ratings/<id>.json`, the same one-file-per-organism form as before. It serves only the page, `clips.json`, `ratings.json` and the clips; anything else is a 404. It listens on the Pi's own LAN address (192.168.1.117 today), so nothing outside the home network sees it.
+- The refill is `python -m sonic_bin.evo.clips nursery` (not a `--no-breed` flag): it reads `[clips]` in `config.toml`, sends new ratings as one whole inbox file, and never breeds, takes the inbox or writes the population. The test checks the population files are unchanged byte for byte.
+- Votes from nodes mode and the clip page now reach the breeder as whole inbox files (`drop_in`), never as appends to `inbox.jsonl`, which the breeder could be taking at that moment.
+- On the Pi: `sonic-clip-page` (a user service, starts at boot) and `sonic-clips.timer`. The first refill made 12 clips in 2 min 12 s of CPU, while the nursery kept breeding; the Pi peaked at 57 °C. Checked from the Mac with reads only: the page, the list of 12, a 20 s MP3, and a 404 outside the page.
+
 ## Block 8 (Pi): the morning summary
 
 `deploy/sonic-digest.timer` at 08:40 runs `python -m sonic_bin.evo.nursery_report`. It sends one ntfy message, readable on a lock screen:
