@@ -1,0 +1,148 @@
+"""The Mac's sync with the Pi nursery (docs/plan-pi-nursery.md, block 5). The "Pi" is a local folder
+reached through a stand-in ssh that runs the command here, so rsync and the shell commands are the
+real ones; a flag file makes the stand-in fail the way an unreachable Pi does."""
+import io
+import json
+import shutil
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from sonic_bin.evo.review import inbox_line, take_inbox
+from sonic_bin.tools import pi_sync as PS
+
+FAKE_SSH = """#!/bin/sh
+# a stand-in for ssh: the "Pi" is this machine
+[ -e "{down}" ] && {{ echo "ssh: connect to host pi port 22: No route to host" >&2; exit 255; }}
+while [ $# -gt 0 ]; do case "$1" in -o|-p|-l) shift 2;; -*) shift;; *) break;; esac; done
+shift
+sh -c "$*"; rc=$?
+[ -e "{lost}" ] && {{ echo "Connection reset by peer" >&2; exit 255; }}   # it ran; the answer was lost
+exit $rc
+"""
+
+
+class TestPiSync(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.down, self.lost = self.tmp / "pi-is-down", self.tmp / "answer-lost"
+        ssh = self.tmp / "fake-ssh"
+        ssh.write_text(FAKE_SSH.format(down=self.down, lost=self.lost))
+        ssh.chmod(0o755)
+        self.repo = self.tmp / "pi" / "sonic-bin"
+        self.pi = self.repo / "evo" / "styles" / "chip"
+        self.mac = self.tmp / "mac" / "chip"
+        for d in ("genomes", "archive", "bookmarks", "founders", "snapshots/overnight-x", "reviews"):
+            (self.pi / d).mkdir(parents=True)
+        (self.repo / "logs").mkdir()
+        (self.repo / "logs" / "overnight.log").write_text("13:40 born c00093\n13:41 born c00094: living\n")
+        self.mac.mkdir(parents=True)
+        self.patches = [mock.patch.object(PS, "SSH", [str(ssh)]),
+                        mock.patch.object(PS, "_where", lambda: ("pi", str(self.repo), str(self.pi), self.mac))]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def pi_population(self, births, living=("c00001", "c00002")):
+        for g in living:
+            (self.pi / "genomes" / f"{g}.toml").write_text(f'id = "{g}"\n')
+        (self.pi / "archive" / "c00000.toml").write_text('id = "c00000"\n')
+        (self.pi / "snapshots" / "overnight-x" / "state.json").write_text("{}")
+        (self.pi / "founders" / "chip.toml").write_text("founder\n")
+        (self.pi / "inbox.jsonl").write_text("")
+        (self.pi / "state.json").write_text(json.dumps({"births": births, "living": list(living)}))
+        (self.pi / "lineage.json").write_text(json.dumps({g: {} for g in living}))
+        (self.pi / "taste.md").write_text("taste\n")
+
+    def outbox(self, *msgs):
+        with open(self.mac / PS.OUTBOX, "a") as f:
+            for m in msgs:
+                f.write(inbox_line(m) + "\n")
+
+    def files(self, folder):
+        return sorted(str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file())
+
+    # --- push --------------------------------------------------------------------------------
+    def test_push_sends_once(self):
+        sent = [("vote", "c00001", 1, "user", "keeps a beat"), ("live", "c00002", {"score": 0.6}), ("playing", "c00002")]
+        self.outbox(*sent)
+        self.assertEqual(PS.push(), "sent 3 message(s) to the Pi.")
+        self.assertEqual(self.files(self.mac), [])                          # outbox and sending gone
+        self.assertEqual(PS.push(), "nothing to send.")                     # a second push sends nothing
+        self.assertEqual(len(list(self.pi.glob("inbox-*.jsonl"))), 1)
+        self.assertEqual(list(self.pi.glob(".inbox-*")), [])                # no half-written file left
+        self.assertEqual(take_inbox(self.pi), sent)                         # the breeder gets them, once
+        self.assertEqual(take_inbox(self.pi), [])
+
+    def test_push_survives_an_unreachable_pi(self):
+        self.outbox(("vote", "c00001", -1, "user", "too busy"), ("bookmark", "c00002"))
+        self.down.touch()
+        with self.assertRaises(PS.Failed) as e:
+            PS.push()
+        self.assertIn("No route to host", str(e.exception))
+        self.assertIn("2 message(s) kept", str(e.exception))
+        self.assertEqual(len((self.mac / PS.SENDING).read_text().splitlines()), 2)
+        self.assertEqual(list(self.pi.glob("inbox-*")), [])
+        self.outbox(("vote", "c00002", 1, "user", "lovely"))                # sonic-bin carries on meanwhile
+        self.down.unlink()
+        self.assertEqual(PS.push(), "sent 3 message(s) to the Pi.")
+        self.assertEqual([m[:2] for m in take_inbox(self.pi)],
+                         [("vote", "c00001"), ("bookmark", "c00002"), ("vote", "c00002")])
+
+    def test_a_push_repeated_after_a_lost_answer_does_not_send_twice(self):
+        self.outbox(("vote", "c00001", 1, "user", ""), ("vote", "c00002", 1, "user", ""))
+        self.lost.touch()                                                   # it arrived, but the Mac didn't hear so
+        with self.assertRaises(PS.Failed):
+            PS.push()
+        self.assertTrue((self.mac / PS.SENDING).exists())
+        self.lost.unlink()
+        self.assertEqual(PS.push(), "sent 2 message(s) to the Pi.")
+        self.assertEqual(len(take_inbox(self.pi)), 2)                       # not 4
+
+    # --- pull --------------------------------------------------------------------------------
+    def test_pull_copies_the_population_and_nothing_else(self):
+        self.pi_population(births=100)
+        (self.mac / PS.OUTBOX).write_text("a line still to send\n")         # the Mac's own: untouched
+        (self.mac / "state.json").write_text(json.dumps({"births": 92, "living": []}))
+        self.assertEqual(PS.pull(), "pulled from the Pi: 8 births since the last pull, 2 living.")
+        self.assertEqual(self.files(self.mac),
+                         ["founders/chip.toml", "genomes/c00001.toml", "genomes/c00002.toml",
+                          "lineage.json", "outbox.jsonl", "state.json", "taste.md"])   # no partial or hidden files
+        self.assertEqual((self.mac / "state.json").read_text(), (self.pi / "state.json").read_text())
+        PS.pull(everything=True)
+        self.assertIn("archive/c00000.toml", self.files(self.mac))
+        self.assertNotIn("snapshots", " ".join(self.files(self.mac)))
+
+    def test_pull_from_an_unreachable_pi_changes_nothing(self):
+        self.pi_population(births=100)
+        (self.mac / "state.json").write_text('{"births": 92}')
+        self.down.touch()
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = PS.main(["pull"])
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(out.getvalue().strip().splitlines()), 1)       # one line
+        self.assertIn("pull failed", out.getvalue())
+        self.assertEqual(self.files(self.mac), ["state.json"])
+        self.assertEqual((self.mac / "state.json").read_text(), '{"births": 92}')
+
+    # --- status ------------------------------------------------------------------------------
+    def test_status_says_births_since_the_last_pull_and_the_last_log_line(self):
+        self.pi_population(births=100)
+        (self.mac / "state.json").write_text('{"births": 95}')
+        got = PS.status()
+        self.assertIn("100 births on the Pi, 5 since the last pull.", got)
+        self.assertIn("last log line: 13:41 born c00094: living", got)
+        self.down.touch()
+        with self.assertRaises(PS.Failed):
+            PS.status()
+
+
+if __name__ == "__main__":
+    unittest.main()

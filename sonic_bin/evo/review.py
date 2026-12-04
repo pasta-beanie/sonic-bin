@@ -62,18 +62,31 @@ def _message(d: dict) -> tuple | None:
     return None
 
 
+def _age(p) -> float:
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def take_inbox(root) -> list:
-    """For the breeder: claim and return the pending lines as breeder messages."""
+    """For the breeder: claim and return the pending lines as breeder messages: inbox.jsonl, and
+    the inbox-*.jsonl files the Mac's pushes leave (each arrives whole, so read and remove)."""
+    lines = []
+    for p in sorted(root.glob("inbox-*.jsonl"), key=_age):
+        try:
+            lines += p.read_text().splitlines()
+            p.unlink()
+        except OSError:
+            pass
     path = root / INBOX
-    if not path.exists():
-        return []
     claimed = path.with_suffix(".taking")
     try:
         path.rename(claimed)                      # new lines start a fresh inbox meanwhile
-        lines = claimed.read_text().splitlines()
+        lines += claimed.read_text().splitlines()
         claimed.unlink()
     except OSError:
-        return []
+        pass
     out = []
     for ln in lines:
         try:

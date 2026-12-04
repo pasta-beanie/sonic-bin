@@ -147,6 +147,12 @@ Done when: births keep arriving after a reboot.
 
 Tests: push survives a failed ssh (lines kept), a second push doesn't send twice, pull leaves no partial files (fake remote as a local folder).
 
+*Done 4 December (written on the Mac; `tests/test_pi_sync.py`):*
+- **push** doesn't append to the Pi's `inbox.jsonl`: the breeder renames that file ten times a second, so an append over ssh could land in a file already read and be lost. Each push instead arrives as one whole file, `inbox-<hash>.jsonl` (written under a temporary name, then moved), and the breeder reads those as well. The name is the content's hash, so a push repeated after a lost answer replaces its own file instead of sending the votes twice.
+- **pull** uses `rsync --delay-updates`: every file arrives under a temporary name and all move into place at the end.
+- **status** also shows the Pi's temperature, since it has no cooling.
+- In the tests the "Pi" is a folder on the Mac reached through a stand-in ssh, so the real rsync and shell commands run.
+
 ## Block 6 (Mac, code in the repo): play from the Pi
 
 `[nodes] breeder = "pi"` (alternative `"local"`, today's behaviour):
