@@ -6,7 +6,8 @@ GET /          the page (habitat.html)
 GET /stream    Server-Sent Events: "snap" (the status, sent only when it changed, at most 5 a
                second) and "o" (an onset: layer) and "s" (a step: step, bar), at the moment
                they are heard
-POST /cmd      {"cmd": "play_toggle" | "panic" | "td_toggle" | "td_up" | "td_down"}
+POST /cmd      {"cmd": "play_toggle" | "panic" | "td_toggle" | "td_up" | "td_down"},
+               or {"cmd": "evo_rate", "value": 0-1} (the evolution rate slider)
 
 Closing the page quits sonic-bin, as closing the pygame window does: once a page has been open,
 and the last one has gone for CLOSE_GRACE_S (long enough for a reload), commands() says quit.
@@ -99,8 +100,12 @@ class WebBridge:
                     return self._reply(403)
                 try:
                     n = min(int(self.headers.get("Content-Length") or 0), 1000)
-                    cmd = COMMANDS.get(json.loads(self.rfile.read(n) or b"{}").get("cmd"))
-                except (ValueError, AttributeError):
+                    body = json.loads(self.rfile.read(n) or b"{}")
+                    cmd = COMMANDS.get(body.get("cmd"))
+                    if body.get("cmd") == "evo_rate":     # the evolution rate slider: 0-1
+                        v = float(body.get("value"))
+                        cmd = ("evo_rate", v) if 0.0 <= v <= 1.0 else None
+                except (ValueError, AttributeError, TypeError):
                     cmd = None
                 if cmd is None:
                     return self._reply(400)

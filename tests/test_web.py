@@ -50,6 +50,13 @@ class TestWebBridge(unittest.TestCase):
         self.assertEqual(self.req("POST", "/cmd", cmd, {"X-Sonicbin": "1"})[0], 204)
         self.assertEqual(list(self.b.commands()), [("play_toggle",)])
 
+    def test_the_evolution_rate_slider_sends_a_value_between_0_and_1(self):
+        h = {"X-Sonicbin": "1"}
+        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "evo_rate", "value": 0.25}), h)[0], 204)
+        for bad in (1.5, -0.1, "fast", None):
+            self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "evo_rate", "value": bad}), h)[0], 400)
+        self.assertEqual(list(self.b.commands()), [("evo_rate", 0.25)])
+
     def test_the_stream_carries_the_status_and_every_onset_and_step(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
         s.sendall(f"GET /stream HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n\r\n".encode())

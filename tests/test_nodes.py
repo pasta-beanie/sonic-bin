@@ -8,10 +8,19 @@ Stage 3: each node's share is measured; playing costs energy (more for a bigger 
 restores it; nodes rest and come back on the pulse, silent while resting, and the pulse never
 rests; the motion follows the notes and eases the picture in and out; a node that stays depleted is
 replaced on a bar line while the others play on; a group that stays too busy slows down.
+Evolution (4 December): the rate sets each organism's lifespan; one that has lived it out leaves
+at the end of a rest; a newcomer offered by the breeder's side joins on the bar line (and the
+window shows its parents); with nothing ready the old one plays on; the breeder's side offers only
+living organisms that can play the part, and play it differently; the population keeps players
+of every part.
 Donors are the tracked founders, so the tests don't depend on today's population."""
+import json
 import math
+import shutil
+import tempfile
 import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
@@ -27,6 +36,8 @@ from sonic_bin.tools.offline import render
 SR = 48000
 FOUNDERS = {"pulse": "chip", "bass": "chip", "harmony": "breath", "melody": "automaton", "texture": "lattice"}
 SOLO = {r: [] for r in ROLES}                         # no one to swap in
+EVERYONE = {r: ["chip"] if r in ("pulse", "bass") else ["breath", "beat"] if r == "harmony" else
+            ["automaton", "lattice", "logistic", "text", "breath"] for r in ROLES}
 
 
 def on_scale(hz: float, centre: float, ratios) -> bool:
@@ -254,6 +265,126 @@ class TestEcosystem(unittest.TestCase):
             _, r = play(m, 120.0)
         tempi = [e[4] for e in r.events if e[1] == "piece"]
         self.assertEqual(tempi, [124.0, 122.0, 120.0])                  # a step at a time, never below IDM
+
+
+class TestEvolution(unittest.TestCase):
+    def rows(self, r):
+        return [(e[0], e[2]) for e in r.events if e[1] == "nodes"]
+
+    def test_the_evolution_rate_sets_the_lifespan(self):
+        g = PieceInstance(build_group(FOUNDERS, candidates=SOLO), 1, SR, defaults()["safety"]).ctx.state.group
+        for n in NODES:
+            self.assertTrue(1 - G.LIFE_JITTER <= g.life[n] <= 1 + G.LIFE_JITTER)
+        bars = []
+        for rate in (0.0, 0.5, 1.0):
+            g.rate = rate
+            bars.append(g.lifespan("bass") / g.life["bass"])
+        self.assertAlmostEqual(bars[0], G.LIFE_BARS[0])           # most of a set ...
+        self.assertAlmostEqual(bars[2], G.LIFE_BARS[1])           # ... to about three phrases
+        self.assertTrue(200 < bars[1] < 350)
+
+    def test_an_organism_that_has_lived_its_life_leaves_at_the_end_of_a_rest(self):
+        with mock.patch.object(G, "LIFE_BARS", (8, 8)):
+            m = build_group(FOUNDERS, candidates=EVERYONE, seed=4)
+            inst, r = play(m, 120.0)
+        swaps = [e for e in r.events if e[1] == "swap" and e[5] == "lifespan"]
+        self.assertGreaterEqual(len(swaps), 4)
+        rows = self.rows(r)
+        for t, role, old, new in ((e[0], e[2], e[3], e[4]) for e in swaps):
+            before = [row for tt, row in rows if tt < t][-1]
+            after = next(row for tt, row in rows if tt >= t)
+            self.assertEqual(before[role][2:], ("resting", old))   # it was resting ...
+            self.assertEqual(after[role][2:], ("playing", new))    # ... and its newcomer plays where it would have
+            self.assertIn(new, EVERYONE[role])
+
+    def test_with_no_newcomer_ready_the_old_organism_plays_on(self):
+        with mock.patch.object(G, "LIFE_BARS", (8, 8)):
+            m = build_group(FOUNDERS, candidates=SOLO, seed=4)
+            inst, r = play(m, 90.0)
+        g = inst.ctx.state.group
+        self.assertFalse([e for e in r.events if e[1] == "swap"])
+        self.assertTrue(all(g.want[n] for n in NODES))              # due, waiting for a newcomer
+        rows = self.rows(r)
+        self.assertTrue(all(row[n][3] == FOUNDERS[n] for _, row in rows for n in NODES))
+        for n in NODES:                                              # ... still resting and coming back
+            states = [row[n][2] for _, row in rows[-30:]]
+            self.assertIn("playing", states, n)
+
+    def test_a_newcomer_offered_for_a_node_no_longer_due_is_dropped(self):
+        g = PieceInstance(build_group(FOUNDERS, candidates=SOLO, seed=4), 3, SR, defaults()["safety"]).ctx.state.group
+        g.offers["melody"] = ("lattice", None, {})
+        g.rate = 0.0                                                  # most of a set: nobody is due
+        render(g.p._inst, 10.0, sr=SR, capture_pre=False)
+        self.assertIsNone(g.offers["melody"])
+        self.assertEqual(g.nodes["melody"].gid, "automaton")
+
+    def test_an_offered_newcomer_joins_and_the_window_shows_its_parents(self):
+        with mock.patch.object(G, "LIFE_BARS", (0.001, 0.001)):    # everyone is due at once; only melody has an offer
+            m = build_group(FOUNDERS, candidates=SOLO, seed=4)
+            inst = PieceInstance(m, 3, SR, defaults()["safety"])
+            g = inst.ctx.state.group
+            g.offers["melody"] = ("lattice", m.SPEC.new_node("melody", "lattice", G.load_genome("lattice")),
+                                  {"parents": ["text"], "generation": 3})
+            r = render(inst, 90.0, sr=SR, capture_pre=False)
+        swaps = [e for e in r.events if e[1] == "swap"]
+        self.assertEqual([e[2:5] for e in swaps], [("melody", "automaton", "lattice")])
+        self.assertIsNone(g.offers["melody"])
+        v = json.loads(json.dumps(g.view))
+        self.assertEqual((v["nodes"]["melody"]["id"], v["nodes"]["melody"]["parents"], v["nodes"]["melody"]["gen"]),
+                         ("lattice", ["text"], 3))
+        self.assertEqual(v["swaps"][-1][1:], ["melody", "automaton", "lattice", swaps[0][5], ["text"]])
+        slot = {name: i for i, name in enumerate(m.LAYERS)}
+        mine = {slot[x] for x in G.SLOTS["melody"]}
+        self.assertTrue(any(e[1] == "onset" and e[2] in mine and e[0] > swaps[0][0] for e in r.events))
+
+
+class TestNewcomers(unittest.TestCase):
+    """The breeder's side (sonic_bin/nodes/evolution.py), on a small population of founders."""
+
+    def setUp(self):
+        from sonic_bin.evo import genome as GN
+        self.root = Path(tempfile.mkdtemp())
+        (self.root / "genomes").mkdir()
+        for gid in ("automaton", "lattice", "beat", "text"):
+            GN.save(G.load_genome(gid), self.root / "genomes" / f"{gid}.toml")
+        twin = G.load_genome("automaton")                  # automaton's melody, other things changed
+        twin["id"] = "twin"
+        for L in twin["layer"]:
+            if L["voice"] == "click":
+                L["level"] = 0.05
+        GN.save(twin, self.root / "genomes" / "twin.toml")
+        (self.root / "state.json").write_text(json.dumps(
+            {"living": ["automaton", "twin", "beat", "lattice", "text"], "unhealthy": [], "votes": {}}))
+        (self.root / "lineage.json").write_text(json.dumps(
+            {g: {"parents": ["logistic"] if g == "text" else [], "generation": 4 if g == "text" else 1,
+                 "born": 1, "fitness": [{"kind": "prelisten", "value": 0.5}]}
+             for g in ("automaton", "twin", "beat", "lattice", "text")}))
+        self.inst = PieceInstance(build_group(FOUNDERS, candidates=SOLO), 1, SR, defaults()["safety"])
+        from sonic_bin.nodes.evolution import NodesEvolution
+        sess = types.SimpleNamespace(engine=types.SimpleNamespace(piece=self.inst), cfg={})
+        self.ev = NodesEvolution(sess, {}, root=self.root)
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_only_living_organisms_that_play_the_part_differently_are_offered(self):
+        g = self.inst.ctx.state.group
+        for _ in range(10):        # twin sounds like automaton; beat has no melody; lattice plays texture already
+            gid, node, info = self.ev.newcomer(g, "melody")
+            self.assertEqual((gid, node.role, info), ("text", "melody", {"parents": ["logistic"], "generation": 4}))
+        self.assertIsNone(self.ev.newcomer(g, "bass"))     # no living organism plays bass: the swap waits
+        g.offers["texture"] = ("text", None, {})            # one organism, one place: text is offered elsewhere
+        self.assertIsNone(self.ev.newcomer(g, "melody"))
+
+    def test_a_due_node_gets_an_offer_from_the_main_loop(self):
+        g = self.inst.ctx.state.group
+        self.ev.poll()
+        self.assertEqual(g.offers, {n: None for n in NODES})   # nobody due yet
+        g.want["melody"] = True
+        self.ev.rate = 0.9
+        self.ev.poll()
+        self.assertEqual(g.offers["melody"][0], "text")
+        self.assertEqual(g.rate, 0.9)
 
 
 class TestSpaceOnlyDepth(unittest.TestCase):

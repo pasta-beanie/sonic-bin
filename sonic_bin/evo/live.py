@@ -170,12 +170,16 @@ class Evolution:
             self.proc.terminate()
             self.proc.join(timeout=3)
 
-    def choose(self, exclude=None) -> str | None:
+    def choose(self, exclude=None, among=None, played=None) -> str | None:
+        """The next organism: the newest unheard offspring half the time, else fitter and liked
+        ones likelier. among: only these (the four-node mode: those that can play a part);
+        played: who counts as heard (default: everyone heard this session)."""
         lin, st = self._lineage(), self._state()
-        living = [g for g in st.get("living", []) if g not in st.get("unhealthy", []) and g != exclude]
+        living = [g for g in st.get("living", []) if g not in st.get("unhealthy", []) and g != exclude
+                  and (among is None or g in among)]
         if not living:
             return None
-        fresh = [g for g in living if g not in self.played]
+        fresh = [g for g in living if g not in (self.played if played is None else played)]
         if fresh and (self.training or self.rng.random() < 0.5):
             return max(fresh, key=lambda g: lin.get(g, {}).get("born", 0))      # newest offspring gets a turn
         pred = (st.get("taste") or {}).get("pred", {})

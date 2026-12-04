@@ -126,6 +126,30 @@ class TestNiches(unittest.TestCase):
         self.assertNotIn("crowd0", p.state["living"])     # the weakest of the crowded niche left
         self.assertEqual(len(p.state["living"]), 4)
 
+    def living(self, gid, voices, value):
+        fake(self.pop, gid, 0.8, 9, value)                 # all in one niche
+        G.save({"id": gid, "layer": [{"name": f"l{k}", "voice": v} for k, v in enumerate(voices)]},
+               self.pop.living_dir / f"{gid}.toml")
+
+    def test_the_last_players_of_a_part_stay(self):
+        p = self.pop
+        self.living("drone", ["drone", "blip"], 0.1)       # the weakest, but the only harmony player
+        for i, v in enumerate((0.6, 0.7, 0.8, 0.9)):
+            self.living(f"blip{i}", ["blip"], v)
+        p.cull(set())
+        self.assertIn("drone", p.state["living"])
+        self.assertNotIn("blip0", p.state["living"])       # the weakest of the many melody players left
+        self.assertEqual(len(p.state["living"]), 4)
+
+    def test_the_population_stays_bounded_when_every_part_is_scarce(self):
+        p = self.pop
+        for gid, voice, v in (("b1", "bass", 0.5), ("b2", "bass", 0.2), ("d", "drone", 0.6), ("m", "blip", 0.7),
+                              ("t", "click", 0.8)):
+            self.living(gid, [voice], v)
+        p.cull(set())
+        self.assertEqual(len(p.state["living"]), 4)        # the old rules decide: the weakest of the crowded niche
+        self.assertNotIn("d", p.state["living"])
+
 
 class TestReseed(unittest.TestCase):
     def test_extinct_founders_return_to_niches_with_room(self):

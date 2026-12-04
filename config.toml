@@ -80,8 +80,10 @@ style = "idm"
 chord_s = 300.0        # each chord holds this long (your choice: about 5 minutes; stage 2 lets the melody earn it)
 seed = 1
 # who plays where: one organism per role (candidates: python -m sonic_bin.nodes.group pools)
-donors = { pulse = "g02689", bass = "g02316", harmony = "g00945", melody = "g00870", texture = "g02316" }
-gains_db = { pulse = 3.0, bass = -3.0, harmony = 0.0, melody = 2.0, texture = 3.0 }   # each node's level, dB
+donors = { pulse = "g02689", bass = "g00895", harmony = "g00945", melody = "g00870", texture = "g02316" }
+gains_db = { pulse = 3.0, bass = 3.0, harmony = 0.0, melody = 2.0, texture = 3.0 }   # each node's level, dB
+evolution_rate = 0.5   # how long each organism lives: 0 = most of a set (~45 min), 1 = ~90 s; 0.5 = ~8 min (the page's slider moves it)
+evolve = true          # newcomers from evolve mode's breeder and population ([evolution] settings); false = everyone plays on
 
 [evolution]            # python3 run.py   (add --fast to hear many generations quickly)
 mode = "normal"        # "fast": 3 helpers, shorter listens and lifetimes

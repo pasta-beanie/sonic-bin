@@ -18,6 +18,11 @@ from pathlib import Path
 from ..config import ROOT
 from . import genome as G
 
+# which part of the four-node mode (sonic_bin/nodes) each voice plays; the kick is the pulse,
+# which every organism carries
+PART_OF_VOICE = {"bass": "bass", "drone": "harmony", "blip": "melody", "arp": "melody",
+                 "click": "texture", "noise": "texture", "train": "texture"}
+
 EVO = ROOT / "evo"
 FOUNDERS = EVO / "founders"
 LIVING = EVO / "genomes"
@@ -71,6 +76,7 @@ class Population:
     def __init__(self, root: Path = EVO, pop_max: int = 16):
         self.root = Path(root)
         self._pulse: dict = {}       # gid -> has a kick/bass/arp layer (genomes never change under an id)
+        self._parts: dict = {}       # gid -> the four-node parts it can play
         self.living_dir = self.root / "genomes"
         self.archive_dir = self.root / "archive"
         self.bookmark_dir = self.root / "bookmarks"
@@ -277,15 +283,40 @@ class Population:
                 out[r] = out.get(r, 0) + 1
         return out
 
+    PART_KEEP = 3               # the living keep at least this many players of each part (4 December)
+
+    def parts(self, gid: str) -> set:
+        """The four-node parts (bass, harmony, melody, texture) this organism has layers for."""
+        if gid not in self._parts:
+            try:
+                g = self.genome(gid)
+            except KeyError:
+                return set()                                # no genome on disk (yet): not cached
+            self._parts[gid] = {PART_OF_VOICE[L.get("voice")] for L in g.get("layer", [])
+                                if L.get("voice") in PART_OF_VOICE}
+        return self._parts[gid]
+
+    def last_of_a_part(self) -> set:
+        """The living whose leaving would leave a part with fewer than PART_KEEP players."""
+        players = {}
+        for g in self.state["living"]:
+            for part in self.parts(g):
+                players.setdefault(part, []).append(g)
+        return {g for gs in players.values() if len(gs) <= self.PART_KEEP for g in gs}
+
     def cull(self, protect: set):
         """Keep the population bounded. First the family cap: while one founder line holds more
         than FAMILY_CAP of the living, retire that line's weakest. Otherwise retire the weakest
-        of the MOST CROWDED niche. Never the protected, and never an organism alone in its
-        niche: so an offspring only displaces organisms that sound like it or share its family."""
+        of the MOST CROWDED niche. Never the protected, never an organism alone in its niche
+        (so an offspring only displaces organisms that sound like it or share its family), and
+        never one of the last PART_KEEP players of a part, so the four-node mode always has
+        newcomers for every part (unless no one else is left to retire)."""
         while len(self.state["living"]) > self.pop_max:
             cands = [g for g in self.state["living"] if g not in protect]
             if not cands:
                 return
+            keep = self.last_of_a_part()
+            cands = [g for g in cands if g not in keep] or cands
             counts = self.niche_counts()
             fam = self.family_counts()
             big = max(fam, key=fam.get) if fam else None

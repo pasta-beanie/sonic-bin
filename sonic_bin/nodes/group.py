@@ -24,6 +24,12 @@ Stage 3, the ecosystem. Each of the four nodes has an energy reserve (0-1). Play
   while the other three play on (Ashby's stepping switch); the melodic score buys the pitched
   nodes patience. The pulse never rests and never goes. If the whole group stays too
   busy or too sparse, the pulse eases the tempo, TEMPO_STEP bpm at a time.
+Evolution (4 December). Each organism also has a lifespan, in bars, set by the evolution rate
+  (0 = most of a set, 1 = about three phrases). Once it has lived it out, it leaves at the end
+  of its next rest: its newcomer comes in where it would have come back. Newcomers come from
+  evolve mode's breeder and population (sonic_bin/nodes/evolution.py puts one in `offers` when a
+  node is due); if none is ready, the old one plays on and leaves at a later rest (or bar, if
+  depleted). Only offline, with no breeder, do they come from a fixed list (`candidates`).
 
     python -m sonic_bin.nodes.group pools      the candidates for each role
 """
@@ -41,6 +47,7 @@ import numpy as np
 
 from ..engine.harmony import CYCLE, HOME_HZ, QUALITIES, Harmony
 from ..evo.organism import build_module
+from ..evo.population import PART_OF_VOICE
 
 ROOT = Path(__file__).resolve().parents[2]
 EVO = ROOT / "evo"
@@ -48,15 +55,14 @@ EVO = ROOT / "evo"
 ROLES = ("pulse", "bass", "harmony", "melody", "texture")
 NODES = ("bass", "harmony", "melody", "texture")       # the four around the pulse: they keep the balance
 PITCHED = ("bass", "harmony", "melody")
-ROLE_OF_VOICE = {"kick": "pulse", "bass": "bass", "drone": "harmony", "blip": "melody", "arp": "melody",
-                 "click": "texture", "noise": "texture", "train": "texture"}
+ROLE_OF_VOICE = {"kick": "pulse", **PART_OF_VOICE}
 SLOTS = {"pulse": ("pulse",), "bass": ("bass",), "harmony": ("harm", "harm2"), "melody": ("mel", "mel2"),
          "texture": ("tex", "tex2")}                  # 8 layers in all, whoever plays them
 STYLES = {"idm": {"bpm": (120.0, 170.0),
                   "weights": {"fit": 1.0, "motion": 1.0, "figures": 1.5, "pulse": 1.5},  # leans on rhythm and figures
-                  "busy": (5.0, 12.0)}}               # notes per second the whole group stays between
-                                                      # (3 Dec, with rests: 10 random groups, motion held
-                                                      # neutral, played 5-12 in the middle half of their bars)
+                  "busy": (9.0, 16.0)}}               # notes per second the whole group stays between
+                                                      # (4 Dec, with 2-bar rests: 10 random groups, motion
+                                                      # held neutral, played 9-16 in the middle half of their bars)
 
 # the scale each chord quality implies (just intonation), for bass and melody
 SCALES = {
@@ -76,18 +82,22 @@ ROLE_RANGE = {"pulse": (45.0, 90.0), "bass": (50.0, 110.0), "harmony": (110.0, 2
 SCORE_BARS = 4            # the melodic score hears this many bars
 GOOD = 0.72               # a group scoring this earns its chord change after chord_s (3 Dec: the
                           # middle half of 16 random IDM groups scored 0.68-0.72)
-COST = 0.05               # energy a playing node spends per bar at an even share (x its share / even)
-RECOVER = 0.1             # energy a resting node gets back per bar
-REST_AT = 0.25            # a playing node rests once its urge falls below this ...
-PLAY_AT = 0.7             # ... and a resting one plays again once its urge rises above this
+COST = 0.03               # energy a playing node spends per bar at an even share (x its share / even)
+RECOVER = 0.15            # energy a resting node gets back per bar
+REST_AT = 0.35            # a playing node rests once its urge falls below this ...
+PLAY_AT = 0.65            # ... and a resting one plays again once its urge rises above this: rests are
+                          # breaths of ~2 bars, phrases ~10 (4 Dec: rests of 5-6 bars sounded like holes)
 WIRING = 0.5              # how far the motion moves a node's urge, either way, wired at random (below
-                          # 0.6, so a rested node always comes back: 1 - WIRING/2 > PLAY_AT)
+                          # 0.7, so a rested node always comes back: 1 - WIRING/2 > PLAY_AT)
 DEPLETED = 0.3            # a node whose energy averages below this over its last ...
 DEPLETED_BARS = 32        # ... this many bars stays depleted: replaced (pitched nodes: over x 0.5-1.5
                           # the bars, by the melodic score). 3 Dec: by ear alone (10 random groups,
                           # 20 min) no node's 32-bar average fell below 0.31; a typical one is ~0.45
 KNOB_DB = 6.0             # a node's intensity at +-1: this many dB louder or softer ...
 KNOB_ACTIVITY = 2.0       # ... and this many times more or fewer notes
+LIFE_BARS = (1500, 48)    # an organism's lifespan at evolution rate 0 and 1 (log in between): about
+                          # most of a set (45 min at 130 bpm) and three phrases (90 s); 0.5 is ~270 bars
+LIFE_JITTER = 0.25        # each arrival lives +-this share longer or shorter, so the four don't leave together
 PICTURE_FADE = 0.25       # per bar: how fast the picture's part of the motion follows the link
 TEMPO_EVERY = 8           # bars between tempo checks
 TEMPO_STEP = 2.0          # bpm
@@ -316,14 +326,20 @@ class Group:
         self.swaps: list = []
         self.chords: list = []
         self.used = {r: [spec.donors[r]] for r in ROLES}
+        self.rate = float(spec.rate)                    # evolution rate 0-1 (the main thread may move it)
+        self.life = {r: 1.0 for r in NODES}             # this arrival's lifespan, as a share of the rate's
+        self.info = {r: {} for r in NODES}              # what the window says about who plays (parents, generation)
+        self.want = {r: False for r in NODES}           # due to leave: the main thread prepares a newcomer ...
+        self.offers = {r: None for r in NODES}          # ... and puts it here: (id, Node, info)
+        self.breeder = False                            # the main thread says it is there
         self.slot_index = {name: p._inst.layer(name).index for r in ROLES for name in SLOTS[r]}
         self.view: dict = {}
         for r in ROLES:
             self._arrive(r, spec.donors[r])
 
     # --- who plays -------------------------------------------------------------------
-    def _arrive(self, r: str, gid: str) -> None:
-        node = self.spec.make_node(r, gid)
+    def _arrive(self, r: str, gid: str, node=None, info=None) -> None:
+        node = node or self.spec.make_node(r, gid)
         view = NodeView(self.p, node, self)
         node.module.setup(view)
         self.nodes[r], self.views[r] = node, view
@@ -331,6 +347,8 @@ class Group:
             self.energy[r], self.playing[r], self.since[r] = 1.0, True, 0
             self.knob[r], self.recent[r], self.age[r] = 0.0, [], 0
             self.wiring[r] = float(self.rng.uniform(-WIRING, WIRING))   # Ashby: new wiring with every arrival
+            self.life[r] = float(self.rng.uniform(1.0 - LIFE_JITTER, 1.0 + LIFE_JITTER))
+            self.info[r], self.want[r] = dict(info or {}), False
             node.set_knob(view, 0.0)
 
     def _fade(self, r: str) -> None:
@@ -342,21 +360,37 @@ class Group:
                 if li == idx:
                     self.p.tone(name, amp=0.0, voice=v, ramp=self.p.ms(1500))
 
-    def _swap(self, r: str) -> None:
+    def lifespan(self, r: str) -> float:
+        """This node's lifespan in bars, at the current evolution rate."""
+        slow, fast = LIFE_BARS
+        return slow * (fast / slow) ** max(0.0, min(1.0, self.rate)) * self.life[r]
+
+    def _ready(self, r: str) -> bool:
+        """Someone is ready to take this node's place."""
+        return self.offers[r] is not None or any(g != self.nodes[r].gid for g in self.spec.candidates[r])
+
+    def _swap(self, r: str, why: str) -> bool:
+        """The newcomer the breeder prepared, else (offline) the next on the fixed list, joins on
+        this bar line. False if there is none yet: the old one plays on."""
         old = self.nodes[r]
-        pool = [g for g in self.spec.candidates[r] if g != old.gid]
-        if not pool:
-            return                                      # nobody else plays this role
-        fresh = [g for g in pool if g not in self.used[r]]
-        if not fresh:                                   # everyone has played: start the round again
-            self.used[r] = [old.gid]
-            fresh = pool
-        gid = fresh[0]
-        self.used[r].append(gid)
+        offer, self.offers[r] = self.offers[r], None
+        if offer is not None:
+            gid, node, info = offer
+        else:
+            pool = [g for g in self.spec.candidates[r] if g != old.gid]
+            if not pool:
+                return False                            # nobody ready: deferred
+            fresh = [g for g in pool if g not in self.used[r]]
+            if not fresh:                               # everyone has played: start the round again
+                self.used[r] = [old.gid]
+                fresh = pool
+            gid, node, info = fresh[0], None, {}
+            self.used[r].append(gid)
         self._fade(r)
-        self._arrive(r, gid)
-        self.swaps.append((self.p.now, r, old.gid, gid))
-        self.p._engine.events.emit((self.p.now, "swap", r, old.gid, gid))
+        self._arrive(r, gid, node, info)
+        self.swaps.append((self.p.now, r, old.gid, gid, why, list(self.info[r].get("parents", []))))
+        self.p._engine.events.emit((self.p.now, "swap", r, old.gid, gid, why))
+        return True
 
     # --- what the nodes play ------------------------------------------------------------
     def note(self, view, layer: str, hz: float, delay: int) -> None:
@@ -425,6 +459,7 @@ class Group:
             return
         even = 1.0 / len(NODES)
         m = self.motion["blend"]
+        lived = None                                    # lived its life out, and its rest is over
         for r in NODES:
             self.age[r] += 1
             self.since[r] += 1
@@ -434,14 +469,23 @@ class Group:
                 self.playing[r], self.since[r] = False, 0
                 self._fade(r)
             elif not self.playing[r] and self.urge[r] > PLAY_AT:
-                self.playing[r], self.since[r] = True, 0
+                if lived is None and self.age[r] >= self.lifespan(r) and self._ready(r):
+                    lived = r                           # its newcomer comes in instead, below
+                else:
+                    self.playing[r], self.since[r] = True, 0
             if self.playing[r]:                         # fresh: fuller; tired: softer, sparser
                 self.knob[r] = max(-1.0, min(1.0, (self.energy[r] - 0.5) + self.wiring[r] * (0.5 - m)))
                 self.nodes[r].set_knob(self.views[r], self.knob[r])
             self.recent[r] = (self.recent[r] + [self.energy[r]])[-2 * DEPLETED_BARS:]
-        r = self.depleted()
-        if r:
-            self._swap(r)                               # joins on this bar line; the others play on
+        r = self.depleted()                             # one newcomer a bar, on the bar line; the others play on
+        if not (r and self._swap(r, "depleted")) and lived:
+            if not self._swap(lived, "lifespan"):
+                self.playing[lived], self.since[lived] = True, 0     # nobody after all: it comes back
+        for r in NODES:
+            low = self.low(r)
+            self.want[r] = self.age[r] >= self.lifespan(r) or (low is not None and low < DEPLETED)
+            if not self.want[r] and self.offers[r] is not None:
+                self.offers[r] = None                   # no longer due (the rate moved): a fresher one when it is
 
     def low(self, r: str):
         """The node's energy averaged over its last bars (pitched nodes: the better the melodic
@@ -499,12 +543,17 @@ class Group:
                           "state": "playing" if self.playing[r] else "resting", "since": self.since[r],
                           "age": self.age[r], "knob": round(self.knob[r], 3), "share": round(self.share[r], 3),
                           "urge": round(self.urge[r], 3), "wiring": round(self.wiring[r], 3),
-                          "average": None if self.low(r) is None else round(self.low(r), 3)} for r in NODES},
+                          "average": None if self.low(r) is None else round(self.low(r), 3),
+                          "life": round(self.lifespan(r)), "gen": self.info[r].get("generation"),
+                          "parents": self.info[r].get("parents", []), "ready": self.offers[r] is not None}
+                      for r in NODES},
+            "rate": round(self.rate, 3), "life_range": list(LIFE_BARS), "breeder": self.breeder,
             "motion": {k: round(v, 3) for k, v in self.motion.items()},
             "chord": [self.chord_i, self.spec.harmony.name(self.chord_i), self.spec.harmony.chords[self.chord_i % CYCLE][1]],
             "score": round(self.score, 3), "thr": round(min(1.0, self.thr), 3),
             "parts": {k: round(v, 3) for k, v in self.parts.items()},
-            "swaps": [(t / sr, r, a, b) for t, r, a, b in self.swaps[-12:]], "n_swaps": len(self.swaps),
+            "swaps": [(t / sr, r, a, b, why, par) for t, r, a, b, why, par in self.swaps[-12:]],
+            "n_swaps": len(self.swaps),
             "chords": [(t / sr, i) for t, i in self.chords],
             "layers": {name: r for r in ROLES for name in SLOTS[r]},
         }
@@ -523,14 +572,22 @@ def spend(energy: float, playing: bool, load: float) -> float:
     return max(0.0, min(1.0, e))
 
 
+def _rotation(donor: str, others) -> list:
+    """The fixed list a role's newcomers come from offline: the donor and the others in turn
+    (empty when there are no others: newcomers come only from the breeder)."""
+    others = [g for g in others if g != donor]
+    return [donor] + others if others else []
+
+
 class Spec(types.SimpleNamespace):
     """What build_group decided, shared by every instance of the piece."""
 
 
 def build_group(donors: dict, style: str = "idm", gains_db: dict | None = None, chord_s: float = 300.0,
-                seed: int = 1, candidates: dict | None = None, balance: bool = True):
+                seed: int = 1, candidates: dict | None = None, balance: bool = True, rate: float = 0.5):
     """donors: role -> organism id, for all five roles. candidates: role -> ids that may be
-    swapped in (default: the role pools). Returns a playable piece module."""
+    swapped in when no breeder offers a newcomer (default: the role pools; {r: []} for none).
+    rate: the evolution rate, 0-1. Returns a playable piece module."""
     gains_db = gains_db or {}
     missing = [r for r in ROLES if not donors.get(r)]
     if missing:
@@ -549,7 +606,7 @@ def build_group(donors: dict, style: str = "idm", gains_db: dict | None = None, 
     spec = Spec(donors=dict(donors), style=style, chord_s=float(chord_s), seed=int(seed), balance=balance,
                 bpm=min(hi, max(lo, float(clock["bpm"]))), steps=int(clock.get("steps", 16)),
                 harmony=Harmony(np.random.default_rng(int(seed)), float(chord_s), float(chord_s)),
-                candidates={r: [donors[r]] + [g for g in candidates.get(r, []) if g != donors[r]] for r in ROLES})
+                rate=float(rate), candidates={r: _rotation(donors[r], candidates.get(r, [])) for r in ROLES})
 
     def tune(view, L, degree):
         return view.group.tune(view, L, degree)
@@ -561,6 +618,7 @@ def build_group(donors: dict, style: str = "idm", gains_db: dict | None = None, 
             built[(r, gid)] = Node(r, gid, genomes[(r, gid)], spec.bpm, spec.steps, float(gains_db.get(r, 0.0)), tune)
         return built[(r, gid)]
     spec.make_node = make_node
+    spec.new_node = lambda r, gid, g: Node(r, gid, g, spec.bpm, spec.steps, float(gains_db.get(r, 0.0)), tune)
     for r in ROLES:                                     # every candidate is built now, off the audio thread
         for gid in spec.candidates[r]:
             make_node(r, gid)

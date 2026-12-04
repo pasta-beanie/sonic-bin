@@ -124,6 +124,7 @@ class Session:
         self._auto_armed = True
         self.evolve = piece == "evolve"
         self.evo = None
+        self.nodes_evo = None          # the four-node mode's newcomers, from the same breeder
         if self.evolve:
             piece = self.setlist.names[0]              # placeholder until the first organism arrives
         start = piece or perf.get("start_piece") or self.setlist.names[0]
@@ -185,6 +186,10 @@ class Session:
             self.reloader.path = None                  # organisms are not files to watch
         elif self.cfg["performance"]["autoplay"]:
             self.engine.commands.push("play", self.inst)
+        if self.piece_name == "nodes" and self.cfg.get("nodes", {}).get("evolve", True):
+            from .nodes.evolution import NodesEvolution
+            self.nodes_evo = NodesEvolution(self, self.cfg.get("evolution", {}))
+            self.nodes_evo.start()
 
     def _start_pump(self):
         from .osc.sender import EventPump, OscOut
@@ -446,6 +451,8 @@ class Session:
             self.evo.toggle_training()
         elif op == "back" and self.evo is not None:
             self.evo.back()
+        elif op == "evo_rate" and self.nodes_evo is not None:
+            self.nodes_evo.rate = max(0.0, min(1.0, float(cmd[1])))
         elif op == "quit":
             self.quit_requested = True
 
@@ -698,6 +705,8 @@ class Session:
     def stop(self):
         if self.evo is not None:
             self.evo.stop()
+        if self.nodes_evo is not None:
+            self.nodes_evo.stop()
         if self.osc_in is not None:
             self.osc_in.stop()
         if getattr(self, "ears", None) is not None:
@@ -860,6 +869,8 @@ def run(argv: list[str]) -> int:
             sess.poll_td(now)
             if sess.evo is not None:
                 sess.evo.poll()
+            if sess.nodes_evo is not None:
+                sess.nodes_evo.poll()
             if now - last_freeze > 5.0:
                 # long-lived data (event logs, history) out of the garbage collector's
                 # reach, so its sweeps stay short (normal freeing is unaffected)

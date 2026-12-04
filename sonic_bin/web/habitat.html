@@ -16,11 +16,20 @@
   #toggle { position: fixed; right: 14px; bottom: 6px; background: none; border: 1px solid #333;
             color: #888; font: inherit; font-size: 12px; padding: 3px 9px; cursor: pointer; }
   #toggle:hover { color: #fff; border-color: #777; }
+  #evo { position: fixed; right: 100px; bottom: 5px; display: flex; align-items: center; gap: 7px;
+         color: #777; font-size: 12px; }
+  #evo input { width: 150px; accent-color: #999; margin: 0; }
+  #evo.off { opacity: 0.4; }
+  #life { color: #aaa; min-width: 92px; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="details"></div>
+<div id="evo" title="evolution rate: how long each organism lives before a newcomer from the breeder takes its place">
+  evolution <span>slow</span><input id="rate" type="range" min="0" max="1" step="0.05" value="0.5"><span>fast</span>
+  <span id="life"></span>
+</div>
 <button id="toggle" title="exact values (D)">details</button>
 <script>
 "use strict";
@@ -62,6 +71,8 @@ es.addEventListener("snap", e => {
     for (const r of ROLES) st[r] = view.nodes[r].state === "playing";
     bars.push([now(), st]);
   }
+  if (view && now() - rateTouched > 2) { rateEl.value = view.rate; showLife(view.rate); }
+  if (view) evoBox.classList.toggle("off", !view.breeder);
   showDetails();
   dirty();
 });
@@ -88,9 +99,25 @@ function prune(t) {
   while (bars.length > 1 && t - bars[1][0] > STRIP_S + 1) bars.shift();
 }
 
-function post(cmd) {
+function post(cmd, extra = {}) {
   fetch("/cmd", { method: "POST", headers: { "Content-Type": "application/json", "X-Sonicbin": "1" },
-                  body: JSON.stringify({ cmd }) }).catch(() => {});
+                  body: JSON.stringify({ cmd, ...extra }) }).catch(() => {});
+}
+
+// the evolution rate: how long each organism lives (slow: most of a set; fast: about three phrases)
+const rateEl = document.getElementById("rate"), lifeEl = document.getElementById("life");
+const evoBox = document.getElementById("evo");
+let rateTouched = -9, rateTimer = null;
+rateEl.oninput = () => {
+  rateTouched = now(); showLife(+rateEl.value);
+  if (!rateTimer) rateTimer = setTimeout(() => { rateTimer = null; post("evo_rate", { value: +rateEl.value }); }, 150);
+};
+rateEl.onchange = () => { rateTouched = now(); post("evo_rate", { value: +rateEl.value }); };
+function lifeBars(rt) { const [slow, fast] = view.life_range; return slow * Math.pow(fast / slow, rt); }
+function showLife(rt) {
+  if (!view || !view.life_range) return;
+  const min = lifeBars(rt) * (view.beats || 4) / (snap.bpm || 120);
+  lifeEl.textContent = "life ~" + (min < 2.5 ? Math.round(min * 6) * 10 + " s" : Math.round(min) + " min");
 }
 addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -154,7 +181,7 @@ function draw(t) {
     header(t); return;
   }
   const ox = W / 2, oy = top + fieldH / 2;
-  const R = Math.max(60, Math.min(fieldH * 0.36, W * 0.24));
+  const R = Math.max(60, Math.min(fieldH * 0.33, W * 0.24));
   const r = Math.max(22, R * 0.2);
   const pr = r * 0.62;
 
@@ -215,10 +242,19 @@ function draw(t) {
     const state = isNew ? "new" : playing ? "playing" : "resting";
     text(state + " · energy " + Math.round(n.energy * 100) + "%", x, below + 16,
          isNew ? AMBER : playing ? "#aaa" : "#666", "center", 11);
+    const came = isNew ? lastSwap(role, n.id) : null;
+    const kin = n.parents && n.parents.length ? "child of " + n.parents.join(" × ") : "a founder";
+    if (came) text(`← ${came[2]} (${came[4]}) · ${kin}`, x, below + 31, AMBER, "center", 11);
+    else text(`gen ${n.gen ?? "–"} · ${kin}`, x, below + 31, "#666", "center", 11);
   }
 
   header(t);
   strip(t, H - stripH - 4, stripH);
+}
+
+function lastSwap(role, id) {     // [t, role, old, new, why, parents] that brought this one in
+  const s = (view.swaps || []).filter(w => w[1] === role && w[3] === id);
+  return s.length ? s[s.length - 1] : null;
 }
 
 function header(t) {
@@ -245,21 +281,6 @@ function strip(t, y0, h) {
   text("−60 s", x0, y0 + 6, "#555", "left", 10);
   text("now", x1, y0 + 6, "#555", "right", 10);
   ROLES.forEach((role, i) => text(role, x0 - 12, top + i * lane + lane / 2, "#777", "right", 11));
-  // replacements and chord changes, from the group's own clock
-  if (view && engineAt !== null) {
-    for (const [at, idx] of view.chords || []) {
-      const x = xOf(at + engineAt);
-      if (x < x0 || x > x1) continue;
-      cx.strokeStyle = "#555"; cx.beginPath(); cx.moveTo(x, top - 4); cx.lineTo(x, top + 4 * lane); cx.stroke();
-      text("chord", x + 3, y0 + 6, "#777", "left", 10);
-    }
-    for (const [at, role] of view.swaps || []) {
-      const x = xOf(at + engineAt), i = ROLES.indexOf(role);
-      if (x < x0 || x > x1 || i < 0) continue;
-      cx.fillStyle = AMBER; cx.fillRect(x - 1, top + i * lane + 1, 3, lane - 2);
-      text("new", x + 5, top + i * lane + lane / 2, AMBER, "left", 10);
-    }
-  }
   // when each organism was playing (a faint band), then every onset it played
   for (let k = 0; k < bars.length; k++) {
     const xa = Math.max(x0, xOf(bars[k][0])), xb = k + 1 < bars.length ? xOf(bars[k + 1][0]) : x1;
@@ -280,6 +301,24 @@ function strip(t, y0, h) {
     }
     cx.stroke();
   });
+  // on top: chord changes and replacements, from the group's own clock
+  if (view && engineAt !== null) {
+    for (const [at, idx] of view.chords || []) {
+      const x = xOf(at + engineAt);
+      if (x < x0 || x > x1) continue;
+      cx.strokeStyle = "#555"; cx.beginPath(); cx.moveTo(x, top - 4); cx.lineTo(x, top + 4 * lane); cx.stroke();
+      text("chord", x + 3, y0 + 6, "#777", "left", 10);
+    }
+    cx.font = '10px ui-monospace, "SF Mono", Menlo, monospace';
+    for (const [at, role, , , why] of view.swaps || []) {
+      const x = xOf(at + engineAt), i = ROLES.indexOf(role);
+      if (x < x0 || x > x1 || i < 0) continue;
+      const label = "new (" + why + ")", w = cx.measureText(label).width;
+      cx.fillStyle = "#000"; cx.fillRect(x + 2, top + i * lane + 3, w + 6, lane - 6);
+      cx.fillStyle = AMBER; cx.fillRect(x - 1, top + i * lane + 1, 3, lane - 2);
+      text(label, x + 5, top + i * lane + lane / 2, AMBER, "left", 10);
+    }
+  }
   if (hits.length && t - hits[0][0] > STRIP_S + 5) prune(t);
   text("space play/stop · D details · C TD loop · [ ] coupling", x0, H - 16, "#444", "left", 10);
 }
@@ -299,11 +338,16 @@ function showDetails() {
     const n = view.nodes[r];
     L.push(pad(r, 9) + pad(n.id, 8) + pad(n.state, 9) + pad(n.since, 6) + pad(f(n.energy), 8) + pad(f(n.average), 6) + pad(f(n.urge), 6) + sg(n.wiring));
   }
-  L.push(pad("", 9) + pad("knob", 8) + pad("share", 9) + pad("age", 6));
+  L.push(pad("", 9) + pad("knob", 8) + pad("share", 9) + pad("age", 6) + pad("life", 6) + pad("gen", 5) + "parents");
   for (const r of ROLES) {
     const n = view.nodes[r];
-    L.push(pad(r, 9) + pad(sg(n.knob), 8) + pad(f(n.share), 9) + pad(n.age, 6));
+    L.push(pad(r, 9) + pad(sg(n.knob), 8) + pad(f(n.share), 9) + pad(n.age, 6) + pad(n.life, 6) + pad(n.gen ?? "–", 5)
+           + ((n.parents || []).join(" × ") || "–") + (n.ready ? "   newcomer ready" : ""));
   }
+  L.push("");
+  L.push("<b>evolution</b>");
+  L.push(view.breeder ? `rate ${f(view.rate)}   lifespan ~${Math.round(lifeBars(view.rate))} bars (each ±25%)`
+                      : "no breeder: newcomers are off (config.toml [nodes] evolve)");
   L.push("");
   L.push("<b>motion</b>");
   const m = view.motion;
@@ -317,8 +361,9 @@ function showDetails() {
   L.push("parts  " + Object.entries(view.parts || {}).map(([k, v]) => `${k} ${f(v)}`).join("  "));
   L.push("");
   L.push("<b>replacements</b>  " + view.n_swaps);
-  for (const [at, r, a, b] of (view.swaps || []).slice(-6).reverse())
-    L.push(`  ${pad((at / 60).toFixed(1) + " min", 10)}${pad(r, 9)}${a} → ${b}`);
+  for (const [at, r, a, b, why, par] of (view.swaps || []).slice(-6).reverse())
+    L.push(`  ${pad((at / 60).toFixed(1) + " min", 10)}${pad(r, 9)}${a} → ${b}  ${pad(why, 9)}`
+           + (par && par.length ? `child of ${par.join(" × ")}` : ""));
   L.push("");
   L.push("<b>TouchDesigner</b>");
   const td = snap.td;
