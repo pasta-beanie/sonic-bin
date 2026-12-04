@@ -87,9 +87,11 @@ def pick_parent(pop: Population, rng, k: int, exclude=()):
 
 
 # Adaptive mutation (from PyGAD, 4 December 2026): how many changes a mutated child gets, by where its
-# parent stands in the pool. The best third takes small steps (refine what scores and is liked), the
-# weakest third bold ones (explore); the middle keeps the old mix. Mean 1.25 / 1.75 / 2.5 changes.
-STEPS = {"top": [1, 1, 1, 2], "middle": [1, 1, 2, 3], "bottom": [1, 2, 3, 4]}
+# parent stands in the pool. The best third takes smaller steps (refine what scores and is liked), the
+# weakest third bolder ones (explore): mean 1.5 / 2.25 / 3.25 changes. Balanced (Ben, 4 December) so that,
+# with the tournament of 3 from 16 picking top-third parents ~71% of the time and bottom-third ~2%,
+# a mutated child still gets 1.75 changes on average, as before adaptive mutation.
+STEPS = {"top": [1, 1, 2, 2], "middle": [1, 2, 3, 3], "bottom": [2, 3, 4, 4]}
 
 
 def standing(pop: Population, gid: str) -> str:

@@ -194,13 +194,27 @@ class TestVariation(unittest.TestCase):
                         top_mean = sum(asked) / len(asked)
                         self.assertEqual(notes[0], "small steps: a parent in the top third of the pool")
                     else:
-                        self.assertGreater(sum(asked) / len(asked), top_mean + 0.7)
+                        self.assertGreater(sum(asked) / len(asked), top_mean + 1.0)
                         self.assertEqual(notes[0], "bold steps: a parent in the bottom third of the pool")
                 self.assertEqual(B.standing(pop, "g00002"), "middle")
                 B.make_child(pop, np.random.default_rng(1), {**cfg, "adaptive_mutation": False})
                 self.assertIsNone(asked[-1])                                  # switched off: the old mix
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_adaptive_steps_keep_the_old_average_under_the_tournament(self):
+        """Tournament of 3 from 16 (no repeats): how often the winner is in each third, and the
+        average number of changes a mutated child gets; it was 1.75 before adaptive mutation."""
+        from math import comb
+        from sonic_bin.evo import breeder as B
+        n, k = 16, DEFAULTS["tournament"]
+        third = {i: "top" if i / (n - 1) > 2 / 3 else "bottom" if i / (n - 1) < 1 / 3 else "middle" for i in range(n)}
+        p_win = {i: comb(i, k - 1) / comb(n, k) for i in range(n)}             # i is the best of the k drawn
+        mean = sum(p * np.mean(B.STEPS[third[i]]) for i, p in p_win.items())
+        self.assertAlmostEqual(sum(p_win.values()), 1.0)
+        self.assertAlmostEqual(mean, 1.75, delta=0.03)
+        self.assertLess(np.mean(B.STEPS["top"]), np.mean(B.STEPS["middle"]))
+        self.assertLess(np.mean(B.STEPS["middle"]), np.mean(B.STEPS["bottom"]))
 
     def test_an_offspring_still_sounds_safe(self):
         rng = np.random.default_rng(9)
