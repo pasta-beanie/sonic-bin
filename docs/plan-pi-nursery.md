@@ -138,6 +138,13 @@ WantedBy=default.target
 
 Done when: births keep arriving after a reboot.
 
+*Done 4 December. Ben rebooted the Pi at 16:06:*
+- The breeder stopped cleanly: its `end:` line was written and so was its final checkpoint. It started again 20 s after boot, at 47 °C.
+- Nothing was lost: the record still had all 224 organisms, and the id counter carried on from 236.
+- The Mac's pull at 16:12 brought c00241 to c00244, all born after the reboot.
+- The clip page failed once at boot, because the Pi had no network address yet. It came up on its 30 s retry, as `Restart=on-failure` intends.
+- The clip refill ran 10 minutes after boot, as its timer says.
+
 ## Block 5 (Mac, code in the repo): sync
 
 `sonic_bin/tools/pi_sync.py` (Python, so it runs the same way as everything else):
@@ -186,13 +193,16 @@ Tests: no breeder process starts, each message type lands in the outbox, a newco
 
 Check it live: play `python3 run.py nodes` for 10 minutes, press + on two organisms and S once, quit. Then confirm on the Pi that the votes are in `state.json` and in the taste summary.
 
-*Done 4 December (`tests/test_play_from_pi.py`), except the live check, which needs Ben's own votes:*
+*Done 4 December (`tests/test_play_from_pi.py`); the live check passed the same day:*
 - The four-node mode only ever sent votes (+ / − and saves). They now go through `_send`: on the breeder's queue, or with `breeder = "pi"` into the outbox.
 - A vote counts for the Pi's population if its record or its id says so (`c` and five digits): a newborn may not have reached the Mac's copy yet. Donors from `evo/` vote in `evo/`'s inbox, as before.
 - Only the nursery's population (`[nursery] root`) is bred on the Pi; another style would keep its own local breeder.
 - The guard recognises the Pi by its hostname (from `[nursery] host`), because the Pi's `config.toml` says `breeder = "pi"` too.
 - Smoke run on the Mac (40 s, silent, no page): it pulled 66 births at start, started no breeder process, and pushed at quit. `overnight --root evo/styles/chip` on the Mac is refused, with the reason.
 - The page's footer shows "breeder: Pi, last pull HH:MM"; after 30 minutes without the Pi, the red warning line says so.
+- **Live check** (Ben, 4 December, 4 minutes at about 80 s lives):
+  - His + on c00243 and − on c00085 reached the Pi when he quit; one second later they were in `state.json`, and the taste summary had been rebuilt.
+  - His save and his other two + went to organisms from `evo/`: the opening four come from `evo/`'s role pools (`pools()` in `sonic_bin/nodes/group.py`). As planned, those votes wait in `evo/inbox.jsonl` for evolve mode, so they don't teach the Pi.
 
 ## Block 7 (Pi): the clip page on the phone
 
@@ -201,11 +211,15 @@ Check it live: play `python3 run.py nodes` for 10 minutes, press + on two organi
 3. `deploy/sonic-clips.timer` runs `clips refill` every 2 hours. Refill does three things: takes in new ratings (they become votes in the Pi's inbox, picked up within a second), drops rated clips, and tops the page back up to `clips_target` (default 12) unrated clips, least certain first. It must not breed: the nursery is already breeding, so refill only clips. Add a `--no-breed` flag if refill breeds today.
 4. Phone check: open `http://<pi>:8770/`, rate 5 clips, and confirm 5 new votes in `state.json` within the next refill.
 
-*Done 4 December (`tests/test_clip_page.py`), except the phone check, which needs Ben's own ratings:*
+*Done 4 December (`tests/test_clip_page.py`); the phone check passed the same day:*
 - The page is the artifact's page with its storage swapped: it saves each rating with `POST rate`, and the server writes it as `ratings/<id>.json`, the same one-file-per-organism form as before. It serves only the page, `clips.json`, `ratings.json` and the clips; anything else is a 404. It listens on the Pi's own LAN address (192.168.1.117 today), so nothing outside the home network sees it.
 - The refill is `python -m sonic_bin.evo.clips nursery` (not a `--no-breed` flag): it reads `[clips]` in `config.toml`, sends new ratings as one whole inbox file, and never breeds, takes the inbox or writes the population. The test checks the population files are unchanged byte for byte.
 - Votes from nodes mode and the clip page now reach the breeder as whole inbox files (`drop_in`), never as appends to `inbox.jsonl`, which the breeder could be taking at that moment.
 - On the Pi: `sonic-clip-page` (a user service, starts at boot) and `sonic-clips.timer`. The first refill made 12 clips in 2 min 12 s of CPU, while the nursery kept breeding; the Pi peaked at 57 °C. Checked from the Mac with reads only: the page, the list of 12, a 20 s MP3, and a 404 outside the page.
+- **Phone check** (Ben, 4 December, 16:10):
+  - He rated all 12 clips: 1 like, 11 dislikes.
+  - The 16:16 refill sent them, and by 16:16:36 all 12 were votes in the Pi's record.
+  - With block 6's two votes, the taste model went from 15 to 29 votes. Leaving each vote out in turn, it predicts 76 % of them correctly.
 
 ## Block 8 (Pi): the morning summary
 
