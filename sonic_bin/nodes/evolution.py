@@ -143,16 +143,18 @@ class NodesEvolution(Evolution):
     def vote_combo(self, g, weight: int) -> None:
         """A saved combination: `weight` votes for each of the four (the breeder records them,
         as it records evolve mode's + and -). A donor from evo/ gets its votes there."""
-        lin = self._lineage()
-        why = f"saved in a combination ({g.style_name})"
         for r in NODES:
-            gid = g.nodes[r].gid
-            if gid in lin:
-                self.inq.put(("vote", gid, int(weight), "user", why))
-            else:                                   # evo/'s breeder takes it at its next start
-                with open(self.main_root / INBOX, "a") as f:
-                    f.write(json.dumps({"op": "vote", "id": gid, "value": int(weight), "by": "user",
-                                        "why": why, "t": time.time()}) + "\n")
+            self.vote_node(g.nodes[r].gid, int(weight), f"saved in a combination ({g.style_name})")
+
+    def vote_node(self, gid: str, weight: int, why: str) -> None:
+        """Votes for one organism, in the population it lives in (a donor from evo/: in evo/'s
+        inbox, which its breeder takes at its next start)."""
+        if gid in self._lineage():
+            self.inq.put(("vote", gid, int(weight), "user", why))
+        else:
+            with open(self.main_root / INBOX, "a") as f:
+                f.write(json.dumps({"op": "vote", "id": gid, "value": int(weight), "by": "user",
+                                    "why": why, "t": time.time()}) + "\n")
 
     def lineage_info(self, gid: str) -> dict:
         """Parents and generation for the window; organisms from evo/ (the donors, and the

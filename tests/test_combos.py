@@ -114,6 +114,7 @@ class TestCombos(unittest.TestCase):
         sent = []
         ev = types.SimpleNamespace(inq=types.SimpleNamespace(put=sent.append),
                                    _lineage=lambda: {gid: {} for gid in FOUNDERS.values()})   # all in the style's population
+        ev.vote_node = types.MethodType(NodesEvolution.vote_node, ev)
         NodesEvolution.vote_combo(ev, g, 2)
         self.assertEqual(sorted(m[1] for m in sent), sorted(FOUNDERS[r] for r in NODES))
         for m in sent:

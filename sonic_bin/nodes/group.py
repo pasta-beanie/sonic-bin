@@ -696,6 +696,7 @@ class Group:
                       for r in NODES},
             "rate": round(self.rate, 3), "life_range": list(LIFE_BARS), "breeder": self.breeder,
             "style": self.style_name, "styles": list(self.spec.order), "next_style": self.next_style,
+            "tempo_range": list(self.style["bpm"]),
             "combo": self.combo, "pending": (self.pending or {}).get("name"),
             "motion": {k: round(v, 3) for k, v in self.motion.items()},
             "chord": [self.chord_i, self.spec.harmony.name(self.chord_i), self.spec.harmony.chords[self.chord_i % CYCLE][1]],

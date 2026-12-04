@@ -61,7 +61,11 @@ class TestWebBridge(unittest.TestCase):
         h = {"X-Sonicbin": "1"}
         for cmd in ("style", "save", "load"):
             self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": cmd}), h)[0], 204)
-        self.assertEqual(list(self.b.commands()), [("nodes", "style"), ("nodes", "save"), ("nodes", "load")])
+        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "vote", "role": "bass", "value": -1}), h)[0], 204)
+        for bad in ({"role": "pulse", "value": 1}, {"role": "bass", "value": 2}, {"role": "bass"}):
+            self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "vote", **bad}), h)[0], 400)
+        self.assertEqual(list(self.b.commands()), [("nodes", "style"), ("nodes", "save"), ("nodes", "load"),
+                                                   ("nodes", "vote", "bass", -1)])
 
     def test_the_stream_carries_the_status_and_every_onset_and_step(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
@@ -133,6 +137,8 @@ class TestGroupView(unittest.TestCase):
         self.assertEqual(set(v["layers"].values()), set(ROLES))
         self.assertGreater(v["bar"], 4)
         self.assertEqual(v["steps"] % v["beats"], 0)
+        from sonic_bin.nodes.group import STYLES
+        self.assertEqual(v["tempo_range"], list(STYLES[v["style"]]["bpm"]))     # the page's tempo bar
         self.assertIsNone(Session.nodes_view(None))
 
 

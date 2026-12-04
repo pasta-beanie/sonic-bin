@@ -454,7 +454,7 @@ class Session:
         elif op == "back" and self.evo is not None:
             self.evo.back()
         elif op == "nodes":
-            self.nodes_key(cmd[1])
+            self.nodes_key(*cmd[1:])
         elif op == "evo_rate" and self.nodes_evo is not None:
             self.nodes_evo.rate = max(0.0, min(1.0, float(cmd[1])))
         elif op == "quit":
@@ -519,7 +519,7 @@ class Session:
             "nodes": self.nodes_view(p),
         }
 
-    def nodes_key(self, op: str):
+    def nodes_key(self, op: str, *args):
         """The four-node mode's own keys (Y: the next style, on the next 4-bar line)."""
         g = getattr(getattr(getattr(self.engine.piece, "ctx", None), "state", None), "group", None)
         if g is None:
@@ -539,6 +539,10 @@ class Session:
                      ", ".join(g.nodes[r].gid for r in ("bass", "harmony", "melody", "texture")))
         elif op == "load":
             self.load_combo(g)
+        elif op == "vote" and self.nodes_evo is not None:      # the page's + / - on one node
+            role, d = args
+            self.nodes_evo.vote_node(g.nodes[role].gid, int(d), f"{'+' if d > 0 else '-'} on the habitat page ({role})")
+            log.info("nodes: vote %+d for %s (%s)", d, g.nodes[role].gid, role)
 
     def load_combo(self, g, newest: bool = False):
         """L: the newest saved combination in the style playing (or asked for), then each older
