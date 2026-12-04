@@ -98,6 +98,17 @@ path = "~/sonic-bin"
 
 Tests: temperature pause and resume (fake sensor file), stop rule exits 0, each new inbox op reaches the breeder, old vote lines still work.
 
+*Done 4 December (written on the Mac; `tests/test_nursery.py`):*
+- **The pause** is a held queue. The breeder takes `("pause", True|False)` and starts no new offspring while paused; the ones being pre-listened finish.
+- **Temperature readings:** every 30 seconds (`TEMP_S`), not only at each 10-minute check, because a Pi with no cooling can warm faster than that.
+- **Exit codes:**
+  - A stop rule exits 0, so systemd won't restart it. Too little free disk at start counts as a stop rule too.
+  - A crash, including the breeder dying, exits 1.
+  - systemd's own stop (SIGTERM) ends cleanly with 0, with a final checkpoint.
+- **Notices:** with `ntfy_topic = ""`, `--notify` sends nothing until Ben picks a topic. The camera service whose pattern the plan mentions went with the Pi's reset.
+- **The summary** now also records the peak temperature and the number of pauses.
+- **The inbox** carries all five messages as `{"op", "id", ...}` lines. `review.to_inbox` writes them, and block 6's outbox uses the same format. A line without `op` is still a vote.
+
 ## Block 4 (Pi): the service
 
 `deploy/sonic-nursery.service` in the repo, installed to `/etc/systemd/system/`:

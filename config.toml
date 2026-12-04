@@ -113,6 +113,18 @@ seed = 1
 prelisten_s = 40       # length of each offspring's offline pre-listen
 xrun_limit = 3         # dropouts during one organism that count as unhealthy
 
+[nursery]              # the Pi breeds chip continuously (docs/plan-pi-nursery.md): python -m sonic_bin.evo.overnight --forever
+root = "evo/styles/chip"
+workers = 2            # the Pi has no cooling (Ben, 4 December); block 2's benchmark confirms
+duty = 0.5             # sustainable, not fast (Ben, 4 December)
+checkpoint_h = 24      # a copy of the population once a day (nothing is deleted)
+pause_c = 80           # no new offspring above this temperature (°C) ...
+resume_c = 70          # ... until it is back below this
+min_free_gb = 4        # a stop rule: never breed into a nearly full SD card
+ntfy_topic = ""        # --notify: an ntfy.sh topic; anyone who knows it reads the notices, so an unguessable one; "" sends nothing
+host = "bencpi@raspberrypi.local"   # the Mac's sync (block 5)
+path = "~/sonic-bin"
+
 [gui]
 enabled = true
 fullscreen = false     # start fullscreen (F toggles)

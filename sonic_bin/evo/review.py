@@ -24,19 +24,52 @@ INBOX = "inbox.jsonl"
 
 # --- verdicts -----------------------------------------------------------------------------
 def judge(gid: str, value: int, why: str = "", root=EVO):
-    line = {"op": "vote", "id": gid, "value": int(np.sign(value)), "by": "claude", "why": why, "t": time.time()}
+    to_inbox(root, ("vote", gid, int(np.sign(value)), "claude", why))
+
+
+# --- the inbox: the breeder's messages as lines, for a breeder that isn't this process's -----
+# One JSON line per message, {"op", "id", ...}: the same five the live session puts on the
+# breeder's queue. A line without "op" is a vote (the first format). Unknown ops are skipped.
+def inbox_line(m: tuple) -> str:
+    op, gid = m[0], m[1]
+    d = {"op": op, "id": gid, "t": time.time()}
+    if op == "vote":
+        d.update(value=int(m[2]), by=m[3] if len(m) > 3 else "user", why=m[4] if len(m) > 4 else "")
+    elif op == "live":
+        d["metrics"] = m[2]
+    elif op == "unhealthy":
+        d["why"] = m[2]
+    elif op not in ("bookmark", "playing"):
+        raise ValueError(f"not a breeder message: {op!r}")
+    return json.dumps(d, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
+
+
+def to_inbox(root, m: tuple) -> None:
     with open(root / INBOX, "a") as f:
-        f.write(json.dumps(line) + "\n")
+        f.write(inbox_line(m) + "\n")
+
+
+def _message(d: dict) -> tuple | None:
+    op, gid = d.get("op", "vote"), d["id"]
+    if op == "vote":
+        return ("vote", gid, d["value"], d.get("by", "claude"), d.get("why", ""))
+    if op == "live":
+        return ("live", gid, d["metrics"])
+    if op == "unhealthy":
+        return ("unhealthy", gid, d.get("why", ""))
+    if op in ("bookmark", "playing"):
+        return (op, gid)
+    return None
 
 
 def take_inbox(root) -> list:
-    """For the breeder: claim and return pending verdicts as breeder messages."""
+    """For the breeder: claim and return the pending lines as breeder messages."""
     path = root / INBOX
     if not path.exists():
         return []
     claimed = path.with_suffix(".taking")
     try:
-        path.rename(claimed)                      # new verdicts start a fresh inbox meanwhile
+        path.rename(claimed)                      # new lines start a fresh inbox meanwhile
         lines = claimed.read_text().splitlines()
         claimed.unlink()
     except OSError:
@@ -44,10 +77,11 @@ def take_inbox(root) -> list:
     out = []
     for ln in lines:
         try:
-            d = json.loads(ln)
-            out.append(("vote", d["id"], d["value"], d.get("by", "claude"), d.get("why", "")))
-        except (ValueError, KeyError):
+            m = _message(json.loads(ln))
+        except (ValueError, KeyError, TypeError, AttributeError):
             continue
+        if m is not None:
+            out.append(m)
     return out
 
 

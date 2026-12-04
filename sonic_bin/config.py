@@ -32,6 +32,9 @@ DEFAULTS: dict = {
                   "prelisten_s": 40.0, "quick_s": 8.0, "xrun_limit": 3, "fresh_blood_every": 50},
     "gui": {"enabled": True, "fullscreen": False, "width": 1280, "height": 720, "fps": 60, "accent": ""},
     "web": {"port": 8765, "open_browser": True, "quit_when_closed": True},
+    "nursery": {"root": "evo/styles/chip", "workers": 2, "duty": 0.5, "checkpoint_h": 24.0, "pause_c": 80.0,
+                "resume_c": 70.0, "min_free_gb": 4.0, "ntfy_topic": "", "host": "bencpi@raspberrypi.local",
+                "path": "~/sonic-bin"},
     "performance": {"start_piece": "", "autoplay": True, "auto_advance": False},
 }
 

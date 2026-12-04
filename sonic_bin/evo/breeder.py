@@ -3,6 +3,7 @@ pre-listens to every offspring offline with Ears, keeps the population bounded.
 
 It is the only writer of evo/. The live session talks to it through queues:
   in:  ("playing", id) ("vote", id, +1|-1) ("bookmark", id) ("live", id, metrics) ("unhealthy", id, why) ("quit",)
+       ("pause", True|False): no new offspring while paused (those being pre-listened finish)
   out: ("born", id, fitness, parents, mutations, status) ("log", text) ("ready",)
 """
 from __future__ import annotations
@@ -252,6 +253,7 @@ def main(inq, outq, cfg: dict, root=None):
     pending = {}
     next_t = time.time()
     paused_disk = False
+    paused = False                                  # ("pause", True): the nursery's temperature
     try:
         while True:
             try:
@@ -260,10 +262,13 @@ def main(inq, outq, cfg: dict, root=None):
                     if m[0] == "quit":
                         pop.save()
                         os._exit(0)                  # at once: the helpers see us go and leave too
+                    if m[0] == "pause":
+                        paused = bool(m[1])
+                        continue
                     _handle(pop, m)
             except queue.Empty:
                 pass
-            for m in take_inbox(pop.root):              # Claude's verdicts (evo/review.py)
+            for m in take_inbox(pop.root):              # votes and reports from elsewhere (evo/review.py)
                 _handle(pop, m)
             # collect finished pre-listens
             for fut in [f for f in pending if f.done()]:
@@ -275,7 +280,7 @@ def main(inq, outq, cfg: dict, root=None):
                 except Exception as ex:                       # never let one child stop breeding
                     put(("log", f"breeding error: {type(ex).__name__}: {ex}"))
             now = time.time()
-            if len(pending) < workers and now >= next_t:
+            if not paused and len(pending) < workers and now >= next_t:
                 if pop.state["counter"] % 5 == 0 and disk_over(pop, c):
                     if not paused_disk:
                         put(("log", f"breeding paused: evo/ is over {c['max_disk_mb']:g} MB (nothing is deleted)"))
