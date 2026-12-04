@@ -139,6 +139,20 @@ class TestPlayFromThePi(unittest.TestCase):
             s.tally()
         self.assertTrue(s.note()[0].endswith(" · 1 vote counted, 1 waiting"))
 
+    def test_a_vote_the_pi_has_not_confirmed_is_looked_for_again_soon(self):
+        s = self.ev.sync
+        self.ev.vote_node("c00001", 1, "+ on the habitat page (melody)")
+        with mock.patch.object(PS, "_where", lambda: ("pi", "", "", self.root)):
+            s._soon.clear()
+            s.once()                                                        # sent; the pull came before the count
+            self.assertTrue(s._soon.is_set())                               # so the next sync comes in SOON_S
+            mid = json.loads((self.root / PS.OUTBOX).read_text())["mid"]
+            st = json.loads((self.root / "state.json").read_text())
+            (self.root / "state.json").write_text(json.dumps({**st, "counted": [mid]}))
+            s._soon.clear()
+            s.once()                                                        # now the Pi's record has it
+            self.assertFalse(s._soon.is_set())                              # back to every pull_min
+
     def test_another_style_keeps_its_own_breeder(self):
         sess = types.SimpleNamespace(engine=types.SimpleNamespace(piece=self.inst), cfg={})
         ev = NE.NodesEvolution(sess, {}, root=self.main, style="ambient", breeder="pi")

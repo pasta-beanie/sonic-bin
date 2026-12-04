@@ -207,6 +207,9 @@ class Syncer:
             self.tally()
         except Failed as e:
             log.warning("pi sync: pull failed: %s (playing the last copy)", e)
+        if self.sent - self.counted:
+            self._soon.set()                    # not confirmed yet (a pull just after a push comes before the
+                                                # breeder has counted): look again in SOON_S
 
     def _push(self):
         try:
