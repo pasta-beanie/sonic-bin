@@ -124,7 +124,7 @@ def push() -> str:
 
 def status() -> str:
     host, path, pop, local = _where()
-    cmd = (f"systemctl is-active sonic-nursery 2>/dev/null; echo {SEP}; "
+    cmd = (f"systemctl --user is-active sonic-nursery 2>/dev/null; echo {SEP}; "
            f"cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null; echo {SEP}; "
            f"cat {_q(pop)}/state.json 2>/dev/null; echo {SEP}; "
            f"tail -n 1 {_q(path)}/logs/overnight.log 2>/dev/null")

@@ -1,0 +1,25 @@
+# The Pi nursery (docs/plan-pi-nursery.md, block 4): breeds the chip population around the clock.
+# A user service: start, stop and restart need no password. Install on the Pi (once):
+#   sudo loginctl enable-linger bencpi          lets this user's services start at boot (the only sudo)
+#   systemctl --user enable --now ~/sonic-bin/deploy/sonic-nursery.service
+# Root, helpers, duty, temperature limits and the notice topic come from config.toml [nursery].
+# Exit 0 (a stop rule, or a clean stop) stays stopped until someone looks; a crash restarts in a minute.
+
+[Unit]
+Description=sonic-bin nursery (breeds the chip population)
+
+[Service]
+WorkingDirectory=%h/sonic-bin
+Environment=SONIC_BIN_HEADLESS=1
+ExecStart=%h/sonic-bin/.venv/bin/python -m sonic_bin.evo.overnight --forever --notify
+Nice=15
+CPUQuota=200%
+Restart=on-failure
+RestartSec=60
+# A stop asks only the nursery itself, which tells the breeder to finish and waits up to 30 s;
+# anything still running after that is ended.
+KillMode=mixed
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target

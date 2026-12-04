@@ -113,28 +113,28 @@ Tests: temperature pause and resume (fake sensor file), stop rule exits 0, each 
 
 ## Block 4 (Pi): the service
 
-`deploy/sonic-nursery.service` in the repo, installed to `/etc/systemd/system/`:
+`deploy/sonic-nursery.service` in the repo: a **user service** (Ben's choice, 4 December), so Claude can start, stop and restart it over SSH with no password. Every code update in blocks 6 to 8 needs a restart. The one sudo command, run by Ben once: `sudo loginctl enable-linger bencpi`, so the user's services start at boot.
 
 ```ini
 [Unit]
 Description=sonic-bin nursery (breeds the chip population)
-After=network-online.target
 
 [Service]
-User=bencpi
-WorkingDirectory=/home/bencpi/sonic-bin
+WorkingDirectory=%h/sonic-bin
 Environment=SONIC_BIN_HEADLESS=1
-ExecStart=/home/bencpi/sonic-bin/.venv/bin/python -m sonic_bin.evo.overnight --forever --notify
+ExecStart=%h/sonic-bin/.venv/bin/python -m sonic_bin.evo.overnight --forever --notify
 Nice=15
 CPUQuota=200%
 Restart=on-failure
 RestartSec=60
+KillMode=mixed
+TimeoutStopSec=60
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=default.target
 ```
 
-(`--forever` reads root, workers and so on from `[nursery]`.) Check it: start it, watch `journalctl -u sonic-nursery -f` for 10 minutes, reboot the Pi, and confirm it comes back and carries on (the id counter continues, nothing is lost). Add two lines to README: how to see it (`systemctl status sonic-nursery`, `logs/overnight.log`) and how to stop it.
+(`--forever` reads root, workers and so on from `[nursery]`. The Pi passes the CPU controller to user services, so `CPUQuota` holds.) Install: `systemctl --user enable --now ~/sonic-bin/deploy/sonic-nursery.service`. The unit file stays in the repo, so a `git pull` updates it (then `systemctl --user daemon-reload`). Check it: start it, watch `logs/overnight.log` and `systemctl --user status sonic-nursery` for 10 minutes, reboot the Pi, and confirm it comes back and carries on (the id counter continues, nothing is lost). Add two lines to README: how to see it and how to stop it.
 
 Done when: births keep arriving after a reboot.
 
