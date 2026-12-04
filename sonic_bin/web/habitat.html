@@ -31,6 +31,7 @@
   #dot { width: 6px; height: 6px; border-radius: 50%; background: #3A4A48; }
   #dot.on { background: var(--accent); animation: breathe 3.2s ease-in-out infinite; }
   @keyframes breathe { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.9; } }
+  @media (prefers-reduced-motion: reduce) { #dot.on { animation: none; opacity: 0.9; } }
   #chip { background: var(--accent); color: var(--ground); font-weight: 700; font-size: 10px;
           letter-spacing: 0.16em; padding: 3px 7px; border-radius: 2px; }
   #clock { color: var(--text2); }
@@ -514,15 +515,31 @@ function resize() {
 new ResizeObserver(resize).observe(document.body);
 resize();
 
-function frame() {
-  requestAnimationFrame(frame);
+let raf = 0, lastFrame = 0;
+const cost = [];                               // the last 600 redraws, ms of script (habitatCost())
+function frame(ts) {
+  raf = requestAnimationFrame(frame);
   const t = now();
+  const busy = t - lastActive < 1.5 || spores.length > 0 || t - chordWaveAt < 2.6 || swapWaves.length > 0;
+  if (ts - lastFrame < (busy ? 1000 / 60 : 100) - 2) return;      // 60 fps while heard, ~10 when idle
+  lastFrame = ts;
   if (t - evRateT >= 1) { evRate = evRateN / (t - evRateT); evRateN = 0; evRateT = t; }
+  const a = performance.now();
   drawField(t);
   drawScope(t);
   drawStrip(t);
+  cost.push(performance.now() - a);
+  if (cost.length > 600) cost.shift();
 }
-requestAnimationFrame(frame);
+raf = requestAnimationFrame(frame);
+document.addEventListener("visibilitychange", () => {          // a hidden tab draws nothing
+  if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
+  else if (!raf) { lastT = now(); raf = requestAnimationFrame(frame); }
+});
+window.habitatCost = () => {
+  const c = [...cost].sort((x, y) => x - y), q = k => +c[Math.min(c.length - 1, Math.floor(k * c.length))].toFixed(3);
+  return { frames: c.length, mean: +(c.reduce((x, y) => x + y, 0) / c.length).toFixed(3), p95: q(0.95), max: q(1) };
+};
 
 // --- the field --------------------------------------------------------------------------------
 const TPHASE = { melody: 0, harmony: 1.7, texture: 3.1, bass: 4.6 };       // the tendrils' sway
@@ -555,10 +572,10 @@ function bez(p0, c, p2, q) {                   // a point on a quadratic curve
 
 function drawField(t) {
   const ctx = fx, u = S / 540, C0 = [S / 2, S / 2];
-  const dt = Math.min(0.5, t - lastT); lastT = t;
+  const dt = Math.max(0, Math.min(0.5, t - lastT)); lastT = t;
   ctx.clearRect(0, 0, S, S);
   if (!view) return;
-  const sp = stepPos(t), pf = flashOf(pulseOn, t, 0.55);
+  const sp = stepPos(t), pf = flashOf(pulseOn, t, 0.55), mo = motionOK(), tm = mo ? t : 0;
 
   // where each organism is, how it looks now
   const at = {}, fl = {}, st = {};
@@ -566,18 +583,19 @@ function drawField(t) {
     const n = view.nodes[r], L = look[r], [px, py] = PLACE[r], [T, ph] = DRIFT[r], w = 2 * Math.PI / T;
     st[r] = stateOf(n);
     fl[r] = n.state === "playing" ? flashOf(onsetN[r], t, 0.62) : 0;
-    const grow = n.age < 6 ? 0.55 + 0.45 * n.age / 6 : 1;
+    const grow = n.age < 6 && mo ? 0.55 + 0.45 * n.age / 6 : 1;
     if (L.id !== n.id) {                       // a newcomer starts small; the page's first sight is as it is
       L.grow = L.id === null ? grow : 0.55; L.alpha = n.state === "playing" ? 1 : 0.55; L.id = n.id;
     }
     L.grow = ease(L.grow, grow, dt, 2.4);
     L.alpha = ease(L.alpha, n.state === "playing" ? 1 : 0.55, dt, 1.6);
-    at[r] = [px * S + 6 * u * Math.sin(w * t + ph), py * S + 6 * u * Math.sin(w * t + ph + 1.9)];
+    const dr = mo ? 6 * u : 0;
+    at[r] = [px * S + dr * Math.sin(w * t + ph), py * S + dr * Math.sin(w * t + ph + 1.9)];
   }
 
   // 1. motes
   ctx.fillStyle = "#3E6B60";
-  for (const m of motes) {
+  for (const m of mo ? motes : []) {
     const q = ((t + m.off) / m.T) % 1;
     ctx.globalAlpha = 0.5 * Math.sin(Math.PI * q);
     const x = (m.x + m.side * q + m.amp * Math.sin(2 * Math.PI * q + m.ph)) * S, y = (1.04 - 1.08 * q) * S;
@@ -590,7 +608,7 @@ function drawField(t) {
   RING.forEach((r, i) => {
     const a = at[r], b = at[RING[(i + 1) % 4]];
     const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, ox = mx - C0[0], oy = my - C0[1], d = Math.hypot(ox, oy) || 1;
-    const bow = 0.1 * S * (1 + 0.05 * Math.sin(0.3 * t + i * 1.3));
+    const bow = 0.1 * S * (1 + 0.05 * Math.sin(0.3 * tm + i * 1.3));
     ctx.beginPath(); ctx.moveTo(a[0], a[1]);
     ctx.quadraticCurveTo(mx + ox / d * bow, my + oy / d * bow, b[0], b[1]); ctx.stroke();
   });
@@ -600,7 +618,7 @@ function drawField(t) {
   const tend = {};
   for (const r of ROLES) {
     const p0 = at[r], dx = C0[0] - p0[0], dy = C0[1] - p0[1], d = Math.hypot(dx, dy) || 1;
-    const nx = -dy / d, ny = dx / d, sway = 0.04 * S * Math.sin(0.35 * t + TPHASE[r]);
+    const nx = -dy / d, ny = dx / d, sway = mo ? 0.04 * S * Math.sin(0.35 * t + TPHASE[r]) : 0;
     const c = [(p0[0] + C0[0]) / 2 + nx * sway, (p0[1] + C0[1]) / 2 + ny * sway];
     const qa = Math.min(0.45, 56 * u * look[r].grow / d), qb = Math.max(0.55, 1 - 95 * u / d);
     tend[r] = { p0, c, qa, qb, nx, ny };
@@ -615,7 +633,7 @@ function drawField(t) {
   }
   ctx.setLineDash([]);
   for (const r of ROLES) {
-    if (view.nodes[r].state !== "playing") continue;
+    if (view.nodes[r].state !== "playing" || !mo) continue;
     const T = tend[r], col = STATE_COL[st[r]];
     for (let k = 0; k < 3; k++) {
       const ph = ((sp / 12 + k / 3) % 1 + 1) % 1, q = ph * ph * (3 - 2 * ph);
@@ -634,12 +652,12 @@ function drawField(t) {
   ctx.globalAlpha = 0.8; circle(ctx, C0[0], C0[1], R); ctx.strokeStyle = "#102022"; ctx.lineWidth = 2 * u; ctx.stroke();
   ctx.globalAlpha = 1;
   if (blend > 0) {
-    const a0 = (40 * t) * Math.PI / 180;
+    const a0 = mo ? (40 * t) * Math.PI / 180 : -Math.PI / 2;
     ctx.beginPath(); ctx.arc(C0[0], C0[1], R, a0, a0 + 2 * Math.PI * Math.min(1, blend));
     ctx.strokeStyle = COL.accent; ctx.lineWidth = 2 * u; ctx.stroke();
   }
   const per = perBeat(), sb = sp - beatN;      // the beat ripple: steps since the beat
-  if (sb >= 0 && sb < per) {
+  if (mo && sb >= 0 && sb < per) {
     const fade = (1 - sb / per) * (1 - sb / per);
     circle(ctx, C0[0], C0[1], 56 * u * (1 + 0.18 * sb));
     ctx.strokeStyle = rgba(COL.accent, (downbeat ? 0.6 : 0.3) * fade); ctx.lineWidth = (downbeat ? 2 : 1) * u; ctx.stroke();
@@ -650,7 +668,7 @@ function drawField(t) {
     circle(ctx, C0[0] + Math.cos(a) * 72 * u, C0[1] + Math.sin(a) * 72 * u, (i === step ? 3 : i % per === 0 ? 2 : 1.25) * u);
     ctx.fillStyle = i === step ? COL.bright : i % per === 0 ? "#3E5D5A" : "#22302F"; ctx.fill();
   }
-  const core = 52 * u * (0.99 + 0.06 * Math.sin(2 * Math.PI * sp / steps)) * (1 + 0.07 * pf);
+  const core = 52 * u * (mo ? (0.99 + 0.06 * Math.sin(2 * Math.PI * sp / steps)) * (1 + 0.07 * pf) : 1);
   glow(ctx, C0[0], C0[1], core, core + 34 * u * pf, COL.accent, 0.35 * pf);
   circle(ctx, C0[0], C0[1], core); ctx.fillStyle = "#05080A"; ctx.fill();
   ctx.fillStyle = rgba(COL.accent, 0.04 + 0.5 * pf); ctx.fill();
@@ -665,18 +683,18 @@ function drawField(t) {
   RING.forEach((r, idx) => {
     const n = view.nodes[r], L = look[r], col = STATE_COL[st[r]], f = fl[r], playing = n.state === "playing";
     const sw = Math.max(0, 1 - (t - onsetT[r]) / 0.2);
-    const k = L.grow * (1 + 0.08 * f * sw * sw);
+    const k = L.grow * (mo ? 1 + 0.08 * f * sw * sw : 1);
     const [jx, jy] = organismJitter(f);
     ctx.save();
     ctx.translate(at[r][0] + jx, at[r][1] + jy); ctx.scale(k, k);
     ctx.globalAlpha = L.alpha;
     // membrane: a wobbling blob, slowly morphing and turning
-    const rot = 2 * Math.PI * t / (50 + 3 * idx);
+    const rot = 2 * Math.PI * tm / (50 + 3 * idx);
     ctx.beginPath();
     for (let i = 0; i <= 48; i++) {
       const a = 2 * Math.PI * i / 48;
       let m = 1;
-      for (const [h, amp] of HARM) m += amp * Math.sin(h * (a + rot) + idx * 1.7 * h + 0.2 * t * (h % 2 ? 1 : -1));
+      for (const [h, amp] of HARM) m += amp * Math.sin(h * (a + rot) + idx * 1.7 * h + 0.2 * tm * (h % 2 ? 1 : -1));
       const x = Math.cos(a) * 56 * u * m, y = Math.sin(a) * 56 * u * m;
       i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     }
@@ -688,13 +706,13 @@ function drawField(t) {
     }
     // energy ring, turning
     circle(ctx, 0, 0, 41 * u); ctx.strokeStyle = COL.track; ctx.lineWidth = 3 * u; ctx.stroke();
-    const a0 = (26 * t + 90 * idx) * Math.PI / 180;
+    const a0 = mo ? (26 * t + 90 * idx) * Math.PI / 180 : -Math.PI / 2;
     ctx.beginPath(); ctx.arc(0, 0, 41 * u, a0, a0 + 2 * Math.PI * Math.max(0, Math.min(1, n.energy)));
     ctx.strokeStyle = col; ctx.stroke();
     colourSplit(ctx, u, f);
     // body and nucleus
     circle(ctx, 0, 0, 38 * u); ctx.fillStyle = "#070C0E"; ctx.fill();
-    const nr = 20 * u * (0.99 + 0.06 * Math.sin(2 * Math.PI * t / (playing ? 3.4 : 6.8) + idx));
+    const nr = 20 * u * (mo ? 0.99 + 0.06 * Math.sin(2 * Math.PI * t / (playing ? 3.4 : 6.8) + idx) : 1);
     glow(ctx, 0, 0, nr, nr + 24 * u * f, col, 0.4 * f);
     circle(ctx, 0, 0, nr); ctx.fillStyle = rgba(col, playing ? 0.12 + 0.88 * f : 0.05); ctx.fill();
     ctx.font = `700 ${Math.round(10 * u)}px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -702,7 +720,8 @@ function drawField(t) {
     ctx.restore();
   });
 }
-function motionOK() { return true; }           // prefers-reduced-motion (step 5)
+const RM = matchMedia("(prefers-reduced-motion: reduce)");
+function motionOK() { return !RM.matches; }   // reduced motion: no drift, chaos, jitter, ripples or shockwaves
 function jitterPoint(ctx, x, y, nx, ny, q, f, first) {   // a playing tendril crackles a little on its notes
   if (f >= 0 && motionOK()) {
     const j = chaos * (0.3 + 2 * f) * (Math.random() * 2 - 1) * Math.sin(Math.PI * q) * S / 100;
