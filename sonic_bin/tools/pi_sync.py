@@ -141,6 +141,7 @@ def status() -> str:
         births = f"{theirs} births on the Pi" + ("" if mine is None else f", {theirs - mine} since the last pull")
     except (ValueError, KeyError, TypeError):
         births = "no population found on the Pi"
+    log = log[:157] + "..." if len(log) > 160 else log
     return f"nursery: {active or 'unknown'}{temp}. {births}.\nlast log line: {log or '(none)'}"
 
 

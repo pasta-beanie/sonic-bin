@@ -305,19 +305,19 @@ Ambient differs from idm in time (tempo, density, length), not in colour: the ba
 
 | | |
 |---|---|
-| births | 66 in the hour (one every 55 s), 65 joined the living |
-| rejected | 1 (1.5 %) |
+| offspring | 61 in the hour, about one a minute; 60 joined the living (and 5 founders whose lines had died out were brought back at the start) |
+| rejected | 1 of 61 (1.6 %) |
 | one pre-listen | 40-56 s of one core at full speed (median 45 s); duty 0.5 rests about as long again |
 | temperature | 36.7 °C at the start; 39-55 °C while breeding (peak 54.9 °C), no upward drift over the hour |
 | throttling | none (0x0 every minute) |
 | load | about 1.0 out of 4 cores; the Pi's own services add nothing measurable (idle 35.6 °C, load falls to 0.4) |
 | diversity | 5 niches filled throughout, biggest family 8 → 6, sound distance 0.82 → 0.81; one fresh-blood founder joined |
 
-The temperature rises and falls with each pre-listen and settles in a band 25 °C below the 80 °C pause, so the setting stays: 2 helpers, duty 0.5 (config.toml `[nursery]`). That is about 1,600 births a day, against 15 votes so far for chip: breeding already outruns the votes that judge it, which is why speed isn't the goal.
+The temperature rises and falls with each pre-listen and settles in a band 25 °C below the 80 °C pause, so the setting stays: 2 helpers, duty 0.5 (config.toml `[nursery]`). That is about 1,500 offspring a day, against 15 votes so far for chip: breeding already outruns the votes that judge it, which is why speed isn't the goal.
 
-**Found: the record grows faster than the organisms.** Each birth adds about 1 KB to `lineage.json` (the family record, 1.03 KB per entry on the Pi, the same as evolve mode's 4,470 entries in 4.5 MB). The breeder rewrites the whole file at least twice per birth, and each daily checkpoint copies it. At 1,600 births a day:
+**Found: the record grows faster than the organisms.** Each birth adds about 1 KB to `lineage.json` (the family record, 1.03 KB per entry on the Pi, the same as evolve mode's 4,470 entries in 4.5 MB). The breeder rewrites the whole file at least twice per birth, and each daily checkpoint copies it. At 1,500 a day:
 - the population folder reaches `max_disk_mb` (300) in about two weeks, and breeding pauses there (safely: nothing is deleted, a log line says so);
-- what's written to the SD card grows by about 5 GB a day each day (on day 14, about 70 GB that day), and each rewrite costs more CPU as the file grows.
+- what's written to the SD card grows by about 4.5 GB a day each day (on day 14, about 60 GB that day), and each rewrite costs more CPU as the file grows.
 
 The Mac never ran long enough for this to show. It doesn't threaten the first two weeks.
 
