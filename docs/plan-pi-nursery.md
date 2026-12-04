@@ -219,6 +219,22 @@ Check it live: play `python3 run.py nodes` for 10 minutes, press + on two organi
 
 The same text is appended to `logs/nursery-digest.log`, so Claude can read a week of them.
 
+*Done 4 December (`tests/test_digest.py`), except the phone message, which needs a topic only Ben knows:* on the Pi's real data it reads
+
+```
+193 born, 2 rejected (last 24 h)
+living 16: bass 3 · harmony 3 · melody 12 · texture 16
+niches 5 of 5 · sound distance 0.89
+taste: 15 voted on (15 by you) · model right 80% · 15 in all
+  from 15 votes: the votes favour sparser
+clips waiting: 12 · http://raspberrypi.local:8770/
+peak 62 °C, no pauses
+```
+
+- Votes count once per organism, as the taste model counts them: five + presses on one organism are one vote. Births and votes include the fossils, so nothing that left the record in play is missed.
+- Pauses, stops and crashes come from the nursery's log; a crash is only in a run's `end:` line, which also has that run's own peak temperature.
+- Until `[nursery] ntfy_topic` is set on the Pi (an unguessable name, chosen by Ben: anyone who knows it can read the messages), nothing is sent and only the log is written. `sonic-digest.timer` runs at 08:40; `Persistent=true` sends a missed one when the Pi comes back on.
+
 ## Afterwards
 
 - Update README ("How the experiment is supervised"), `docs/fitness.md` (where breeding happens) and a JOURNAL experiment with the first week's numbers. The questions to answer: does the taste model's accuracy climb with phone ratings, and does the living chip population sound more like Ben's votes?

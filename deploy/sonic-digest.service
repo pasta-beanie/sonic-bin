@@ -1,0 +1,14 @@
+# The morning summary (docs/plan-pi-nursery.md, block 8), started by sonic-digest.timer at 08:40:
+# the nursery's last 24 hours as one ntfy message ([nursery] ntfy_topic) and in logs/nursery-digest.log.
+#   systemctl --user link ~/sonic-bin/deploy/sonic-digest.service
+#   systemctl --user enable --now ~/sonic-bin/deploy/sonic-digest.timer
+
+[Unit]
+Description=sonic-bin nursery morning summary
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/sonic-bin
+Environment=SONIC_BIN_HEADLESS=1
+ExecStart=%h/sonic-bin/.venv/bin/python -m sonic_bin.evo.nursery_report
+Nice=15

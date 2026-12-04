@@ -1,0 +1,11 @@
+# Every morning at 08:40 (the Pi's clock), or as soon as it is on if it was off then (block 8).
+
+[Unit]
+Description=the sonic-bin nursery's morning summary
+
+[Timer]
+OnCalendar=*-*-* 08:40:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
