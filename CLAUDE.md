@@ -7,7 +7,8 @@ Current target: one 60-second ambient clip that holds up next to the ambient ref
 
 ## Rules for this phase
 - Every change must make the sound better. If it doesn't, write it in docs/parked.md and don't build it.
-- Paused this phase: Pi nursery, breeding, cyber ecosystem UI, live performance features, new TD outputs.
+- Paused this phase: Pi nursery work, cyber ecosystem UI, live performance features, new TD outputs.
+- Breeding on the Pi keeps running (Ben, 5 Dec 2026): don't stop or disable it. Paused means no new work on the nursery, not switching it off.
 - Allowed: the style refactor, the ambient style, and Ears analysis used to compare our output against the reference.
 - End every session by rendering a clip to renders/ and noting in docs/listening-log.md what changed and what Ears reports against the reference.
 
