@@ -270,6 +270,8 @@ class Engine:
             self.layer_meter = LayerMeter(self.sr)
         else:
             self.layer_meter = None
+        if keep_bar is None and self.depth is not None and hasattr(self.depth, "set_space"):
+            self.depth.set_space({})            # a new piece starts in the configured room (a style sets its own)
         self.events.emit((at, "piece", inst.name, inst.seed, inst.bpm))
         if inst.sections:
             self.events.emit((at, "section", self.sec_idx, inst.sections[self.sec_idx][0]))

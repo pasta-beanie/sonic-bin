@@ -322,3 +322,25 @@ The temperature rises and falls with each pre-listen and settles in a band 25 °
 The Mac never ran long enough for this to show. It doesn't threaten the first two weeks.
 
 **Open.** How the record should grow over months: append instead of rewrite, or keep only recent and living organisms in the file the breeder rewrites (Ben's call).
+
+## 2026-12-05 01:10, overnight session paused (Ben restarting the laptop)
+- Branch `overnight/2026-12-05` (from main). Commits: WIP pre-overnight snapshot (Ben's changes), motif report, Ears aspects.
+- Uncommitted: `sonic_bin/ears/motifs.py` tightens the "varied return" grade (VARIED_KEEP: a pitched bar must keep half its notes). Its checks had not finished: rerun `python -m sonic_bin.tools.motif_test`, `python3 -m unittest tests.test_motifs`, `python3 renders/sc-mode/motif_sets.py` before committing.
+- Stopped mid-run: vote renders for the aspects check (`python -m sonic_bin.tools.aspect_check votes chip|evo`; chip finished, evo ~75/108, cache was in memory only for evo so it restarts), reference + SC-set rescoring with the final beat definition.
+- Overnight phases 0-3 not started beyond the branch and snapshot (no baseline test run yet, no tags).
+
+## 2026-12-05 01:40, overnight resumed after the restart
+- Motif work finished: varied returns must keep half their notes (d5990f4). Aspects vote check rescored
+  from its saved notes: beat leans the right way (59 % of like/dislike pairs, chip and evo), too weak
+  to add to fitness; taste model unchanged (62 % / 67 %).
+- Phase 1 underway: sonic_bin/styles/ package; chip, idm, old ambient sample-identical after the
+  rewiring (regression fingerprints recorded before it). Baseline suite still running.
+- Ambient target profile measured from Ben's two references (sonic_bin/styles/profiles/ambient.json).
+
+## 2026-12-05 02:00, overnight phase 1 done (style refactor)
+- Styles are data now: sonic_bin/styles/ (base.py: Palette, Harmony, Rhythm, Arc, Space; chip.py, idm.py,
+  ambient.py, ambient_v0.py). Chip, idm and the old ambient render sample-identical to before (fingerprints
+  in tests/data, recorded before the refactor). Full suite: 324 run, only the known learning test fails
+  (it fails at baseline too).
+- Not run: tools/fake_td.py live check (it would start the live app, which syncs with the Pi). The events
+  TouchDesigner is sent are byte-identical in the regression test instead, and osc/ is untouched.

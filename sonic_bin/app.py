@@ -17,6 +17,7 @@ from .engine.audio import AudioStream, Engine, NullStream
 from .engine.piece import PieceInstance, list_pieces
 from .engine.reload import Reloader
 from . import setlist as setlist_mod
+from . import styles as _styles
 
 log = logging.getLogger("sonic-bin")
 
@@ -577,8 +578,8 @@ class Session:
                 info[r] = self.nodes_evo.lineage_info(gid)
         pulse = c["nodes"]["pulse"]
         try:
-            for kind in {st["pulse"] for st in g.spec.styles.values()}:
-                g.spec.pulse_node(pulse, kind)          # every style's variant, built here
+            for name in g.spec.styles:
+                g.spec.pulse_node(pulse, *g.spec.pulse_of(name))   # every style's variant, built here
         except Exception as ex:
             log.warning("nodes: pulse %s can't play (%s); the pulse plays on", pulse, ex)
             pulse = None
@@ -815,7 +816,7 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--fast", action="store_true", help="evolve: fast mode (more helpers, shorter listens and lifetimes)")
     ap.add_argument("--coupling", type=float, help="TouchDesigner loop: start with the loop ON at this coupling 0-1 "
                          "(without it the loop starts off; C turns it on)")
-    ap.add_argument("--style", choices=("idm", "ambient", "chip"),
+    ap.add_argument("--style", choices=_styles.playable(),
                     help="nodes: start in this style (default: config.toml [nodes] style); Y moves on")
     args = ap.parse_args(argv)
     if args.style:

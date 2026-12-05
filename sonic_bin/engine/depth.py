@@ -350,6 +350,23 @@ class Depth:
         self.dsend, self.rsend = np.zeros((max_block, 2)), np.zeros((max_block, 2))
         self.dwet, self.rwet = np.zeros((max_block, 2)), np.zeros((max_block, 2))
         self.layers_on = True                     # False: a piece that brings its own (DEPTH = "space"): events + space only
+        self._base = (dict(c), {k: dict(v) for k, v in self.sends.items()})
+        self._space_over = {}                     # a style's space (set_space): none
+
+    def set_space(self, over: dict) -> None:
+        """A style's room (sonic_bin/styles/base.py Space): these DEFAULTS keys over the configured
+        ones, e.g. {"reverb_seconds": 8.0, "reverb_send": {"events": 0.5}}; {} puts the configured
+        room back. Small (a few dicts and the reverb's decay table), so the audio thread may call it on
+        a bar line; a no-op when nothing changes."""
+        over = dict(over or {})
+        if over == self._space_over:
+            return
+        self._space_over = over
+        base, sends = self._base
+        self.cfg = {**base, **{k: v for k, v in over.items() if k not in ("delay_send", "reverb_send")}}
+        self.sends = {k: {**sends[k], **(over.get(k) or {})} for k in sends}
+        self.delay.set(feedback=float(self.cfg["delay_feedback"]))
+        self.reverb.set(float(self.cfg["reverb_seconds"]))
 
     # --- sequencing (audio thread, from the engine's main grid) ---------------------------
     def on_step(self, s: int, step_in_bar: int, transport) -> None:

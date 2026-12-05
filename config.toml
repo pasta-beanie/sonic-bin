@@ -93,7 +93,7 @@ pull_min = 10          # with breeder = "pi": fetch the Pi's copy (and send vote
 combo_votes = 2        # S (or the page's save button) saves the four to evo/combos/<style>/; each gets this many votes (IDEAS 45)
 favourite_with_style = false   # true: Y also starts the next style from its newest saved combination (L does it by hand)
 # styles (stage 4): idm, ambient, chip; Y (page or terminal) moves to the next in styles_on on a 4-bar line.
-# Each style is a block in sonic_bin/nodes/group.py STYLES; change any part of one here (IDEAS 41-43), e.g.
+# Each style is a file in sonic_bin/styles/ (five parts: palette, harmony, rhythm, arc, space); change any part here (IDEAS 41-43), e.g.
 # [nodes.styles.chip]
 # bpm = [120.0, 160.0]
 # start_bpm = 140.0

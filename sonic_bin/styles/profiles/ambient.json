@@ -1,0 +1,129 @@
+{
+ "style": "ambient",
+ "references": [
+  "ambient1.wav",
+  "ambient2.wav"
+ ],
+ "windows": 6,
+ "features": {
+  "loudness_range_lu": {
+   "median": 7.586998521666608,
+   "p10": 3.152044586460584,
+   "p90": 14.204130421386628,
+   "unit": "LU",
+   "what": "short-term loudness spread (10-90 %) inside a window"
+  },
+  "crest_db": {
+   "median": 17.31666109251318,
+   "p10": 14.02688419780311,
+   "p90": 23.257222312019675,
+   "unit": "dB",
+   "what": "peak over RMS: spiky (high) or sustained (low)"
+  },
+  "brightness_hz": {
+   "median": 264.51965310714667,
+   "p10": 119.96300623700988,
+   "p90": 2329.841387632226,
+   "unit": "Hz",
+   "what": "median spectral centroid"
+  },
+  "rolloff_hz": {
+   "median": 386.71875,
+   "p10": 140.625,
+   "p90": 3357.421875,
+   "unit": "Hz",
+   "what": "85 % rolloff"
+  },
+  "noisiness": {
+   "median": 8.005788802334951e-05,
+   "p10": 2.724029412160368e-07,
+   "p90": 0.020171142908977424,
+   "unit": "",
+   "what": "spectral flatness: tone 0 .. noise 1"
+  },
+  "spectral_change": {
+   "median": 0.08196674413375679,
+   "p10": 0.05329891328819168,
+   "p90": 0.11772974680665459,
+   "unit": "",
+   "what": "how fast the spectrum changes"
+  },
+  "sub_share": {
+   "median": 0.1593241677110743,
+   "p10": 0.00927814577667046,
+   "p90": 0.5715299357930153,
+   "unit": "",
+   "what": "energy under 60 Hz"
+  },
+  "low_share": {
+   "median": 0.4398505704354627,
+   "p10": 0.17191586990908803,
+   "p90": 0.5208169470565147,
+   "unit": "",
+   "what": "energy 60-250 Hz"
+  },
+  "mid_share": {
+   "median": 0.2077886631005117,
+   "p10": 0.05600398403906734,
+   "p90": 0.47505848280445473,
+   "unit": "",
+   "what": "energy 250 Hz-2 kHz"
+  },
+  "high_share": {
+   "median": 0.001569753798378813,
+   "p10": 6.035968266424467e-05,
+   "p90": 0.3638149014035213,
+   "unit": "",
+   "what": "energy 2-14 kHz"
+  },
+  "onsets_per_s": {
+   "median": 0.6125,
+   "p10": 0.09166666666666666,
+   "p90": 2.2625,
+   "unit": "/s",
+   "what": "note starts heard a second"
+  },
+  "beat": {
+   "median": 0.024327184533527633,
+   "p10": 0.0010846153016394215,
+   "p90": 0.13808354859548377,
+   "unit": "",
+   "what": "beats marked by onsets heard (Ears aspects)"
+  },
+  "silence": {
+   "median": 0.019416666666666665,
+   "p10": 0.0,
+   "p90": 0.13420833333333332,
+   "unit": "",
+   "what": "share of time below -60 dBFS"
+  },
+  "width": {
+   "median": 0.23069997625157526,
+   "p10": 0.13060690165543798,
+   "p90": 0.3646533661368061,
+   "unit": "",
+   "what": "stereo width"
+  },
+  "repetition": {
+   "median": 0.7860711075648597,
+   "p10": 0.6026926480011434,
+   "p90": 0.9424712717387134,
+   "unit": "",
+   "what": "self-similarity"
+  },
+  "timbral_motion_oct": {
+   "median": 2.01,
+   "p10": 0.925,
+   "p90": 4.08,
+   "unit": "oct",
+   "what": "brightness range over the window"
+  },
+  "swell_lu": {
+   "median": 13.020844789850436,
+   "p10": 3.8564512352646627,
+   "p90": 22.18523834443621,
+   "unit": "LU",
+   "what": "the whole track's slow loudness swing (30 s average, 10-90 %)"
+  }
+ }
+}

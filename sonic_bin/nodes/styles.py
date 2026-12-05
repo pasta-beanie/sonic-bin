@@ -8,9 +8,9 @@ part, because a node only plays its part:
   brightness  roughly where its sound sits, in Hz (register x wave)
 It is worked out from the genome, not rendered, so it is instant and safe to ask while playing.
 
-A style takes a part unless it clearly doesn't belong: ambient leaves out parts that are dense
-and short, chip leaves out pitched parts with too few notes (or that only hold), and textures
-that ring. IDM takes everyone. A hand tag in evo/style_tags.toml always wins:
+A style takes a part unless it clearly doesn't belong, by its own rule (Style.fit, in its file in
+sonic_bin/styles/): ambient leaves out parts that are dense and short, chip leaves out pitched
+parts with too few notes (or that only hold), and textures that ring. IDM takes everyone. A hand tag in evo/style_tags.toml always wins:
 
     g00895 = ["idm", "chip"]       # this organism plays in these styles, whatever it measures
 
@@ -28,15 +28,12 @@ import sys
 import tomllib
 
 from ..generators import binary
+from ..styles import REGISTRY
 from .group import EVO, NODES, PITCHED, load_genome, role_layers
 
 TAGS = EVO / "style_tags.toml"
 REF_STEPS_S = 8.0               # 16 steps a bar at 120 bpm
-# open (taste), IDEAS 40: where a style draws its lines
-AMBIENT_MAX_DENSITY = {"bass": 3.0, "melody": 4.0, "texture": 6.0}   # notes a second ...
-AMBIENT_SUSTAIN = 0.5           # ... unless it sounds at least this share of the time
-CHIP_MIN_DENSITY = 1.0          # pitched parts need this many notes a second ...
-CHIP_MAX_SUSTAIN = 0.8          # ... and must not only hold; textures must be shorter than this
+# where a style draws its lines (open taste, IDEAS 40): each style's own file, sonic_bin/styles/<name>.py
 
 
 def _hits(pat: dict) -> float:
@@ -103,15 +100,9 @@ def tags(path=None) -> dict:
 
 
 def fits_measure(style: str, role: str, m: dict) -> bool:
-    if style == "ambient":
-        return role == "harmony" or m["sustain"] >= AMBIENT_SUSTAIN or m["density"] <= AMBIENT_MAX_DENSITY.get(role, 4.0)
-    if style == "chip":
-        if role == "harmony":
-            return True
-        if role in PITCHED:
-            return m["density"] >= CHIP_MIN_DENSITY and m["sustain"] < CHIP_MAX_SUSTAIN
-        return m["sustain"] < CHIP_MAX_SUSTAIN
-    return True
+    """The style's own rule (Style.fit); a style without one, or unknown, takes everyone."""
+    st = REGISTRY.get(style)
+    return True if st is None else st.fits(role, m)
 
 
 def fits(gid: str, g: dict, role: str, style: str, tagged: dict | None = None) -> bool:

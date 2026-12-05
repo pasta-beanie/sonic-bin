@@ -48,6 +48,7 @@ import numpy as np
 from ..engine.harmony import CYCLE, HOME_HZ, QUALITIES, Harmony
 from ..evo.organism import build_module
 from ..evo.population import PART_OF_VOICE
+from ..styles import ORDER, PULSES, REGISTRY
 
 ROOT = Path(__file__).resolve().parents[2]
 EVO = ROOT / "evo"
@@ -59,38 +60,11 @@ ROLE_OF_VOICE = {"kick": "pulse", **PART_OF_VOICE}
 SLOTS = {"pulse": ("pulse", "pulse2"), "bass": ("bass",), "harmony": ("harm", "harm2"), "melody": ("mel", "mel2"),
          "texture": ("tex", "tex2")}                  # 9 layers in all, whoever plays them (pulse2: chip's snare)
 # A style is how the group plays its organisms (docs/plan-four-nodes.md, stage 4), never a change
-# to an organism. Every value can be changed in config.toml [nodes.styles.<name>] (open taste calls).
-#   bpm, start_bpm   the tempo range the tempo rule keeps to, and where a switch to the style starts
-#   busy             notes per second the whole group stays between (motion and the tempo rule)
-#   chord_s          how long a chord holds before a GOOD score earns the change (None: [nodes] chord_s)
-#   weights          what the melodic score leans on
-#   pulse            "own" (the donor's pattern), "four" (kick on every beat, snare on 2 and 4),
-#                    "heartbeat" (a soft kick on 1 and 3)
-#   gains_db, activity, length   per role: level, how many notes (x), how long they ring (x)
-#   waves            per role: the wave pitched notes are played on (else the organism's own)
-#   bounce           bass notes alternate octaves
-STYLES = {
-    "idm": {"bpm": (120.0, 170.0), "start_bpm": None, "chord_s": None, "pulse": "own",
-            "weights": {"fit": 1.0, "motion": 1.0, "figures": 1.5, "pulse": 1.5},   # leans on rhythm and figures
-            "busy": (9.0, 16.0),       # (4 Dec, with 2-bar rests: 10 random groups, motion held neutral,
-                                       # played 9-16 in the middle half of their bars)
-            "gains_db": {}, "activity": {}, "length": {}, "waves": {}, "bounce": False},
-    "ambient": {"bpm": (60.0, 84.0), "start_bpm": 72.0, "chord_s": 480.0, "pulse": "heartbeat",
-                "weights": {"fit": 2.0, "motion": 1.5, "figures": 0.5, "pulse": 0.25},  # chord fit, long smooth lines
-                "busy": (2.0, 6.0),
-                "gains_db": {"pulse": -10.0, "harmony": 3.0, "texture": -4.0},
-                "activity": {"bass": 0.5, "melody": 0.45, "texture": 0.3},
-                "length": {"bass": 3.0, "melody": 4.0, "texture": 2.0},
-                "waves": {"melody": "sine", "bass": "triangle"}, "bounce": False},
-    "chip": {"bpm": (120.0, 160.0), "start_bpm": 140.0, "chord_s": 120.0, "pulse": "four",
-             "weights": {"fit": 1.5, "motion": 0.5, "figures": 2.0, "pulse": 1.0},   # catchy figures, clear fit
-             "busy": (10.0, 20.0),
-             "gains_db": {"harmony": -4.0, "texture": -3.0},
-             "activity": {"melody": 1.3, "texture": 0.7},
-             "length": {"melody": 0.7, "bass": 0.8},
-             "waves": {"melody": "pulse", "bass": "square"}, "bounce": True},
-}
-STYLE_ORDER = ("idm", "ambient", "chip")             # the habitat's Y key cycles them (config.toml
+# to an organism: five parts (palette, harmony, rhythm, arc, space), one file per style in
+# sonic_bin/styles/ (base.py says what each part holds). STYLES is the flat view config.toml's
+# [nodes.styles.<name>] tables (IDEAS 41-43) and the tests use; the group plays the Style objects.
+STYLES = {name: st.block() for name, st in REGISTRY.items()}
+STYLE_ORDER = ORDER                                  # the habitat's Y key cycles them (config.toml
                                                      # [nodes] styles_on picks which: chip only, 4 Dec)
 STYLE_POPS = EVO / "styles"                          # each style's own population (sonic_bin/nodes/evolution.py)
 
@@ -108,6 +82,12 @@ def style_blocks(overrides: dict | None = None) -> dict:
         out[name] = st
     return out
 
+
+def style_objects(overrides: dict | None = None) -> dict:
+    """{name: Style}, as the group plays them: style_blocks() laid over each registered style
+    (so config.toml, and a test that changes STYLES, change the style that plays)."""
+    return {name: REGISTRY[name].from_block(block) for name, block in style_blocks(overrides).items()}
+
 # the scale each chord quality implies (just intonation), for bass and melody
 SCALES = {
     "major": (1.0, 9 / 8, 5 / 4, 4 / 3, 3 / 2, 5 / 3, 15 / 8),
@@ -116,9 +96,18 @@ SCALES = {
     "seventh": (1.0, 9 / 8, 5 / 4, 4 / 3, 3 / 2, 5 / 3, 7 / 4),
     "minor7": (1.0, 9 / 8, 6 / 5, 4 / 3, 3 / 2, 5 / 3, 9 / 5),
     "add9": (1.0, 9 / 8, 5 / 4, 4 / 3, 3 / 2, 5 / 3, 15 / 8),
+    "maj7": (1.0, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 15 / 8),          # lydian-ish, the fourth left out
+    "sus2": (1.0, 9 / 8, 4 / 3, 3 / 2, 5 / 3),                  # no third: neither major nor minor
+    "m9": (1.0, 9 / 8, 6 / 5, 4 / 3, 3 / 2, 5 / 3, 9 / 5),     # dorian
 }
+# colours a style may play the engine's chords as (Style.harmony.colours); the engine's six-chord
+# cycle itself only ever draws from QUALITIES, so adding here changes no style that doesn't ask
+COLOURS = {**QUALITIES,
+           "maj7": (1.0, 5 / 4, 3 / 2, 15 / 8),
+           "sus2": (1.0, 9 / 8, 3 / 2, 2.0),
+           "m9": (1.0, 9 / 8, 6 / 5, 3 / 2)}
 # the chord's own tones within one octave, for harmony
-CHORD_TONES = {q: tuple(sorted({r for r in rs if r < 2.0})) for q, rs in QUALITIES.items()}
+CHORD_TONES = {q: tuple(sorted({r for r in rs if r < 2.0})) for q, rs in COLOURS.items()}
 # each role's register: where its lowest note (degree 0) sits, in Hz. A donor keeps the octave
 # closest to where it was bred, inside this window, so the nodes never crowd one another.
 ROLE_RANGE = {"pulse": (45.0, 90.0), "bass": (50.0, 110.0), "harmony": (110.0, 220.0), "melody": (330.0, 1320.0)}
@@ -164,9 +153,11 @@ def role_layers(g: dict, role: str) -> list[dict]:
     return sorted(mine, key=lambda L: -float(L.get("level", 0.2)))[:len(SLOTS[role])]
 
 
-def chord_hz(harmony: Harmony, i: int, role: str, base_hz: float, degree: int) -> float:
-    """The pitch of `degree` on chord i, for a layer of `role` whose donor sat at base_hz."""
+def chord_hz(harmony: Harmony, i: int, role: str, base_hz: float, degree: int, colours=None) -> float:
+    """The pitch of `degree` on chord i, for a layer of `role` whose donor sat at base_hz
+    (colours: the style's chord colours, Style.harmony.colours)."""
     centre, q = harmony.chords[i % CYCLE]
+    q = colours.get(q, q) if colours else q
     rs = CHORD_TONES[q] if role == "harmony" else SCALES[q]
     k = round(math.log2(base_hz / centre))              # the donor's register, on this chord ...
     lo, hi = ROLE_RANGE.get(role, (20.0, 20000.0))
@@ -177,10 +168,11 @@ def chord_hz(harmony: Harmony, i: int, role: str, base_hz: float, degree: int) -
     return centre * 2.0 ** k * rs[degree % len(rs)] * 2.0 ** (degree // len(rs))
 
 
-def is_chord_tone(hz: float, harmony: Harmony, i: int) -> bool:
+def is_chord_tone(hz: float, harmony: Harmony, i: int, colours=None) -> bool:
     centre, q = harmony.chords[i % CYCLE]
+    q = colours.get(q, q) if colours else q
     x = math.log2(hz / centre) % 1.0
-    return any(min(abs(x - math.log2(r) % 1.0), 1.0 - abs(x - math.log2(r) % 1.0)) < 0.01 for r in QUALITIES[q])
+    return any(min(abs(x - math.log2(r) % 1.0), 1.0 - abs(x - math.log2(r) % 1.0)) < 0.01 for r in COLOURS[q])
 
 
 # --- stage 2: the melodic score --------------------------------------------------------
@@ -264,8 +256,8 @@ def threshold(age_s: float, chord_s: float) -> float:
 # --- the nodes ---------------------------------------------------------------------------
 def node_genome(g: dict, role: str, bpm: float, steps: int, gain_db: float, pulse: str = "own") -> dict:
     """The donor's layers of one role, renamed to the role's slots, as a genome of their own.
-    The pulse plays its loudest kick; pulse = "four" or "heartbeat" (a style) sets its pattern,
-    and "four" adds a snare on 2 and 4."""
+    The pulse plays its loudest kick, as the style's pulse kind has it (styles/base.py PULSES:
+    "own", "four" adds a snare on 2 and 4, "heartbeat" ...)."""
     mine = role_layers(g, role)
     if not mine:
         raise ValueError(f"{g.get('id', '?')} has no {role} layer")
@@ -279,14 +271,9 @@ def node_genome(g: dict, role: str, bpm: float, steps: int, gain_db: float, puls
         if role == "harmony":                           # voice v sounds chord tone v (root, third, fifth ...)
             L["degrees"] = list(range(len(L.get("degrees") or [0])))
         layers.append(L)
-    beat = max(1, steps // 4)
-    if role == "pulse" and pulse == "four":
-        layers[0]["pattern"] = {"kind": "every", "n": beat, "offset": 0}
-        layers.append({"name": SLOTS["pulse"][1], "voice": "noise", "level": min(0.6, 0.16 * 10.0 ** (gain_db / 20.0)),
-                       "length_ms": 70.0, "band": [1800, 7000], "pan": 0.0,
-                       "pattern": {"kind": "every", "n": 2 * beat, "offset": beat}})
-    elif role == "pulse" and pulse == "heartbeat":
-        layers[0]["pattern"] = {"kind": "every", "n": 2 * beat, "offset": 0}
+    if role == "pulse":                                 # the style's pulse kind (sonic_bin/styles/base.py PULSES)
+        kind = PULSES.get(pulse, PULSES["own"])        # an unknown kind (a typo in config.toml) plays its own
+        layers = kind(layers, max(1, steps // 4), lambda x: min(0.6, x * 10.0 ** (gain_db / 20.0)))
     return {"id": str(g.get("id", "node")), "seed": int(g.get("seed", 1)), "bpm": bpm, "steps": steps,
             "tuning": {"system": "just", "root_hz": 110.0, "ratios": [1.0]},
             "structure": {"cut_per_bar": 0.0, "cut_steps": [1, 2], "drift_cents": 0.0,
@@ -308,12 +295,12 @@ class Node:
         self.level0 = [float(L["level"]) for L in self.layers]
 
     def set_knob(self, view, k: float) -> None:
-        st = view.group.style
-        db = KNOB_DB * k + st["gains_db"].get(self.role, 0.0)
+        pal = view.group.style.palette
+        db = KNOB_DB * k + pal.gains_db.get(self.role, 0.0)
         for L, lv in zip(self.layers, self.level0):
             L["level"] = lv * 10.0 ** (db / 20.0)
-        view.fx["activity"] = KNOB_ACTIVITY ** k * st["activity"].get(self.role, 1.0)
-        view.fx["length"] = st["length"].get(self.role, 1.0)
+        view.fx["activity"] = KNOB_ACTIVITY ** k * pal.activity.get(self.role, 1.0)
+        view.fx["length"] = pal.length.get(self.role, 1.0)
 
 
 class NodeView:
@@ -338,27 +325,49 @@ class NodeView:
 
     def noise(self, layer, *a, **k):
         self.group.busy[self.node.role] += 1
+        v = self.group.style.palette.voice(self.node.role, "noise")
+        if v is not None and v.get("voice") == "bed":       # a slow-breathing noise bed instead of a burst
+            ms = self._held(k, v)
+            k = {**k, "ms": ms, "ramp": self._p.ms(min(ms / 2.5, v.get("ramp_ms", 1500.0))),
+                 "band": tuple(v.get("band", k.get("band") or (300.0, 2500.0))),
+                 "amp": k.get("amp", 0.3) * v.get("gain", 1.0)}
         return self._p.noise(layer, *a, **k)
+
+    def _held(self, k: dict, v: dict) -> float:
+        """How long a note of the style's voice holds, ms: the organism's own, stretched, at least min_ms."""
+        return max(float(k.get("ms") or 100.0) * v.get("stretch", 1.0), v.get("min_ms", 0.0))
+
+    def _voiced(self, layer, hz, k: dict, v: dict):
+        """Play a note on the style's own voice (Palette.voices): the organism's pitch, timing, pan, level."""
+        arc = self.group.arc() if self.group.style.arc.bright else None
+        common = {"ms": self._held(k, v), "amp": k.get("amp", 0.3) * v.get("gain", 1.0), "pan": k.get("pan", 0.0),
+                  "delay": k.get("delay", 0), "offset": k.get("offset", 0)}
+        if v["voice"] == "bell":
+            return self._p.bell(layer, hz, decay_ms=v.get("decay_ms", 0.0), **common)
+        bright = v.get("bright", 0.5) + (self.group.style.arc.bright * arc if arc is not None else 0.0)
+        return self._p.pad(layer, hz, wave=v.get("wave", "saw"), attack_ms=v.get("attack_ms", 1500.0),
+                           release_ms=v.get("release_ms", 2500.0), detune_cents=v.get("detune_cents", 7.0),
+                           copies=v.get("copies", 3), bright=min(1.0, max(0.0, bright)), **common)
 
     def train(self, layer, *a, **k):
         self.group.busy[self.node.role] += 1
         return self._p.train(layer, *a, **k)
 
     def blip(self, layer, hz, *a, **k):
-        w = self.group.style["waves"].get(self.node.role)
-        if w in ("sine", "square", "pulse"):
-            k["wave"], k["duty"] = w, 0.25 if w == "pulse" else 0.5
+        v = self.group.style.palette.voice(self.node.role, "blip")
+        if v is not None and not a:
+            self.group.note(self, layer, hz, k.get("delay", 0))
+            return self._voiced(layer, hz, k, v)
+        self.group.style.palette.blip(self.node.role, k)
         self.group.note(self, layer, hz, k.get("delay", 0))
         return self._p.blip(layer, hz, *a, **k)
 
     def chip(self, layer, hz, *a, **k):
-        st = self.group.style
-        w = st["waves"].get(self.node.role)
-        if w and w != "sine":
-            k["wave"] = w
-        if st["bounce"] and self.node.role == "bass":
-            self.state.bounce = not getattr(self.state, "bounce", True)
-            hz *= 2.0 if self.state.bounce else 1.0
+        v = self.group.style.palette.voice(self.node.role, "chip")
+        if v is not None and not a:
+            self.group.note(self, layer, hz, k.get("delay", 0))
+            return self._voiced(layer, hz, k, v)
+        hz = self.group.style.palette.chip(self.node.role, hz, k, self.state)
         self.group.note(self, layer, hz, k.get("delay", 0))
         return self._p.chip(layer, hz, *a, **k)
 
@@ -380,7 +389,7 @@ class Group:
         self.next_style = None                          # asked for (the window's Y key): starts on a 4-bar line
         self.pending = None                             # a saved combination (L), built by the main thread: next 4-bar line
         self.combo = None                               # the last combination saved or loaded, for the window
-        self.chord_s = self.style["chord_s"] or spec.chord_s
+        self.chord_s = self.style.harmony.chord_s or spec.chord_s
         self.chord_i, self.chord_at = 0, 0
         self.score, self.parts, self.thr = 0.0, {}, 1.0
         self.notes: list = []
@@ -411,7 +420,7 @@ class Group:
         self.slot_index = {name: p._inst.layer(name).index for r in ROLES for name in SLOTS[r]}
         self.view: dict = {}
         for r in ROLES:
-            self._arrive(r, spec.donors[r], spec.pulse_node(spec.donors[r], self.style["pulse"]) if r == "pulse" else None)
+            self._arrive(r, spec.donors[r], spec.pulse_node(spec.donors[r], *spec.pulse_of(self.style_name)) if r == "pulse" else None)
 
     # --- who plays -------------------------------------------------------------------
     def _arrive(self, r: str, gid: str, node=None, info=None) -> None:
@@ -475,10 +484,11 @@ class Group:
         if r in ("bass", "melody"):
             at = self.p.step + delay / self.p.step_samples
             self.notes.append((at, r, layer, 12.0 * math.log2(hz / HOME_HZ),
-                               is_chord_tone(hz, self.spec.harmony, self.chord_i)))
+                               is_chord_tone(hz, self.spec.harmony, self.chord_i, self.style.harmony.colours)))
 
     def tune(self, view, L, degree: int) -> float:
-        return chord_hz(self.spec.harmony, self.chord_i, view.node.role, view.node.base[L["name"]], degree)
+        return chord_hz(self.spec.harmony, self.chord_i, view.node.role, view.node.base[L["name"]], degree,
+                        self.style.harmony.colours)
 
     # --- once a bar ---------------------------------------------------------------------
     def bar(self) -> None:
@@ -489,7 +499,7 @@ class Group:
             start = p.step - SCORE_BARS * steps
             self.notes = [n for n in self.notes if n[0] >= start]
             self.score, self.parts = melodic_score([n for n in self.notes if n[0] < p.step], steps, start,
-                                                   self.style["weights"])
+                                                   self.style.harmony.weights)
         if p.bar % 4 == 0 and p.bar > 0 and self.pending is not None:
             self._load_combo(self.pending)              # a 4-bar line: a saved combination ...
         elif p.bar % 4 == 0 and self.next_style and p.bar > 0:
@@ -498,6 +508,7 @@ class Group:
         if p.bar % 4 == 0:                              # ... the chord, the tempo
             if p.bar == 0:
                 p._engine.events.emit((p.now, "style", self.style_name))     # for TouchDesigner
+                self._space()
                 self._chord(p)
             elif self.score >= self.thr:
                 self.chord_i = (self.chord_i + 1) % CYCLE
@@ -542,15 +553,16 @@ class Group:
         if name == self.style_name or name not in self.spec.styles:
             return
         self.style_name, self.style = name, self.spec.styles[name]
-        self.chord_s = self.style["chord_s"] or self.spec.chord_s
-        lo, hi = self.style["bpm"]
+        self.chord_s = self.style.harmony.chord_s or self.spec.chord_s
+        lo, hi = self.style.rhythm.bpm
         bpm = p._engine.transport.bpm
-        p.set_bpm(self.style["start_bpm"] or min(hi, max(lo, bpm)))
-        self._arrive("pulse", self.nodes["pulse"].gid, self.spec.pulse_node(self.nodes["pulse"].gid, self.style["pulse"]))
+        p.set_bpm(self.style.rhythm.start_bpm or min(hi, max(lo, bpm)))
+        self._arrive("pulse", self.nodes["pulse"].gid, self.spec.pulse_node(self.nodes["pulse"].gid, *self.spec.pulse_of(name)))
         for r in NODES:
             if self.playing[r]:
                 self.nodes[r].set_knob(self.views[r], self.knob[r])
         self.busy_window = []                           # the tempo rule starts listening afresh
+        self._space()
         p._engine.events.emit((p.now, "style", name))
 
     def _load_combo(self, c: dict) -> None:
@@ -570,17 +582,27 @@ class Group:
         style = c["style"] if c["style"] in self.spec.styles else self.style_name
         pulse = c.get("pulse")
         if pulse and pulse != self.nodes["pulse"].gid:
-            self._arrive("pulse", pulse, self.spec.pulse_node(pulse, self.spec.styles[style]["pulse"]))
+            self._arrive("pulse", pulse, self.spec.pulse_node(pulse, *self.spec.pulse_of(style)))
         if style != self.style_name:
             self._set_style(style)
         self.next_style = None
         if c.get("bpm"):
-            lo, hi = self.style["bpm"]
+            lo, hi = self.style.rhythm.bpm
             p.set_bpm(min(hi, max(lo, float(c["bpm"]))))
         self.chord_i, self.chord_at, self.thr = int(c.get("chord", 0)) % CYCLE, p.now, 1.0
         self._chord(p)
         self.combo = c.get("name")
         p._engine.events.emit((p.now, "combo", c.get("name"), style))
+
+    def _space(self) -> None:
+        """The style's room around the group (phase 8's delay and reverb, when it plays)."""
+        d = getattr(self.p._engine, "depth", None)
+        if d is not None and hasattr(d, "set_space"):
+            d.set_space(self.style.space.depth)
+
+    def arc(self) -> float | None:
+        """Where the style's slow energy curve is now (-1..1), or None if the style has none."""
+        return self.style.arc.at(self.p.now / self.p.sr, self.spec.seed)
 
     def _chord(self, p) -> None:
         self.chords = (self.chords + [(p.now, self.chord_i)])[-12:]
@@ -607,6 +629,7 @@ class Group:
             return
         even = 1.0 / len(NODES)
         m = self.motion["blend"]
+        arc = self.arc()
         lived = None                                    # lived its life out, and its rest is over
         for r in NODES:
             self.age[r] += 1
@@ -622,9 +645,15 @@ class Group:
                 else:
                     self.playing[r], self.since[r] = True, 0
             if self.playing[r]:                         # fresh: fuller; tired: softer, sparser
-                self.knob[r] = max(-1.0, min(1.0, (self.energy[r] - 0.5) + self.wiring[r] * (0.5 - m)))
+                k = (self.energy[r] - 0.5) + self.wiring[r] * (0.5 - m)
+                if arc is not None:                     # the style's slow swell: fuller at its height
+                    k += self.style.arc.depth * arc
+                self.knob[r] = max(-1.0, min(1.0, k))
                 self.nodes[r].set_knob(self.views[r], self.knob[r])
             self.recent[r] = (self.recent[r] + [self.energy[r]])[-2 * DEPLETED_BARS:]
+        if arc is not None and self.style.arc.pulse and "pulse" in self.nodes:   # the pulse rises with the swell
+            k = max(-1.0, min(1.0, self.style.arc.pulse_bias + self.style.arc.pulse * arc))
+            self.nodes["pulse"].set_knob(self.views["pulse"], k)
         r = self.depleted()                             # one newcomer a bar, on the bar line; the others play on
         if not (r and self._swap(r, "depleted")) and lived:
             if not self._swap(lived, "lifespan"):
@@ -654,7 +683,7 @@ class Group:
     def _motion(self, bar_s: float) -> None:
         """The group's motion: its note activity (0 = sparse, 1 = busy, by the style), blended
         with the picture's motion as far as TouchDesigner is linked and the loop is on."""
-        lo, hi = self.style["busy"]
+        lo, hi = self.style.rhythm.busy
         rate = (self.busy_window[-1] if self.busy_window else 0) / bar_s
         a = max(0.0, min(1.0, (rate - lo) / (hi - lo)))
         mo = self.motion
@@ -672,8 +701,8 @@ class Group:
         p = self.p
         bar_s = 60.0 * p._inst.beats_per_bar / p._engine.transport.bpm
         rate = sum(self.busy_window) / (len(self.busy_window) * bar_s)
-        lo, hi = self.style["busy"]
-        blo, bhi = self.style["bpm"]
+        lo, hi = self.style.rhythm.busy
+        blo, bhi = self.style.rhythm.bpm
         bpm = p._engine.transport.bpm
         if rate > hi and bpm > blo:
             p.set_bpm(max(blo, bpm - TEMPO_STEP))
@@ -698,7 +727,7 @@ class Group:
             "rate": round(self.rate, 3), "life_range": list(LIFE_BARS), "breeder": self.breeder,
             "breeder_note": self.breeder_note, "breeder_warn": self.breeder_warn,
             "style": self.style_name, "styles": list(self.spec.order), "next_style": self.next_style,
-            "tempo_range": list(self.style["bpm"]),
+            "tempo_range": list(self.style.rhythm.bpm),
             "combo": self.combo, "pending": (self.pending or {}).get("name"),
             "motion": {k: round(v, 3) for k, v in self.motion.items()},
             "chord": [self.chord_i, self.spec.harmony.name(self.chord_i), self.spec.harmony.chords[self.chord_i % CYCLE][1]],
@@ -755,13 +784,13 @@ def build_group(donors: dict, style: str = "idm", gains_db: dict | None = None, 
                 g = genomes[(r, gid)] = load_genome(gid)
                 if not role_layers(g, r):
                     raise ValueError(f"{gid} has no {r} layer")
-    blocks = style_blocks(styles)
+    blocks = style_objects(styles)
     if style not in blocks:
         raise ValueError(f"no style {style!r} (styles: {', '.join(blocks)})")
-    lo, hi = blocks[style]["bpm"]
+    lo, hi = blocks[style].rhythm.bpm
     clock = genomes[("pulse", donors["pulse"])]
     spec = Spec(donors=dict(donors), style=style, chord_s=float(chord_s), seed=int(seed), balance=balance,
-                styles=blocks, order=tuple(order or STYLE_ORDER), bpm=blocks[style]["start_bpm"] or min(hi, max(lo, float(clock["bpm"]))),
+                styles=blocks, order=tuple(order or STYLE_ORDER), bpm=blocks[style].rhythm.start_bpm or min(hi, max(lo, float(clock["bpm"]))),
                 steps=int(clock.get("steps", 16)),
                 harmony=Harmony(np.random.default_rng(int(seed)), float(chord_s), float(chord_s)),
                 rate=float(rate), candidates={r: _rotation(donors[r], candidates.get(r, [])) for r in ROLES})
@@ -778,24 +807,29 @@ def build_group(donors: dict, style: str = "idm", gains_db: dict | None = None, 
     spec.make_node = make_node
     pulses = {}
 
-    def pulse_node(gid, kind):
-        """The pulse donor's node as a style plays it (its own pattern, four on the floor, a heartbeat)."""
-        if (gid, kind) not in pulses:
-            pulses[(gid, kind)] = Node("pulse", gid, genomes.get(("pulse", gid)) or load_genome(gid), spec.bpm, spec.steps,
-                                       float(gains_db.get("pulse", 0.0)) + blocks_gain(kind), tune, kind)
-        return pulses[(gid, kind)]
-
-    def blocks_gain(kind):
-        return next((st["gains_db"].get("pulse", 0.0) for st in blocks.values() if st["pulse"] == kind), 0.0)
+    def pulse_node(gid, kind, gain=None):
+        """The pulse donor's node playing pulse `kind` (the donor's own pattern, four on the floor, a
+        heartbeat ...) at a style's pulse level (None: the first style's that plays that kind)."""
+        g0 = first_gain.get(kind, 0.0)
+        gain = g0 if gain is None else gain
+        key = (gid, kind) if gain == g0 else (gid, kind, gain)   # (id, kind) as always; another level: its own
+        if key not in pulses:
+            pulses[key] = Node("pulse", gid, genomes.get(("pulse", gid)) or load_genome(gid), spec.bpm, spec.steps,
+                               float(gains_db.get("pulse", 0.0)) + gain, tune, kind)
+        return pulses[key]
+    first_gain = {}
+    for st in blocks.values():                          # each kind's level: the first style's that plays it
+        first_gain.setdefault(st.rhythm.pulse, st.palette.gains_db.get("pulse", 0.0))
     spec.pulse_node = pulse_node
-    spec._pulse_cache = pulses                          # (id, kind) -> Node: built off the audio thread
+    spec.pulse_of = lambda name: (blocks[name].rhythm.pulse, blocks[name].palette.gains_db.get("pulse", 0.0))
+    spec._pulse_cache = pulses                          # (id, kind[, level]) -> Node: built off the audio thread
     spec.new_node = lambda r, gid, g: Node(r, gid, g, spec.bpm, spec.steps, float(gains_db.get(r, 0.0)), tune)
     for r in ROLES:                                     # every candidate is built now, off the audio thread
         for gid in spec.candidates[r]:
             make_node(r, gid)
     for gid in {donors["pulse"], *spec.candidates["pulse"]}:  # and the pulse as every style plays it
         for st in blocks.values():
-            pulse_node(gid, st["pulse"])
+            pulse_node(gid, *spec.pulse_of(st.name))
 
     m = types.ModuleType("nodes")
     m.NAME = "nodes"
