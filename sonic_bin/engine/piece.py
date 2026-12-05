@@ -22,10 +22,14 @@ from pathlib import Path
 import numpy as np
 
 from ..dsp.chip import Chip
+from ..dsp.granular import PITCH_RATIOS, GranularCloud
 from ..dsp.impulses import Click, Train
 from ..dsp.noise import NoiseBurst, NoiseTables
 from ..dsp.oscillators import Blip, Tone, pan_gains
-from ..dsp.pad import Bell, Pad
+from ..dsp.drone import Drone
+from ..dsp.field import FieldBed
+from ..dsp.field import load as load_field
+from ..dsp.pad import Bell, Pad, Pluck, Wash
 
 PIECES_DIR = Path(__file__).resolve().parent.parent / "pieces"
 _load_counter = itertools.count()
@@ -256,6 +260,80 @@ class Context:
         start = self.now + int(delay)
         rng = np.random.default_rng((int(hz * 100) * 7919 + start) & 0xFFFFFFFF)
         v = Bell(start, n, L, gl, gr, ol, orr, float(hz), self.sr, a, self.ms(decay_ms) if decay_ms else 0, rng)
+        self._add(v, amp)
+        self._engine.events.emit((v.start, "freq", L.index, float(hz)))
+
+    def granular(self, layer, hz, ms=None, samples=None, steps=None, amp=0.3, pan=0.0, delay=0, offset=0,
+                 grain_ms=140.0, density_hz=28.0, scan_jitter=0.15, src_s=4.0, reverse=True, shimmer=0.6,
+                 pitch_ratios=PITCH_RATIOS, source=None):
+        """A cloud of short grains of a bell-like tone at hz (dsp/granular.py), spread across the stereo
+        field; reverse=True swells up into its end. source: a 1-D array (an external sample) to granulate
+        instead. pan tilts the whole cloud; offset is accepted for symmetry but the cloud makes its own width."""
+        L = self._inst.layer(layer)
+        gl, gr = pan_gains(pan)
+        n = self._dur(ms, samples, steps, 8000)
+        a = self._inst.level_for(hz, float(amp))
+        start = self.now + int(delay)
+        rng = np.random.default_rng((int(hz * 100) * 7919 + start) & 0xFFFFFFFF)   # its own: the piece's rng untouched
+        v = GranularCloud(start, n, L, gl, gr, float(hz), self.sr, a, grain_ms, density_hz, scan_jitter, src_s,
+                          reverse, shimmer, pitch_ratios, source, rng)
+        self._add(v, amp)
+        self._engine.events.emit((v.start, "freq", L.index, float(hz)))
+
+    # --- held voices (5 Dec, ambient): they sound until v.release(at, samples); v.level_to() swells them
+    def _rng(self, hz, start):
+        return np.random.default_rng((int(hz * 100) * 7919 + start) & 0xFFFFFFFF)   # its own: the piece's rng untouched
+
+    def drone(self, layer, hz, amp=0.3, attack_ms=8000.0, warmth=0.3, drift_cents=5.0, drift_s=60.0, delay=0,
+              level=1.0):
+        """A held low drone (dsp/drone.py), mono and centred. Returns the voice."""
+        L = self._inst.layer(layer)
+        start = self.now + int(delay)
+        a = self._inst.level_for(hz, float(amp))
+        v = Drone(start, L, 1.0, 1.0, float(hz), self.sr, a * math.sqrt(0.5), self.ms(attack_ms), warmth,
+                  drift_cents, drift_s, self._rng(hz, start), level)
+        self._add(v, amp)
+        self._engine.events.emit((v.start, "freq", L.index, float(hz)))
+        return v
+
+    def wash(self, layer, hz, amp=0.3, pan=0.0, attack_ms=6000.0, wave="saw", detune_cents=8.0, copies=3,
+             bright=0.4, lfo_s=40.0, lfo_depth=0.5, width=0.7, delay=0, level=1.0):
+        """A held, slowly evolving pad tone (dsp/pad.py Wash), wide. Returns the voice."""
+        L = self._inst.layer(layer)
+        gl, gr = pan_gains(pan)
+        start = self.now + int(delay)
+        a = self._inst.level_for(hz, float(amp))
+        v = Wash(start, L, gl, gr, float(hz), self.sr, a, wave, self.ms(attack_ms), detune_cents, copies, bright,
+                 lfo_s, lfo_depth, width, self._rng(hz, start), level)
+        self._add(v, amp)
+        self._engine.events.emit((v.start, "freq", L.index, float(hz)))
+        return v
+
+    def field(self, layer, name, amp=0.3, band=(200.0, 5000.0), attack_ms=8000.0, warmth=0.3, delay=0, level=1.0):
+        """A held field-recording bed (dsp/field.py) from media/externals/ (loaded and cached off the
+        audio thread: call field_load(name) while building the piece). Returns the voice; silent if
+        there is no such recording."""
+        L = self._inst.layer(layer)
+        start = self.now + int(delay)
+        v = FieldBed(start, L, math.sqrt(0.5), math.sqrt(0.5), load_field(name, self.sr), self.sr, float(amp),
+                     band, self.ms(attack_ms), warmth, rng=self._rng(len(name) + 1.0, start), level=level)
+        self._add(v, amp)
+        return v
+
+    @staticmethod
+    def field_load(name: str, sr: int = 48000):
+        return load_field(name, sr)
+
+    def pluck(self, layer, hz, ms=None, samples=None, steps=None, amp=0.3, pan=0.0, delay=0, offset=0, decay_ms=0.0):
+        """A soft plucked string (dsp/pad.py Pluck)."""
+        L = self._inst.layer(layer)
+        gl, gr = pan_gains(pan)
+        ol, orr = self._offsets(offset)
+        n = self._dur(ms, samples, steps, 2500)
+        a = self._inst.level_for(hz, float(amp))
+        start = self.now + int(delay)
+        v = Pluck(start, n, L, gl, gr, ol, orr, float(hz), self.sr, a, self.ms(decay_ms) if decay_ms else 0,
+                  self._rng(hz, start))
         self._add(v, amp)
         self._engine.events.emit((v.start, "freq", L.index, float(hz)))
 

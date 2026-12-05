@@ -35,7 +35,7 @@ class FDNReverb:
         self.set(t60, damping_hz)
 
     def set(self, t60: float, damping_hz: float | None = None):
-        t60 = float(min(max(t60, 0.3), 12.0))
+        t60 = float(min(max(t60, 0.3), 16.0))
         if self.t60 is not None and abs(t60 - self.t60) < 0.01 and damping_hz is None:
             return
         self.t60 = t60

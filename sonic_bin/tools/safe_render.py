@@ -24,13 +24,15 @@ MAX_AIR_SHARE = 0.03        # energy above 10 kHz, share of all (piercing highs)
 
 
 def _limit(x: np.ndarray, sr: int, ceiling: float) -> np.ndarray:
-    """Lookahead peak limiter: the gain falls ahead of each peak, recovers over RELEASE_S."""
+    """Lookahead peak limiter: the gain glides down over LOOKAHEAD_S before each peak (a ramp,
+    not a step: a step clicks, 5 Dec), recovers over RELEASE_S."""
     L = max(1, int(LOOKAHEAD_S * sr))
     peak = np.abs(x).max(axis=1)
     need = np.minimum(1.0, ceiling / np.maximum(peak, 1e-12))
-    # the gain must already be down LOOKAHEAD before each peak: a running minimum ahead
-    padded = np.concatenate([need, np.ones(L)])
-    ahead = np.lib.stride_tricks.sliding_window_view(padded, L + 1).min(axis=1)[:len(need)]
+    # a running minimum 2L ahead, then (below) averaged over the last L+1 samples: every sample
+    # averaged at a peak already holds that peak's gain, so the gain is down by the peak, ramped
+    padded = np.concatenate([need, np.ones(2 * L)])
+    ahead = np.lib.stride_tricks.sliding_window_view(padded, 2 * L + 1).min(axis=1)[:len(need)]
     # release: the gain climbs back no faster than 1/RELEASE_S (one-pole on the way up)
     a = np.exp(-1.0 / (RELEASE_S * sr))
     g = np.empty_like(ahead)
@@ -38,6 +40,8 @@ def _limit(x: np.ndarray, sr: int, ceiling: float) -> np.ndarray:
     for i, v in enumerate(ahead):
         cur = v if v < cur else v + (cur - v) * a
         g[i] = cur
+    c = np.concatenate([[0.0], np.cumsum(np.concatenate([np.ones(L), g]))])
+    g = (c[L + 1:] - c[:-L - 1]) / (L + 1)                  # mean of g[i-L .. i] (ones before the start)
     y = x * g[:, None]
     return np.clip(y, -ceiling, ceiling)        # a last guard against rounding
 

@@ -66,6 +66,7 @@ class Engine:
         self.picture = None                     # live: TD picture motion and how far it counts (set by the app)
         self.out_full = np.zeros((max_block, 2), np.float32)
         self.depth = None                       # the room and the echo (engine/depth.py; set_depth)
+        self.depth_parts = None                 # {part: [layer index]}: the piece's parts, each sent on its own
         self.sense_bus = None                   # ... and the organism-only master chain its sensors hear
         self.cyber_rings = None                 # live: shared-memory rings read by the control process
         self.inline_control_s = 0.0             # offline: time spent computing control ticks inline
@@ -116,7 +117,7 @@ class Engine:
         mix = self.mix[:n]
         mix.fill(0.0)
         cy = self.cyber
-        per_layer = cy is not None or self.layer_meter is not None
+        per_layer = cy is not None or self.layer_meter is not None or self.depth_parts is not None
         nl = min(16, max(1, len(self.piece.layers))) if (per_layer and self.piece is not None) else 16
         if per_layer:
             self.layer_buf[:nl, :n].fill(0.0)
@@ -143,7 +144,10 @@ class Engine:
             if cg is not None:
                 mix *= cg[:, None]
             heard = self.sense_bus.process(mix, bstart, cuts=False)    # runs every block, in step with the main bus
-            out = self.bus.process(self.depth.process(mix, bstart, n, self.playing, cg), bstart, cuts=False)
+            parts = None
+            if self.depth_parts is not None:
+                parts = {k: self.layer_buf[ix, :n].sum(axis=0) for k, ix in self.depth_parts.items() if ix}
+            out = self.bus.process(self.depth.process(mix, bstart, n, self.playing, cg, parts), bstart, cuts=False)
         else:
             out = heard = self.bus.process(mix, bstart)
         if self.ears_tap is not None:
@@ -259,6 +263,16 @@ class Engine:
             self.layer_meter = LayerMeter(self.sr)
         else:
             self.layer_meter = None
+        dp = getattr(inst.module, "DEPTH_PARTS", None)     # layer -> part (drone, pad ...): each its own sends
+        if dp:
+            ix = {}
+            for name, part in dp.items():
+                lay = inst.layer(name)
+                if lay.index < 16:
+                    ix.setdefault(part, []).append(lay.index)
+            self.depth_parts = ix
+        else:
+            self.depth_parts = None
         if keep_bar is None and self.depth is not None and hasattr(self.depth, "set_space"):
             self.depth.set_space({})            # a new piece starts in the configured room (a style sets its own)
         self.events.emit((at, "piece", inst.name, inst.seed, inst.bpm))
@@ -427,7 +441,7 @@ class Engine:
         bend = bstart + n
         s1, s2 = self.s1, self.s2
         keep = []
-        per_layer = self.cyber is not None or self.layer_meter is not None
+        per_layer = self.cyber is not None or self.layer_meter is not None or self.depth_parts is not None
         lb = self.layer_buf
         for v in self.voices:
             mix = lb[v.layer.index, :n] if per_layer and v.layer.index < 16 else mix_all
@@ -447,6 +461,9 @@ class Engine:
                 hi = min(n, v.length - t0)
                 if hi > lo:
                     m = hi - lo
+                    if getattr(v, "stereo", False):     # a voice with its own stereo field (dsp/granular.py)
+                        v.render_stereo(mix[lo:hi], t0 + lo, m, g, s1, s2)
+                        continue
                     v.render(s1, t0 + lo, m, s2)
                     seg = s1[:m]
                     if v.gl:

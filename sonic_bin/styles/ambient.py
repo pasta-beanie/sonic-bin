@@ -6,7 +6,7 @@ dark and warm (median brightness ~265 Hz), slow onsets (~0.6 a second), almost n
 of ~13 LU over the whole track. The 3 Dec block is kept as ambient_v0 to compare.
 
   Palette   bass on a warm sine drone, melody on glassy bells, harmony and any held notes on
-            detuned saw pads with slow attacks, texture's noise as a slow-breathing bed
+            detuned saw pads with slow attacks, texture's noise as reversed granular clouds
   Harmony   the engine's chords, each played open (major -> maj7, minor -> m9 ...); a good score
             earns a change after ~16 s, so in practice every ~30 s (since 5 Dec; was 125 s), a better one sooner
   Rhythm    60-80 bpm, few notes; no pulse heard (since 5 Dec: a soundscape, not a song)
@@ -14,7 +14,7 @@ of ~13 LU over the whole track. The 3 Dec block is kept as ambient_v0 to compare
             every 2-5 minutes and are never quite the same twice; it starts low
   Build     the drone and the texture open, then harmony and melody come in (bars 3 and 6; 10 and
             21 s at 70 bpm), each fading in over 3 bars
-  Space     an 8 s reverb most of everything goes into, a long dark delay
+  Space     an 8 s reverb most of everything goes into, an asymmetric echo feeding it
 """
 from __future__ import annotations
 
@@ -65,8 +65,11 @@ STYLE = Style(
             "harmony": {"voice": "pad", "wave": "saw", "copies": 3, "detune_cents": 9.0, "attack_ms": 2500.0,
                         "release_ms": 4000.0, "min_ms": 7000.0, "stretch": 2.0, "bright": 0.3, "gain": 0.6},
             "melody": {"voice": "bell", "min_ms": 4000.0, "decay_ms": 1500.0, "gain": 0.7},
-            "texture": {"voice": "bed", "on": ("noise", "click", "train"), "band": (250.0, 1800.0),
-                        "min_ms": 3000.0, "stretch": 3.0, "ramp_ms": 1500.0, "gain": 0.35},
+            # texture (5 Dec, granular): its noise plays reversed grain clouds on a chord tone, one at a
+            # time, swelling into their end (dsp/granular.py); its clicks and trains, softened
+            "texture": {"voice": "granular", "on": ("noise", "click", "train"), "reverse": True,
+                        "grain_ms": 140.0, "density_hz": 24.0, "shimmer": 0.3, "min_ms": 7000.0,
+                        "stretch": 3.0, "gap": 0.75, "gain": 1.2},
         }),
     harmony=Harmony(chord_s=16.0,   # was 125; 16 gives a change every ~30 s at ambient's scores (~0.5): a 60 s clip heard one chord ("boring", Ben, 5 Dec)
                     colours={"major": "maj7", "minor": "m9", "sus4": "sus2", "seventh": "add9",
@@ -78,7 +81,10 @@ STYLE = Style(
               # ("too quiet at first", Ben), then the pad and last the melody, each fading in over
               # ~10 s; full by ~31 s
               enter={"texture": 0, "bass": 0, "harmony": 3, "melody": 6}, fade_bars=3),
-    space=Space(depth={"reverb_seconds": 8.0, "delay_beats": 1.5, "delay_feedback": 0.55,
+    # echo then room (5 Dec, granular): an asymmetric echo (~320 / 480 ms at 70 bpm), no ping-pong,
+    # half of it going on into the reverb
+    space=Space(depth={"reverb_seconds": 8.0, "delay_beats": (0.373, 0.56), "delay_feedback": 0.55,
+                       "delay_pingpong": False, "delay_to_reverb": 0.5,
                        "reverb_send": {"events": 0.6, "pulse": 0.6, "texture": 0.8},
                        "delay_send": {"events": 0.3, "pulse": 0.4, "texture": 0.4},
                        "delay_db": -3.0, "reverb_db": 0.0}),

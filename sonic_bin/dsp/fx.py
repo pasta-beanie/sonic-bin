@@ -39,11 +39,19 @@ class FeedbackDelay:
     def _delay_now(self) -> float:
         return self.d0 + (self.d1 - self.d0) * min(1.0, self.ramp / self.GLIDE)
 
+    def _clamp(self, t) -> float:
+        return float(min(max(t, 0.02), (self.N - 4096) / self.sr))
+
     def set(self, time=None, feedback=None, mix=None):
+        """time: seconds, or (left, right) seconds for an asymmetric echo (5 Dec, granular clouds)."""
         if time is not None:
-            self.time = float(min(max(time, 0.02), (self.N - 4096) / self.sr))
-            d = self._samples(self.time)
-            if abs(d - self.d1) > 1e-9:
+            if isinstance(time, (tuple, list, np.ndarray)):
+                self.time = tuple(self._clamp(t) for t in time[:2])
+                d = np.array([self._samples(t) for t in self.time])
+            else:
+                self.time = self._clamp(time)
+                d = self._samples(self.time)
+            if np.any(np.abs(np.asarray(d) - np.asarray(self.d1)) > 1e-9):
                 self.d0, self.d1, self.ramp = self._delay_now(), d, 0
         if feedback is not None:
             self.feedback = float(min(max(feedback, 0.0), 0.85))     # hard cap, never 1
@@ -58,19 +66,38 @@ class FeedbackDelay:
             return
         c = 0
         N = self.N
+        if self.ramp >= self.GLIDE and isinstance(self.d0, np.ndarray) and not isinstance(self.d1, np.ndarray):
+            self.d0 = self.d1                  # back to one time for both sides: the glide is over
+        two = isinstance(self.d0, np.ndarray) or isinstance(self.d1, np.ndarray)
         while c < n:
             # every read must land on samples written before this chunk (and its +1 neighbour)
-            m = min(n - c, max(1, int(min(self._delay_now(), self.d1)) - 1))
-            i = np.arange(m)
-            if self.ramp >= self.GLIDE:
-                D = np.full(m, self.d1)
-            else:
-                D = self.d0 + (self.d1 - self.d0) * np.minimum(1.0, (self.ramp + i) / self.GLIDE)
-            pos = self.w + i - D
-            i0 = np.floor(pos)
-            frac = pos - i0
-            i0 = i0.astype(np.int64) % N
-            d = self.buf[:, i0] * (1 - frac) + self.buf[:, (i0 + 1) % N] * frac
+            i = np.arange(n - c)
+            if not two:
+                m = min(n - c, max(1, int(min(self._delay_now(), self.d1)) - 1))
+                i = i[:m]
+                if self.ramp >= self.GLIDE:
+                    D = np.full(m, self.d1)
+                else:
+                    D = self.d0 + (self.d1 - self.d0) * np.minimum(1.0, (self.ramp + i) / self.GLIDE)
+                pos = self.w + i - D
+                i0 = np.floor(pos)
+                frac = pos - i0
+                i0 = i0.astype(np.int64) % N
+                d = self.buf[:, i0] * (1 - frac) + self.buf[:, (i0 + 1) % N] * frac
+            else:                              # a time per side: D is (2, m)
+                m = min(n - c, max(1, int(min(np.min(self._delay_now()), np.min(self.d1))) - 1))
+                i = i[:m]
+                d0, d1 = np.broadcast_to(self.d0, (2,)), np.broadcast_to(self.d1, (2,))
+                if self.ramp >= self.GLIDE:
+                    D = np.repeat(d1[:, None], m, axis=1)
+                else:
+                    D = d0[:, None] + (d1 - d0)[:, None] * np.minimum(1.0, (self.ramp + i) / self.GLIDE)[None, :]
+                pos = self.w + i[None, :] - D
+                i0 = np.floor(pos)
+                frac = pos - i0
+                i0 = i0.astype(np.int64) % N
+                d = (np.take_along_axis(self.buf, i0, axis=1) * (1 - frac)
+                     + np.take_along_axis(self.buf, (i0 + 1) % N, axis=1) * frac)
             d, self.zi = signal.lfilter(self.b, self.a, d, axis=1, zi=self.zi)
             fbk = d[::-1] if self.pingpong else d
             widx = (self.w + i) % N

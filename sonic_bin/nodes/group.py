@@ -335,8 +335,24 @@ class NodeView:
             return a[:4] + (a[4] * g,) + tuple(a[5:]), k
         return a, {**k, "amp": k.get("amp", 1.0 if kind == "click" else 0.5) * g}   # train(layer, hz, ..., amp=)
 
+    def _cloud(self, kind: str, layer, a: tuple, k: dict):
+        """The style plays this unpitched note (noise, click, train) as a granular cloud on a chord tone
+        (Palette.voices "granular"), or None: as the organism plays it."""
+        v = self.group.style.palette.voice(self.node.role, kind)
+        if v is None or v.get("voice") != "granular":
+            return None
+        st = self.state
+        st.clouds = getattr(st, "clouds", 0) + 1
+        hz = 2.0 * chord_hz(self.group.spec.harmony, self.group.chord_i, "harmony", 220.0, st.clouds % 4,
+                            self.group.style.harmony.colours)
+        amp = a[0] if kind == "click" and a else k.get("amp", {"click": 1.0, "train": 0.5}.get(kind, 0.3))
+        self._voiced(layer, hz, {**k, "amp": amp}, v)
+        return True
+
     def click(self, layer, *a, **k):
         self.group.busy[self.node.role] += 1
+        if self._cloud("click", layer, a, k):
+            return None
         a, k = self._softened("click", a, k)
         return self._p.click(layer, *a, **k)
 
@@ -348,6 +364,8 @@ class NodeView:
             k = {**k, "ms": ms, "ramp": self._p.ms(min(ms / 2.5, v.get("ramp_ms", 1500.0))),
                  "band": tuple(v.get("band", k.get("band") or (300.0, 2500.0))),
                  "amp": k.get("amp", 0.3) * v.get("gain", 1.0)}
+        elif self._cloud("noise", layer, a, k):            # a reversed cloud on a chord tone
+            return None
         return self._p.noise(layer, *a, **k)
 
     def _held(self, k: dict, v: dict) -> float:
@@ -361,6 +379,18 @@ class NodeView:
                   "delay": k.get("delay", 0), "offset": k.get("offset", 0)}
         if v["voice"] == "bell":
             return self._p.bell(layer, hz, decay_ms=v.get("decay_ms", 0.0), **common)
+        if v["voice"] == "granular":
+            # one cloud at a time per layer: a new one waits until the last is `gap` of the way through
+            # its swell (CPU stays low, the mix spacious)
+            last = getattr(self.state, "cloud_at", {})
+            now = self._p.now + int(common["delay"])
+            if now - last.get(layer, -10 ** 12) < v.get("gap", 0.75) * self._p.ms(common["ms"]):
+                return None
+            self.state.cloud_at = {**last, layer: now}
+            shimmer = v.get("shimmer", 0.6) * (1.0 + self.group.style.arc.bright * arc if arc is not None else 1.0)
+            common["pan"] *= 0.5                                # the cloud has its own width: only lean it
+            return self._p.granular(layer, hz, grain_ms=v.get("grain_ms", 140.0), density_hz=v.get("density_hz", 28.0),
+                                    reverse=v.get("reverse", True), shimmer=max(0.0, shimmer), **common)
         bright = v.get("bright", 0.5) + (self.group.style.arc.bright * arc if arc is not None else 0.0)
         return self._p.pad(layer, hz, wave=v.get("wave", "saw"), attack_ms=v.get("attack_ms", 1500.0),
                            release_ms=v.get("release_ms", 2500.0), detune_cents=v.get("detune_cents", 7.0),
@@ -368,12 +398,14 @@ class NodeView:
 
     def train(self, layer, *a, **k):
         self.group.busy[self.node.role] += 1
+        if self._cloud("train", layer, a, k):
+            return None
         a, k = self._softened("train", a, k)
         return self._p.train(layer, *a, **k)
 
     def blip(self, layer, hz, *a, **k):
         v = self.group.style.palette.voice(self.node.role, "blip")
-        if v is not None and v.get("voice") in ("pad", "bell") and not a:
+        if v is not None and v.get("voice") in ("pad", "bell", "granular") and not a:
             self.group.note(self, layer, hz, k.get("delay", 0))
             return self._voiced(layer, hz, k, v)
         self.group.style.palette.blip(self.node.role, k)
@@ -382,7 +414,7 @@ class NodeView:
 
     def chip(self, layer, hz, *a, **k):
         v = self.group.style.palette.voice(self.node.role, "chip")
-        if v is not None and v.get("voice") in ("pad", "bell") and not a:
+        if v is not None and v.get("voice") in ("pad", "bell", "granular") and not a:
             self.group.note(self, layer, hz, k.get("delay", 0))
             return self._voiced(layer, hz, k, v)
         hz = self.group.style.palette.chip(self.node.role, hz, k, self.state)

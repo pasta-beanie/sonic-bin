@@ -23,3 +23,5 @@ evo/styles/
 evo/clip_ledger.json
 # this machine's private settings (the ntfy topic): the repo is public
 config.local.toml
+# field recordings for the ambient bed (other people's recordings, and big): never in the public repo
+media/externals/

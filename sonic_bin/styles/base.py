@@ -63,11 +63,11 @@ class Palette:
 
     def voice(self, role: str, kind: str) -> dict | None:
         """The voice this style plays a role's `kind` of note on (blip, chip, noise), or None: as
-        the organism plays it. A spec: {"voice": "pad"|"bell"|"bed", "on": [kinds], "min_ms": the
+        the organism plays it. A spec: {"voice": "pad"|"bell"|"bed"|"granular", "on": [kinds], "min_ms": the
         shortest it holds, "stretch": x its length, ...the voice's own settings}. The organism's
         pitch, timing and level stay its own; only the instrument changes."""
         v = self.voices.get(role)
-        if v is None or v.get("voice") not in ("pad", "bell", "bed") and "gain" not in v:
+        if v is None or v.get("voice") not in ("pad", "bell", "bed", "granular") and "gain" not in v:
             return None                                 # unknown or incomplete: the organism's own voice
         return v if kind in v.get("on", ("blip", "chip")) else None
 
