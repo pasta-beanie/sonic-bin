@@ -8,7 +8,7 @@ of ~13 LU over the whole track. The 3 Dec block is kept as ambient_v0 to compare
   Palette   bass on a warm sine drone, melody on glassy bells, harmony and any held notes on
             detuned saw pads with slow attacks, texture's noise as a slow-breathing bed
   Harmony   the engine's chords, each played open (major -> maj7, minor -> m9 ...); a good score
-            earns a change after ~125 s (32 bars at 60 bpm), a better one sooner (8-32 bars)
+            earns a change after ~16 s, so in practice every ~30 s (since 5 Dec; was 125 s), a better one sooner
   Rhythm    60-80 bpm, few notes; the pulse a soft heartbeat (1 and 3) that rises and falls with the arc
   Arc       Swell: two slow waves (2.5-4 and 4.5-7 minutes) laid together, so the swells come
             every 2-5 minutes and are never quite the same twice; it starts low
@@ -66,7 +66,7 @@ STYLE = Style(
             "texture": {"voice": "bed", "on": ("noise", "click", "train"), "band": (250.0, 1800.0),
                         "min_ms": 3000.0, "stretch": 3.0, "ramp_ms": 1500.0, "gain": 0.35},
         }),
-    harmony=Harmony(chord_s=125.0,
+    harmony=Harmony(chord_s=16.0,   # was 125; 16 gives a change every ~30 s at ambient's scores (~0.5): a 60 s clip heard one chord ("boring", Ben, 5 Dec)
                     colours={"major": "maj7", "minor": "m9", "sus4": "sus2", "seventh": "add9",
                              "minor7": "m9", "add9": "add9"},
                     weights={"fit": 2.0, "motion": 1.5, "figures": 0.5, "pulse": 0.25}),
