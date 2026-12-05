@@ -25,3 +25,6 @@ evo/clip_ledger.json
 config.local.toml
 # field recordings for the ambient bed (other people's recordings, and big): never in the public repo
 media/externals/
+
+# the reference track(s) for the 60 s clip: other people's music
+examples/
