@@ -7,7 +7,8 @@ voice on the drone's root, fifth and octave, an octave up, 90-1500 Hz (dsp/pauls
 tone swaying slowly (0.3-1.5 times a second), centred and a little wide.
 
 The bell (5 Dec, Ben: "too sharp, dampen it quite a bit"): accents that strike a bell strike it
-softly here, rising over 200 ms, only its partials under 3 kHz, 6 dB down.
+softly here, rising over 200 ms, only its partials under 3 kHz, 18 dB down (iter19: at -6 its note
+still sat 13-17 dB over the mix; now 4-7 dB, Ben: "That's good").
 
 Aimed at the profile of two reference tracks Ben likes (sonic_bin/styles/profiles/ambient.json):
 dark and warm (median brightness ~265 Hz), almost no onsets, no beat, a swell of ~13 LU over the
@@ -24,7 +25,7 @@ STYLE = Style(
     space=Space(room(reverb_s=9.0, delay=(0.32, 0.48), feedback=0.5, to_reverb=0.5, hpf=220.0, wet=0.6)),
     stretch=({"with": "pad", "source": "pad", "octave": 1, "level": 0.34, "factor": 12, "window_s": 0.8, "spread": 0.15,
               "band": (90.0, 1500.0)},),
-    bell={"attack_ms": 200.0, "top_hz": 3000.0, "db": -6.0},
+    bell={"attack_ms": 200.0, "top_hz": 3000.0, "db": -18.0},
     enter={"drone": 0, "texture": 0, "pad": 2, "accents": 6},
     fade_bars=3,
 )

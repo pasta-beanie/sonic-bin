@@ -344,3 +344,10 @@ The hypothesis holds only in part: the limiter works little even at -15 (at most
 **Ears:** each bell is now one soft tone with no strike; the rest of the mix measures the same (loudness -16.2 LUFS, crest 17.2 dB, calm, no pulsing). Still there: the 46 s bell's tone sits at 4 kHz, a pure high note, quieter.
 **Tests:** the ones covering the change (test_bell, test_ambient_voices, test_styles, test_style_regression, test_nodes: 23, all pass). They caught that the pluck shares the bell's render: fixed, plucks unchanged.
 **Clips:** `renders/styles/ambient_iter18_seed3.wav` (= b), `ambient_iter18a_seed3.wav`; before: `ambient_iter17b_seed3.wav`.
+
+### iter19: the bell, much quieter (Ben: "still much too loud"; kept: "That's good. Keep it like that.")
+**Found first:** iter18's -6 dB hardly reached the note: with the partials above 3 kHz gone, the fundamental takes their share of the bell's level. Measured in a narrow band around each bell's note against the same render with the accents muted, the bells sat +15, +17 and +13 dB over the mix (26 s at 1.6 kHz, 34 s at 2 kHz, 46 s at 4 kHz), as loud as before iter18.
+**Change:** the ambient world's bell at -18 dB (was -6); strike and top as iter18.
+**Ears:** the bells now sit +6, +7 and +4 dB over the mix, faint lines on the spectrogram; the rest measures the same (-16.2 LUFS, brightness 258 Hz, calm).
+**Tests:** none run: a number in the world file (test_styles and the snapshots don't cover the ambient bell's level).
+**Clip:** `renders/styles/ambient_iter19_seed3.wav` (= the iter19a Ben heard, bit-identical).
