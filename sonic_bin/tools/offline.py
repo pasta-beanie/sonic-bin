@@ -31,7 +31,7 @@ class Render:
 def render(piece="test_pattern", seconds=30.0, seed=None, block=512, sr=None, solo=None, mutes=(),
            preroll=0.1, capture_pre=True, cfg=None, commands=None, depth: bool = False) -> Render:
     """commands: optional list of (seconds, cmd_tuple) to push during the render.
-    depth: also play bed, pulse and texture around the piece, as the live session does (phase 8)."""
+    depth: add the room and echo around the piece, as the live session does."""
     cfg = cfg or load()
     sr = sr or cfg["audio"]["samplerate"]
     eng = Engine(sr=sr, max_block=max(block, 4096), safety=cfg["safety"], event_log_max=None)

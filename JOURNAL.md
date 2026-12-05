@@ -350,3 +350,18 @@ The Mac never ran long enough for this to show. It doesn't threaten the first tw
   of 2-5 minutes the pulse follows, an 8 s room. Renders in renders/overnight-2026-12-05/ (ambient and
   chip at seeds 1-3, iterations 1-3, a 6-minute check in the scratch folder only).
 - Chip unchanged (regression). Report: docs/overnight/2026-12-05-report.md.
+
+## 2026-12-05 morning, evolve mode retired (Ben: "Yes, retire it", then "Do all other steps")
+- An audit found two instruments in one. Everything Ben listens to is the four nodes, so evolve mode went:
+  the setlist, five hand-written pieces, the black-and-white window, the live control process, depth's
+  bed/pulse/texture (depth is now the room and echo only), and the TouchDesigner family-tree feed.
+  `python3 run.py` is the four nodes. Tag `before-retire-evolve` has the old code.
+- Sound: chip, idm and the old ambient render identically except for the first seconds. The old bed leaked
+  into the reverb before anything played (a tail of at most -50 dBFS, gone by 4 s, identical from 12 s). The
+  regression fingerprints were re-recorded.
+- Housekeeping: renders/ and media/liked-songs/ git-ignored; 8.7 GB of old audio moved to the Trash
+  (~/.Trash/sonic-bin-old-audio-2026-12-05, kept: last night's renders, SC sets 02/04/12, every report);
+  finished plans and collab-notes moved to docs/archive/; 21 IDEAS retired; test files named by subject.
+- Code: about 4,500 lines of Python lighter (tests included). Tests: 290, only the known learning test fails (it still covers live code:
+  pre-listen memory is inherited by offspring).
+- Left for Ben: delete ambient_v0 once ambient is judged; idm's fate; the learning test (fix or drop).

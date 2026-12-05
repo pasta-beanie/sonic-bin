@@ -131,31 +131,6 @@ Port **7001** receives messages coming *back* from TouchDesigner: the Phase 7 lo
 
 ---
 
-### Evolution messages (the experiment)
-
-| Address | Arguments | When |
-|---|---|---|
-| `/sonicbin/evo` | id `str`, generation `int`, fitness `float` | when an organism starts, with its sound; repeated every few seconds |
-
-When a rewired regulator is back in its band: `/sonicbin/settle` (regulator name) on 7000 and a pulse on `/sonicbin/chop/settle` on 7002. Together with `/sonicbin/chop/stepchange` (the rewiring itself) this is the organism adapting: it changes its mind, then finds its footing.
-
-On port 7002: `/sonicbin/chop/evo/id` (the id's number: g00217 → 217), `/sonicbin/chop/evo/generation`, `/sonicbin/chop/evo/fitness`, and `/sonicbin/chop/evo/new` (a pulse when a new organism starts).
-
-### Family tree messages (the Lineage patch)
-
-While the experiment runs, sonic-bin also sends the evolution's whole family tree on port 7000. It is sent when it changes, and in full every 30 seconds (`tree_resend_s` in `config.toml`) so a patch opened late catches up. It's paced at about 1,000 messages a second. Turn it off with `tree = false` under `[osc]`.
-
-| Address | Arguments | When |
-|---|---|---|
-| `/sonicbin/tree/birth` | id, parent, parent2, generation `int`, fitness `float`, register, tempo, brightness, density, regularity, loudness (6 × `float` 0–1), status `str` | an organism is born; and every organism again in each full resend |
-| `/sonicbin/tree/death` | id, status (`archived` = retired, `rejected` = failed its pre-listen) | an organism leaves the population |
-| `/sonicbin/tree/fitness` | id, fitness `float` | its fitness changes (live reports, votes) |
-| `/sonicbin/tree/vote` | id, `+1` / `-1` | a + or − key press for the organism playing |
-| `/sonicbin/tree/playing` | id | a new organism starts sounding |
-| `/sonicbin/tree/count` | n | start of each full resend |
-
-`parent2` is empty unless the organism came from a crossover. The traits are the ones `sonic_bin/evo/tree.py` computes. The same code writes the test file `touchdesigner/lineage/test_lineage.tsv` (`python -m sonic_bin.evo.tree`).
-
 ### The monitor patch
 
 `touchdesigner/` holds the script and shaders of the monitor visual. Top two-thirds: `glsl_history_pixel.glsl` (constant → feedback → GLSL Multi → null_history, 1280×480), the organism's life as a waterfall flowing up 20 px/s from the present: 8 lanes that light up when their layer hits, black rows for silence cuts, a white row when a new organism starts. Bottom third, the present, in the same 8 lanes: each hit drops a burst of lines from the boundary into its lane (you see it pass into the history), plus a step ruler (current step lit). Also: `script_sonic_callbacks.py` (Script CHOP after the OSC In CHOP on 7002; gathers the channels with safe defaults) and `glsl_monitor_pixel.glsl` (GLSL Multi TOP, 1080×1920 phone frame since 2026-12-02, uniforms uA–uE from the Script CHOP; the history is 1080×1280). Adaptation is visible too (after 2026-12-01; the script and shaders need uniform `uE` = rewire, settle on both GLSL TOPs): a rewiring tears the present sideways, lights every lane and leaves a dashed row in the history; settling straightens the lanes and leaves a dim row. The picture is a black-and-white field of thin vertical lines: denser with density, finer with brightness, brighter with level and hits, bent by tension, black on silence cuts, with a scanline sweep for each new organism, six sensor bars and the organism's id, generation and fitness.

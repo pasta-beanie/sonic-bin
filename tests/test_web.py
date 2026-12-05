@@ -76,7 +76,7 @@ class TestWebBridge(unittest.TestCase):
         self.assertEqual(len(self.b.clients), 1)    # the page listens from its first answer on
         self.b.send(("snap", {"piece": "nodes", "bpm": 124.0, "playing": True, "pieces": ["not sent"]}))
         self.b.send(("snap", {"piece": "nodes", "bpm": 126.0}))         # too soon after: not sent
-        self.b.send(("tree", []))                                       # the pygame window's, ignored
+        self.b.send(("tree", []))                                       # not a status: ignored
         self.b.on_event("/sonicbin/onset", [3, 0.5])
         self.b.on_event("/sonicbin/step", [4, 17])
         self.b.on_event("/sonicbin/freq", [3, 220.0])                   # not needed by the page

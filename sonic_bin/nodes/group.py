@@ -857,7 +857,6 @@ def build_group(donors: dict, style: str = "idm", gains_db: dict | None = None, 
                             if L["voice"] == "noise" and L.get("band")})
     m.METER_LAYERS = True                               # each node's loudness is measured on its own
     m.BANDLIMIT = True                                  # clean high squares and pulses (IDEAS 3)
-    m.DEPTH = "space"                                   # the nodes replace phase 8's bed, pulse and texture
     m.STYLE = style
     m.SPEC = spec
     m.HARMONY = spec.harmony

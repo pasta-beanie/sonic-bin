@@ -20,7 +20,7 @@ panic_fade_ms = 20.0
 [osc]
 enabled = true
 verbose = false        # false: only the small /sb/... set for TouchDesigner (docs/td_quickstart.md) on the port below;
-                       # true (or python3 run.py --osc-verbose): also every /sonicbin/... message, the CHOP mirror and the tree
+                       # true (or python3 run.py --osc-verbose): also every /sonicbin/... message and the CHOP mirror
 host = "127.0.0.1"     # TouchDesigner machine; use its LAN IP if it runs on another computer
 port = 7000
 visual_offset_ms = 0.0 # shift all OSC later (+) or earlier (-) to fine-tune sync with your visuals
@@ -30,52 +30,22 @@ chop_mirror = true     # also send one-value-per-address mirrors under /sonicbin
 chop_port = 7002       # ...to this port, so the OSC In DAT (port above) and OSC In CHOP each get their own
                        # (7001 is kept free for OSC coming back from TouchDesigner, see [cyber])
 pulse_ms = 20.0        # length of the onset pulses on the CHOP mirror channels
-tree = true            # send the evolution's family tree as /sonicbin/tree/... (TouchDesigner Lineage patch)
-tree_resend_s = 30.0   # resend the whole tree this often so a patch opened late catches up (0 = only changes)
 
-[cyber]
-enabled = true         # pieces with TARGETS listen to themselves and regulate (Z freeze, X reset)
-
-[depth]                # Phase 8: four layers around the playing organism (python3 run.py --no-depth: organism alone)
+[depth]                # the room and the echo around the four nodes (each style can set its own: sonic_bin/styles/)
 enabled = true
-bed_floor_db = -36.0   # bed: continuous pad on the chord; never quieter than this (RMS dBFS) while playing
-bed_under_db = -9.0    # ...rides this far under the organism's loudness
-bed_max_db = -20.0     # ...never louder than this
-pulse_db = -24.0       # pulse: soft plucks on the organism's beat (downbeat level)
-events_db = 0.0        # events: the organism itself
-texture_db = 0.0       # texture: grains of the last 30 s, relative to what they were taken from
-texture_grains_per_s = 5.0
-# space (step 2): how much of each layer goes to the echo (delay) and to the room (reverb), 0-1
-delay_send = { bed = 0.0, pulse = 0.5, events = 0.18, texture = 0.3 }
-reverb_send = { bed = 0.45, pulse = 0.35, events = 0.22, texture = 0.7 }
-delay_beats = 0.75     # echo time in beats of the playing organism (0.75 = a dotted eighth)
+delay_send = { events = 0.18 }   # how much goes to the echo (delay), 0-1
+reverb_send = { events = 0.22 }  # ... and to the room (reverb)
+delay_beats = 0.75     # echo time in beats (0.75 = a dotted eighth)
 delay_feedback = 0.4   # how many echoes (0 = one, 0.85 = many)
 reverb_seconds = 3.0   # how long the room rings
-# harmony (step 3): a cycle of six just-intonation chords the bed and pulse follow (the organisms don't)
-chord_min_s = 120.0    # each chord holds at least this long ...
-chord_max_s = 300.0    # ... and at most this long
-# drifting set points (step 4): one slow swell (2-5 min) that builds and releases on its own
-drift_density = 0.12   # how far it moves the organism's density target either way (0-1 scale)
-drift_brightness = 0.10  # ... and its brightness target
-drift_register = 5.0   # how far the bed's voicing and the pulse climb or sink (semitones)
 
-[td]                   # Phase 7: the TouchDesigner loop (docs/touchdesigner_loop.md). C toggles it, [ ] nudge coupling
-enabled = true         # listen for /td/brightness, /td/motion, /td/edges, /td/colour, /td/custom/<name> (0-1)
+[td]                   # the TouchDesigner loop (docs/touchdesigner_loop.md). C toggles it, [ ] nudge coupling
+enabled = true         # listen for /td/motion (0-1): a busy picture makes the four nodes busier
 port = 7001
-coupling = 0.5         # master coupling 0-1: how far the picture may move the sound's targets
+coupling = 0.5         # master coupling 0-1: how far the picture may move the music
 loop_on = false        # starts off (your choice, 2026-12-02): press C to let the picture in
-# wires for organisms and for pieces without their own COUPLING = [...]:
-#   "<td channel> -> <sound sensor whose target it shifts>, gain -1..1, smoothing seconds"
-#   aimed at what organisms actually regulate: of 18 played on 2026-12-03, 13 had a novelty
-#   target, 12 density, 3 roughness, none silence (your choice, 2026-12-03: edges -> novelty
-#   replaces colour -> novelty, since a black-and-white picture never changes colour)
-wires = [
-  "motion -> density, gain 0.6, smoothing 8s",        # a busy picture asks for more events
-  "edges -> roughness, gain 0.5, smoothing 8s",       # a sharp, edgy picture asks for rougher sound
-  "edges -> novelty, gain 0.4, smoothing 8s",         # a sharp, detailed picture asks for more change
-]
 
-[nodes]                # python3 run.py nodes: four nodes around a central pulse (docs/plan-four-nodes.md, stage 1)
+[nodes]                # python3 run.py: four nodes around a central pulse (docs/plan-four-nodes.md)
 style = "chip"
 styles_on = ["chip", "ambient"]   # the styles Y moves between (ambient added 5 Dec, your choice); idm is
                        # kept and comes back by adding it here. Each style breeds its own population, evo/styles/<style>/
@@ -87,7 +57,7 @@ opening = "population" # the four open with the style's own living organisms (ch
                        # and save teaches it (your choice, 4 Dec); "donors": with the four above. The pulse keeps its donor
 gains_db = { pulse = 3.0, bass = 3.0, harmony = 0.0, melody = 2.0, texture = 3.0 }   # each node's level, dB
 evolution_rate = 0.5   # how long each organism lives: 0 = most of a set (~45 min), 1 = ~90 s; 0.5 = ~8 min (the page's slider moves it)
-evolve = true          # newcomers from the style's own population and evolve mode's breeder ([evolution] settings); false = everyone plays on
+evolve = true          # newcomers from the style's own population ([evolution] settings); false = everyone plays on
 breeder = "pi"         # the Raspberry Pi breeds chip ([nursery]); this Mac plays its copy and sends votes back. "local": breed here
 pull_min = 10          # with breeder = "pi": fetch the Pi's copy (and send votes) this often, in minutes
 combo_votes = 2        # S (or the page's save button) saves the four to evo/combos/<style>/; each gets this many votes (IDEAS 45)
@@ -101,10 +71,8 @@ favourite_with_style = false   # true: Y also starts the next style from its new
 # pulse = "four"          # "own" (the organism's kick), "four" (kick every beat, snare on 2 and 4), "heartbeat"
 # gains_db = { harmony = -4.0, texture = -3.0 }
 
-[evolution]            # python3 run.py   (add --fast to hear many generations quickly)
-mode = "normal"        # "fast": 3 helpers, shorter listens and lifetimes
+[evolution]            # the breeder (on the Pi for chip, see [nursery]; "local" in [nodes] breeds here)
 population = 16        # living genomes (older ones are archived, never deleted)
-lifetime_bars = 32     # how long each organism plays before the next is chosen
 workers = 2            # helper processes that pre-listen offspring in parallel (low priority)
 duty = 0.5             # each helper works at most this share of the time
 quick_s = 8            # first, quick pre-listen: rejects only the unhealthy (music is judged on the full listen)
@@ -116,7 +84,6 @@ adaptive_mutation = true  # a top-third parent's child changes a little, a botto
 fresh_blood_every = 50 # every Nth offspring is a mutated founder from the smallest family (0 = off)
 seed = 1
 prelisten_s = 40       # length of each offspring's offline pre-listen
-xrun_limit = 3         # dropouts during one organism that count as unhealthy
 
 [nursery]              # the Pi breeds chip continuously (docs/plan-pi-nursery.md): python -m sonic_bin.evo.overnight --forever
 root = "evo/styles/chip"
@@ -139,20 +106,8 @@ grace_min = 2          # a rating goes to the nursery once it has stood this lon
 page = "renders/clips-chip"            # the clips and their list (on the Pi)
 ratings = "renders/clips-chip-ratings" # one file per rating, as the page saves them
 
-[gui]
-enabled = true
-fullscreen = false     # start fullscreen (F toggles)
-width = 1280
-height = 720
-fps = 60
-accent = ""            # one optional accent colour, e.g. "#ff2a2a"; "" = pure black and white
-
-[web]                  # the four-node mode (python3 run.py nodes) shows its habitat as a web page instead
+[web]                  # the habitat page
 port = 8765            # http://127.0.0.1:8765/ (this Mac only; the next free port if it is taken)
 open_browser = true    # open it in the default browser at start
-quit_when_closed = true  # closing the page quits sonic-bin (as closing the pygame window does)
+quit_when_closed = true  # closing the page quits sonic-bin
 
-[performance]
-start_piece = ""       # "" = the first piece in setlist.toml
-autoplay = true        # start playing as soon as sonic-bin opens
-auto_advance = false   # start with auto-advance on (press A to toggle); lengths are in setlist.toml

@@ -30,19 +30,14 @@ SR = 48000
 
 # name, kind, id, aesthetic
 CLIPS = [
-    ("primes", "piece", "primes", "sparse clicks"),
-    ("binary_text", "piece", "binary_text", "sparse clicks"),
     ("g00122", "genome", "g00122", "sparse clicks"),
     ("g00216", "genome", "g00216", "sparse clicks"),
-    ("beating", "piece", "beating", "sustained tones"),
     ("g00095", "genome", "g00095", "sustained tones"),
     ("g00229", "genome", "g00229", "sustained tones"),
     ("g00209", "genome", "g00209", "sustained tones"),
     ("g00225", "genome", "g00225", "dense noise"),
     ("g00217", "genome", "g00217", "dense noise"),
-    ("rule30", "piece", "rule30", "clear pulse"),
     ("g00205", "genome", "g00205", "clear pulse"),
-    ("longform", "piece", "longform", "slow transformation"),
     ("homeostat", "piece", "homeostat", "slow transformation"),
 ]
 

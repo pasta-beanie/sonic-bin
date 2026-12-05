@@ -1,4 +1,5 @@
-"""Live session: audio stream + control loop (terminal keys + status line + logging).
+"""Live session: the four nodes (python3 run.py): audio stream + control loop
+(terminal keys, the habitat page, status line, logging).
 
 The audio callback never waits on anything here: this thread only pushes
 commands into the lock-free queue and reads plain numbers back for display.
@@ -8,15 +9,13 @@ from __future__ import annotations
 import gc
 import logging
 import os
-import random
 import sys
 import time
 
 from . import config as config_mod
 from .engine.audio import AudioStream, Engine, NullStream
-from .engine.piece import PieceInstance, list_pieces
+from .engine.piece import PieceInstance
 from .engine.reload import Reloader
-from . import setlist as setlist_mod
 from . import styles as _styles
 
 log = logging.getLogger("sonic-bin")
@@ -97,7 +96,7 @@ def meter(x: float, width=10) -> str:
 
 
 class Session:
-    def __init__(self, cfg: dict, piece: str | None = None, seed: int | None = None):
+    def __init__(self, cfg: dict, piece: str = "nodes", seed: int | None = None):
         self.cfg = cfg
         a = cfg["audio"]
         self.sr = a["samplerate"]
@@ -106,34 +105,16 @@ class Session:
         self.stream = NullStream(self.engine, a) if silent else AudioStream(self.engine, a)
         self.pump = None
         self.reloader = Reloader(self.sr, cfg["safety"])
-        cy = cfg.get("cyber", {})
-        self.engine.cyber_enabled = bool(cy.get("enabled", True))
+        self.engine.cyber_enabled = False       # the four nodes have no regulators of their own
         dp = cfg.get("depth", {})
-        if dp.get("enabled", True):              # phase 8: bed, pulse and texture around the organism
+        if dp.get("enabled", True):              # the room and the echo (each style sets its own space)
             from .engine.depth import Depth
             self.engine.set_depth(Depth(self.sr, self.engine.max_block, dp, seed=int(time.time()),
                                         events=self.engine.events))
-        self.engine.cyber_inline = False        # live: control ticks run in their own thread
         self.osc_in = None
-        self._cyber_log_seen = 0
-        self._cyber_obj = None
-        self.setlist = setlist_mod.load()
-        self._setlist_mtime = setlist_mod.mtime()
-        self._setlist_t = time.time()
-        perf = cfg["performance"]
-        self.auto = bool(perf.get("auto_advance", False))
-        self._auto_armed = True
-        self.evolve = piece == "evolve"
-        self.evo = None
-        self.nodes_evo = None          # the four-node mode's newcomers, from the same breeder
+        self.nodes_evo = None          # the four nodes' newcomers, from the style's population
         self._combo_i: dict = {}       # L: which saved combination each style is on
-        if self.evolve:
-            piece = self.setlist.names[0]              # placeholder until the first organism arrives
-        start = piece or perf.get("start_piece") or self.setlist.names[0]
-        self.slot = self.setlist.names.index(start) if start in self.setlist.names else None
-        self.piece_name = start
-        if seed is None and self.slot is not None:
-            seed = self.setlist.entries[self.slot].seed
+        self.piece_name = piece
         self.seed = seed
         self.inst = None
         self._seen_error = None
@@ -163,13 +144,7 @@ class Session:
         self.inst = self.build(self.piece_name, self.seed)
         self.seed = self.inst.seed
         self.reloader.watch(self.piece_name)
-        # warm up every piece once (imports, cached tables) before the audio starts
-        for name in self.pieces():
-            try:
-                PieceInstance(name, None, self.sr, self.cfg["safety"])
-            except BaseException:
-                log.exception("piece %s fails to load", name)
-        self._start_cyber()                     # the control process is ready before the music starts
+        self._start_td()
         self.calm_gc()
         self.stream.start()
         self.t_audio_start = time.perf_counter()
@@ -181,13 +156,7 @@ class Session:
         dev_sr = self.stream.device_samplerate
         if dev_sr and int(dev_sr) != self.sr:
             log.warning("output device runs at %g Hz; the system resamples sonic-bin's %d Hz output", dev_sr, self.sr)
-        if self.evolve:
-            from .evo.live import Evolution
-            self.evo = Evolution(self, self.cfg.get("evolution", {}))
-            self.evo.start()
-            self.reloader.path = None                  # organisms are not files to watch
-        elif self.cfg["performance"]["autoplay"]:
-            self.engine.commands.push("play", self.inst)
+        self.engine.commands.push("play", self.inst)
         if self.piece_name == "nodes" and self.cfg.get("nodes", {}).get("evolve", True):
             from .nodes.evolution import NodesEvolution
             style = getattr(getattr(self.inst, "module", None), "STYLE", "chip")
@@ -216,25 +185,11 @@ class Session:
             from .ears.tap import LiveTap
             self.ears = LiveTap(self.engine, lambda: {
                 "device": self.stream.device_name, "xruns": self.stream.xruns,
-                "callback_load": self.stream.load_stats()[0],
-                "setlist": self.setlist.names, "slot": self.slot, "auto": self.auto})
+                "callback_load": self.stream.load_stats()[0]})
             self.ears.start(self.pump)
         except Exception:
             log.exception("Ears live tap unavailable")
             self.ears = None
-
-    def _start_cyber(self):
-        """Live control loop: its own process (own Python), reading the sound from shared memory."""
-        self.cyber_link = None
-        if self.engine.cyber_enabled:
-            from .cyber.process import CyberLink
-            try:
-                self.cyber_link = CyberLink(self.engine)
-                self.cyber_link.start()
-            except Exception:
-                log.exception("control process failed to start; self-regulating pieces play on defaults")
-                self.engine.cyber_enabled = False
-        self._start_td()
 
     def _start_td(self):
         """Phase 7: /td/... from TouchDesigner on port 7001 -> coupling wires -> target shifts."""
@@ -253,7 +208,6 @@ class Session:
         self._td_wires_default = list(td.get("wires") or DEFAULT_WIRES)
         self.coupling = Coupling(self.td_bus, parse_wires(self._td_wires_default), float(td.get("coupling", 0.5)),
                                  bool(td.get("loop_on", True)), notify=self._td_notify)
-        self._td_cyber = None
         self._td_t = 0.0
         self._td_announce = 0.0
 
@@ -262,24 +216,14 @@ class Session:
             self.pump.osc.send(addr, args)
 
     def poll_td(self, now: float):
-        """~25 times a second: feed the TD values through the wires to the playing controller."""
+        """~25 times a second: the picture's motion reaches the four nodes (it moves their activity)."""
         cp = self.coupling
         if cp is None or now - self._td_t < 0.04:
             return
         self._td_t = now
-        c = self.engine.cyber
-        if c is not self._td_cyber:
-            self._td_cyber = c
-            p = self.engine.piece
-            from .cyber.coupling import parse_wires
-            cp.set_wires(parse_wires(getattr(getattr(p, "module", None), "COUPLING", None) or self._td_wires_default))
-            cp.controller_changed()
-        snap = self.cyber_snapshot() if c is not None else None
-        shift = cp.update(now, snap.get("sensors") if snap else None)
+        cp.update(now, None)
         self.engine.picture = {"motion": float(cp.values.get("motion", 0.5)),
                                "weight": float(cp.effective) if cp.linked else 0.0}
-        if shift is not None and c is not None:
-            self.engine.commands.push("cyber", ("couple", shift))
         if now - self._td_announce > 2.0:            # a late-opened patch catches up
             self._td_announce = now
             self._td_notify("/sonicbin/coupling", [float(cp.effective)])
@@ -294,25 +238,6 @@ class Session:
             self.coupling.toggle()
         else:
             self.coupling.nudge(-0.05 if op == "down" else 0.05)
-
-    def cyber_key(self, op: str):
-        """Z (freeze / release) and X (glide back to defaults over 4 s)."""
-        if self.engine.cyber is None:
-            return
-        self.engine.commands.push("cyber", op)
-        log.info("cyber %s", op)
-
-    def poll_cyber_log(self):
-        c = self.engine.cyber
-        if c is None:
-            return
-        if c is not self._cyber_obj:
-            self._cyber_obj, self._cyber_log_seen = c, set()
-        items = c.state().get("log", [])
-        for t, text in items:
-            if (t, text) not in self._cyber_log_seen:
-                self._cyber_log_seen.add((t, text))
-                log.info("cyber %.1fs: %s", t, text)
 
     def poll_reload(self):
         inst = self.reloader.poll(self.engine, self.seed)
@@ -329,133 +254,20 @@ class Session:
             self.inst = self.build(self.piece_name, self.seed)     # fresh run, same seed
             e.commands.push("play", self.inst)
 
-    def new_seed(self):
-        self.seed = random.randrange(1, 100000)
-        self.inst = self.build(self.piece_name, self.seed)
-        self.engine.commands.push("swap", self.inst)
-        log.info("new seed %d", self.seed)
-
     def panic(self):
         self.engine.commands.push("panic")
         log.info("panic")
 
-    def pieces(self) -> list[str]:
-        """The setlist order (keys 1-9). setlist.toml edits are picked up live."""
-        if time.time() - self._setlist_t > 1.0:
-            self._setlist_t = time.time()
-            m = setlist_mod.mtime()
-            if m != self._setlist_mtime:
-                self._setlist_mtime = m
-                cur = self.setlist.names[self.slot] if self.slot is not None else None
-                self.setlist = setlist_mod.load()
-                for err in self.setlist.errors:
-                    log.warning(err)
-                self.slot = self.setlist.names.index(cur) if cur in self.setlist.names else None
-                log.info("setlist reloaded: %s", ", ".join(self.setlist.names))
-        return self.setlist.names
-
-    def switch_piece(self, index: int, reason: str = "key"):
-        """Keys 1-9: switch to the n-th setlist entry on the next bar line."""
-        if self.evo is not None:
-            log.info("evolution mode: keys 1-9 are off (restart without 'evolve' to play the setlist)")
-            return
-        names = self.pieces()
-        if not 0 <= index < len(names):
-            return
-        entry = self.setlist.entries[index]
-        name = entry.name
-        try:
-            inst = self.build(name, entry.seed)
-        except BaseException as ex:
-            from .engine.reload import short_error
-            self.reloader.error = f"{name}: {short_error(ex)} — not switched"
-            log.exception("could not load %s", name)
-            return
-        self.piece_name, self.seed, self.inst = name, inst.seed, inst
-        self.slot = index
-        self._auto_armed = True
-        self.reloader.watch(name)
-        self.engine.commands.push("swap", inst)
-        if not self.engine.playing:
-            self.engine.commands.push("play", inst)
-        log.info("switching to %s at the next bar (%s)", name, reason)
-
-    def toggle_auto(self):
-        self.auto = not self.auto
-        self._auto_armed = True
-        log.info("auto-advance %s", "on" if self.auto else "off")
-
-    def current_entry(self):
-        if self.slot is None or self.slot >= len(self.setlist.entries):
-            return None
-        return self.setlist.entries[self.slot]
-
-    def poll_auto(self):
-        """Auto-advance: during the last bar of a piece's `bars`, queue the next one,
-        so it starts exactly on the following bar line."""
-        e = self.engine
-        entry = self.current_entry()
-        if not (self.auto and self._auto_armed and entry and entry.bars > 0 and e.playing and not e.panicking):
-            return
-        if e.pending is not None or e.piece is None or e.piece.name != entry.name:
-            return
-        if e.cur_bar >= entry.bars - 1:
-            self._auto_armed = False
-            nxt = self.slot + 1
-            if nxt < len(self.setlist.entries):
-                self.switch_piece(nxt, "auto-advance")
-            elif self.setlist.loop:
-                self.switch_piece(0, "auto-advance, setlist loops")
-            else:
-                e.commands.push("stop_at_bar")
-                log.info("end of setlist: stopping at the next bar")
-
-    def bars_left(self) -> int | None:
-        entry = self.current_entry()
-        if not (self.auto and entry and entry.bars > 0):
-            return None
-        return max(0, entry.bars - self.engine.cur_bar)
-
-    def section(self, d: int):
-        self.engine.commands.push("section", d)
-        log.info("section %+d at the next bar", d)
-
-    def set_mute(self, layer: str, on: bool):
-        self.engine.commands.push("mute", layer, bool(on))
-        log.info("%s layer %s", "mute" if on else "unmute", layer)
-
     def handle(self, cmd: tuple):
-        """Commands from the GUI process."""
+        """Commands from the habitat page."""
         op = cmd[0]
         log.info("window key: %s (+%.2f s)", cmd, time.perf_counter() - self.t_audio_start)
         if op == "play_toggle":
             self.toggle_play()
         elif op == "panic":
             self.panic()
-        elif op == "seed":
-            self.new_seed()
-        elif op == "piece":
-            self.switch_piece(int(cmd[1]))
-        elif op == "section":
-            self.section(int(cmd[1]))
-        elif op == "mute":
-            self.set_mute(cmd[1], cmd[2])
-        elif op == "auto":
-            self.toggle_auto()
-        elif op in ("freeze", "reset"):
-            self.cyber_key(op)
         elif op == "td":
             self.td_key(cmd[1])
-        elif op == "vote" and self.evo is not None:
-            self.evo.vote(int(cmd[1]))
-        elif op == "bookmark" and self.evo is not None:
-            self.evo.bookmark()
-        elif op == "next" and self.evo is not None:
-            self.evo.skip()
-        elif op == "training" and self.evo is not None:
-            self.evo.toggle_training()
-        elif op == "back" and self.evo is not None:
-            self.evo.back()
         elif op == "nodes":
             self.nodes_key(*cmd[1:])
         elif op == "evo_rate" and self.nodes_evo is not None:
@@ -463,9 +275,9 @@ class Session:
         elif op == "quit":
             self.quit_requested = True
 
-    # --- GUI ---------------------------------------------------------------------
+    # --- the habitat page ----------------------------------------------------------
     def start_web(self):
-        """The four-node mode's window: the habitat page, served from this process (no pygame)."""
+        """The habitat page, served from this process."""
         from .web.bridge import WebBridge
         self.gui = WebBridge(self.cfg.get("web", {}))
         self.gui.start()
@@ -475,50 +287,19 @@ class Session:
             import webbrowser
             webbrowser.open(self.gui.url)
 
-    def start_gui(self):
-        from .gui.bridge import GuiBridge
-        self.gui = GuiBridge(self.cfg["gui"])
-        self.gui.start()
-        self.pump.listeners.append(self.gui.on_event)
-
     def snapshot(self, warn: list[str]) -> dict:
-        """The window's compact status, ~30 times a second (the ancestry slice goes separately,
-        only when it changes: see tree_message)."""
+        """The habitat page's status, ~30 times a second (the page reads the four nodes from "nodes")."""
         e = self.engine
         p = e.piece
-        sec = None
-        if p is not None and p.sections:
-            sec = (e.sec_idx, p.sections[e.sec_idx][0], len(p.sections))
-        cyb = self.cyber_snapshot()
         cp = getattr(self, "coupling", None)
-        evo = None
-        if self.evo is not None:
-            ev = self.evo
-            st = ev._state()
-            evo = {"ready": ev.ready, "id": ev.current,
-                   "generation": ev._lineage().get(ev.current, {}).get("generation", 0) if ev.current else 0,
-                   "turn": ev.turn(), "bookmarked": ev.current in st.get("bookmarks", []), "training": ev.training}
         return {
             "piece": p.name if p else self.piece_name,
             "bpm": e.transport.bpm if e.transport else 0.0,
             "playing": e.playing and not e.panicking,
             "panicking": e.panicking,
             "layers": [l.name for l in p.layers] if p else [],
-            "mutes": sorted(e.mutes),
-            "section": sec,
-            "pending": e.pending.name if e.pending is not None and e.pending.name != (p.name if p else None)
-                       else None,
-            "pieces": self.pieces() if self.evo is None else [],
-            "slot": self.slot,
-            "auto": self.auto,
-            "bars_left": self.bars_left(),
             "warn": warn,
-            "evo": evo,
             "td": self.td_snapshot(cp) if cp is not None else None,
-            "tension": list(cyb.get("tension", [])) if cyb else None,
-            "regulation": ("frozen" if cyb.get("frozen") else "resetting" if cyb.get("resetting") else "")
-                          if cyb else "",
-            "event": self.latest_event(cyb),
             "nodes": self.nodes_view(p),
         }
 
@@ -605,29 +386,9 @@ class Session:
                 break
         return {"linked": cp.linked, "on": cp.on, "coupling": cp.coupling, "rows": cp.rows(), "events": evs}
 
-    def tree_message(self, now: float):
-        """("tree", nodes) for the window when the ancestry slice changed (and every 10 s, in
-        case a message was dropped); else None."""
-        if self.evo is None:
-            return None
-        nodes = self.evo.tree_view()
-        sent = getattr(self, "_tree_sent", (None, 0.0))
-        if nodes is sent[0] and now - sent[1] < 10.0:
-            return None
-        self._tree_sent = (nodes, now)
-        return ("tree", nodes)
-
     @staticmethod
     def _plain_event(src: str, text: str) -> str | None:
-        """The window's wording for a regulator or TD-loop note; None = not worth showing."""
-        if src == "cyber":
-            if text.startswith("step change: "):
-                return "regulator " + text[len("step change: "):].split(" (")[0]
-            if text.startswith("settled: "):
-                return text.split(" back in its band")[0] + " back in its band"
-            if text.startswith(("damped", "freeze", "reset")):
-                return text.split(":")[0]
-            return None
+        """The page's wording for a TD-loop note; None = not worth showing."""
         if text.startswith("damped "):        # "damped motion->density to 0.33: ..."
             wire, _, rest = text[len("damped "):].partition(" to ")
             return f"{wire.replace('->', ' \u2192 ')} turned down to {rest.split(':')[0]}"
@@ -640,27 +401,6 @@ class Session:
         if text.startswith("coupling "):
             return "feedback strength " + text[len("coupling "):]
         return text.split(":")[0]
-
-    def latest_event(self, cyb: dict | None) -> tuple | None:
-        """(seconds ago, text): the newest of the evolution's, the regulators' and the TD loop's
-        events. Notes from the other two carry no time, so a note is dated when it first appears."""
-        now = time.time()
-        seen = self.__dict__.setdefault("_ev_seen", {})
-        found = []
-        cp = getattr(self, "coupling", None)
-        for src, text in (("cyber", (cyb or {}).get("last", "")), ("td", cp.log[-1] if cp is not None and cp.log else "")):
-            if not text:
-                continue
-            if src not in seen or seen[src][0] != text:
-                seen[src] = (text, now, self._plain_event(src, text))
-            if seen[src][2]:
-                found.append((seen[src][1], seen[src][2]))
-        if self.evo is not None and self.evo.event:
-            found.append(self.evo.event)
-        if not found:
-            return None
-        t, text = max(found, key=lambda x: x[0])
-        return (round(now - t, 1), text)
 
     # --- audio watchdog ----------------------------------------------------------
     def watchdog(self):
@@ -764,16 +504,6 @@ class Session:
     def total_latency_ms(self) -> float:
         return 1000 * (self.stream.output_latency_samples + self.engine.latency) / self.sr
 
-    def cyber_snapshot(self) -> dict | None:
-        c = self.engine.cyber
-        if c is None:
-            return None
-        if c.remote_state is not None:
-            d = dict(c.remote_state["gui"])
-            d["late"] = c.late
-            return d
-        return c.gui_state()
-
     def stop(self):
         # fade out first: the rest closes in silence (the breeder can take seconds to leave)
         self.engine.commands.push("panic")
@@ -781,8 +511,6 @@ class Session:
         while not self.engine.bus.silent and time.time() - t < 0.3:
             time.sleep(0.01)
         time.sleep(0.05)
-        if self.evo is not None:
-            self.evo.stop()
         if self.nodes_evo is not None:
             self.nodes_evo.stop()
         if self.osc_in is not None:
@@ -794,30 +522,24 @@ class Session:
         if self.pump is not None:
             self.pump.stop()
         self.stream.stop()
-        if getattr(self, "cyber_link", None) is not None:
-            self.cyber_link.stop()              # after the audio, so no tick is ever counted late
 
 
 def run(argv: list[str]) -> int:
     import argparse
-    ap = argparse.ArgumentParser(prog="run.py", description="sonic-bin live engine")
-    ap.add_argument("piece", nargs="?", default="evolve",
-                    help=f"default: the evolving experiment. Or play one piece: {', '.join(list_pieces())}, or 'setlist'")
+    ap = argparse.ArgumentParser(prog="run.py", description="sonic-bin: four nodes around a pulse")
+    ap.add_argument("piece", nargs="?", default="nodes", choices=["nodes"],
+                    help="optional; 'nodes' is the only mode (kept so 'run.py nodes' still works)")
     ap.add_argument("--seed", type=int)
     ap.add_argument("--device", help="output device (part of its name), or 'none' for silent (OSC only)")
     ap.add_argument("--seconds", type=float, help="quit automatically after this many seconds")
     ap.add_argument("--no-keys", action="store_true", help="ignore terminal keys")
-    ap.add_argument("--no-gui", action="store_true", help="no window (terminal only)")
-    ap.add_argument("--auto", action="store_true", help="start with auto-advance on (lengths from setlist.toml)")
-    ap.add_argument("--no-cyber", action="store_true", help="self-regulating pieces play on their defaults, not listening")
-    ap.add_argument("--no-depth", action="store_true", help="play the organism alone, without bed, pulse and texture")
+    ap.add_argument("--no-gui", action="store_true", help="no habitat page (terminal only)")
     ap.add_argument("--osc-verbose", action="store_true",
                     help="send every OSC message (the /sonicbin/... set, CHOP mirror, tree), not only the /sb/ contract")
-    ap.add_argument("--fast", action="store_true", help="evolve: fast mode (more helpers, shorter listens and lifetimes)")
     ap.add_argument("--coupling", type=float, help="TouchDesigner loop: start with the loop ON at this coupling 0-1 "
                          "(without it the loop starts off; C turns it on)")
     ap.add_argument("--style", choices=_styles.playable(),
-                    help="nodes: start in this style (default: config.toml [nodes] style); Y moves on")
+                    help="start in this style (default: config.toml [nodes] style); Y moves on")
     args = ap.parse_args(argv)
     if args.style:
         os.environ["SONICBIN_NODES_STYLE"] = args.style     # read by pieces/nodes.py when it is built
@@ -837,28 +559,15 @@ def run(argv: list[str]) -> int:
     cfg = config_mod.load()
     if args.device is not None:
         cfg["audio"]["device"] = args.device
-    if args.auto:
-        cfg["performance"]["auto_advance"] = True
-    if args.fast:
-        cfg.setdefault("evolution", {})["mode"] = "fast"
     if args.coupling is not None:
         cfg.setdefault("td", {})["coupling"] = max(0.0, min(1.0, args.coupling))
         cfg["td"]["loop_on"] = True
-    if args.no_cyber:
-        cfg.setdefault("cyber", {})["enabled"] = False
-    if args.no_depth:
-        cfg.setdefault("depth", {})["enabled"] = False
     if args.osc_verbose:
         cfg["osc"]["verbose"] = True
     setup_logging()
-    if args.piece == "setlist":
-        args.piece = None                         # the hand-written pieces, in setlist order
-    if args.piece and args.piece != "evolve" and args.piece not in list_pieces():
-        print(f"sonic-bin: no piece called {args.piece!r}. Pieces: {', '.join(list_pieces())}")
-        return 1
     from . import checks
     print("sonic-bin — startup checks")
-    results = checks.run_all(cfg, setlist_mod.load())
+    results = checks.run_all(cfg)
     for c in results:
         print(c.line())
         (log.info if c.status == "ok" else log.warning)("check: %s", c.text)
@@ -872,26 +581,18 @@ def run(argv: list[str]) -> int:
         print(f"sonic-bin: could not start audio: {ex}")
         log.exception("startup failed")
         return 1
-    if not args.no_gui and cfg["gui"].get("enabled", True):
+    if not args.no_gui:
         try:
-            if args.piece == "nodes":
-                sess.start_web()
-            else:
-                sess.start_gui()
+            sess.start_web()
         except Exception as ex:
-            print(f"sonic-bin: window could not start ({ex}); continuing in the terminal")
-            log.exception("gui failed to start")
+            print(f"sonic-bin: the habitat page could not start ({ex}); continuing in the terminal")
+            log.exception("habitat page failed to start")
 
     keys = Keys(enabled=not args.no_keys)
     print()
-    if sess.evo is not None:
-        print("sonic-bin evolve — +: like   -: dislike   n: next   t: training   b: bookmark   0: back to bookmark   space: play/stop   p: panic   z/x: freeze/reset   c: TD loop   [ ]: coupling   esc/q: quit")
-    elif sess.piece_name == "nodes":
-        on = sess.cfg.get("nodes", {}).get("styles_on")
-        y = "" if on is not None and len(on) < 2 else "y: next style   "     # chip only: nothing to move to
-        print(f"sonic-bin nodes — {y}s: save this combination   l: load a saved one   space: play/stop   p: panic   c: TD loop   [ ]: coupling   esc/q: quit")
-    else:
-        print("sonic-bin — space: play/stop   p: panic   r: new seed   1-9: piece   arrows: section   a: auto-advance   z: freeze   x: reset   c: TD loop   [ ]: coupling   esc/q: quit")
+    on = sess.cfg.get("nodes", {}).get("styles_on")
+    y = "" if on is not None and len(on) < 2 else "y: next style   "     # one style: nothing to move to
+    print(f"sonic-bin — {y}s: save this combination   l: load a saved one   space: play/stop   p: panic   c: TD loop   [ ]: coupling   esc/q: quit")
     print(f"output: {sess.stream.device_name}  ({1000 * sess.stream.output_latency_samples / sess.sr:.1f} ms latency)")
     print(sess.osc_line())
     if sess.warning:
@@ -910,30 +611,6 @@ def run(argv: list[str]) -> int:
                 sess.toggle_play()
             elif k == "p":
                 sess.panic()
-            elif k == "r":
-                sess.new_seed()
-            elif k in ("left", "right"):
-                sess.section(-1 if k == "left" else 1)
-            elif k and k.isdigit() and k != "0" and sess.evo is None:
-                sess.switch_piece(int(k) - 1)
-            elif k == "a":
-                sess.toggle_auto()
-            elif k in ("+", "=") and sess.evo is not None:
-                sess.evo.vote(+1)
-            elif k == "-" and sess.evo is not None:
-                sess.evo.vote(-1)
-            elif k == "b" and sess.evo is not None:
-                sess.evo.bookmark()
-            elif k == "n" and sess.evo is not None:
-                sess.evo.skip()
-            elif k == "t" and sess.evo is not None:
-                sess.evo.toggle_training()
-            elif k == "0" and sess.evo is not None:
-                sess.evo.back()
-            elif k == "z":
-                sess.cyber_key("freeze")
-            elif k == "x":
-                sess.cyber_key("reset")
             elif k == "c":
                 sess.td_key("toggle")
             elif k in ("[", "]"):
@@ -950,11 +627,8 @@ def run(argv: list[str]) -> int:
                     sess.handle(cmd)
                 if gui_was_alive and not sess.gui.alive:
                     gui_was_alive = False
-                    log.warning("window closed or crashed; audio continues (terminal keys still work)")
-            sess.poll_auto()
+                    log.warning("habitat page closed or failed; audio continues (terminal keys still work)")
             sess.poll_td(now)
-            if sess.evo is not None:
-                sess.evo.poll()
             if sess.nodes_evo is not None:
                 sess.nodes_evo.poll()
             if now - last_freeze > 5.0:
@@ -965,13 +639,9 @@ def run(argv: list[str]) -> int:
             if now - last_poll > 0.25:
                 sess.poll_reload()
                 sess.watchdog()
-                sess.poll_cyber_log()
                 last_poll = now
             warn = sess.check()
             if sess.gui is not None and gui_was_alive and now - last_snap > 1 / 30:
-                tree = sess.tree_message(now)
-                if tree is not None:
-                    sess.gui.send(tree)
                 sess.gui.send(("snap", sess.snapshot(warn)))
                 last_snap = now
             if now - last_line > 0.1:
@@ -987,12 +657,11 @@ def run(argv: list[str]) -> int:
                 else:
                     # output panel / log: one plain line whenever something changes
                     e = sess.engine
-                    sec = e.piece.sections[e.sec_idx][0] if e.piece and e.piece.sections else ""
                     state = (e.piece.name if e.piece else "", e.piece.seed if e.piece else 0,
-                             "play" if e.playing else "stop", sec, tuple(warn))
+                             "play" if e.playing else "stop", tuple(warn))
                     if state != last_state:
                         last_state = state
-                        msg = f"{state[0]}  seed {state[1]}  {state[2]}" + (f"  section {sec}" if sec else "")
+                        msg = f"{state[0]}  seed {state[1]}  {state[2]}"
                         print(msg + ("  ! " + "; ".join(warn) if warn else ""), flush=True)
                 last_line = now
             if args.seconds and now - t_start > args.seconds:
@@ -1016,13 +685,5 @@ def run(argv: list[str]) -> int:
         for t, g, d, col in gc_pauses:
             log.info("diag: garbage collection gen %d took %.1f ms at +%.1f s (%d freed)", g, 1000 * d,
                      t - sess.t_audio_start, col)
-        c = sess.engine.cyber
-        if c is not None:
-            st = c.state()
-            log.info("cyber: %d ticks, %d late, tension %.2f, %d step changes, safety mute %s",
-                     st.get("ticks", c.k), c.late, st.get("tension", 0.0), st.get("step_changes", 0),
-                     sess.engine.bus.muted)
-            if c.late_at:
-                log.info("cyber: late ticks at %s s", ", ".join(f"{(s_ - c.start) / sess.sr:.1f}" for s_ in c.late_at))
         print(f"stopped. dropouts: {sess.stream.xruns}   audio thread load: median {100 * med:.1f}%, worst {100 * mx:.1f}%")
     return 0

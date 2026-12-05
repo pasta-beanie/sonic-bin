@@ -25,7 +25,7 @@ DEFAULTS = {"population": 16, "min_fitness": 0.3, "interval_s": 2.0, "duty": 0.5
             "fresh_blood_every": 50, "adaptive_mutation": True}
 FOSSIL_EVERY = 50   # births between moves of what's out of play to the fossil record (block 5b)
 VOTE_WORD = {1: "like", -1: "dislike"}
-FAST = {"workers": 3, "duty": 0.7, "interval_s": 1.0, "prelisten_s": 30.0, "quick_s": 6.0, "lifetime_bars": 16}
+FAST = {"workers": 3, "duty": 0.7, "interval_s": 1.0, "prelisten_s": 30.0, "quick_s": 6.0}
 
 
 def seed_population(pop: Population, founders_dir, out=None, seconds: float = 40.0):

@@ -26,7 +26,7 @@ def main(argv=None):
     li.add_argument("--wav", help="analyse a WAV file instead")
     li.add_argument("--genome", help="render an evolved genome (by id) instead of a piece")
     li.add_argument("--name", help="label for the session folder")
-    li.add_argument("--depth", action="store_true", help="offline/genome: with bed, pulse and texture, as live")
+    li.add_argument("--depth", action="store_true", help="offline/genome: with the room and echo, as live")
     li.add_argument("--no-images", action="store_true")
     co = sub.add_parser("compare", help="compare two sessions")
     co.add_argument("a")

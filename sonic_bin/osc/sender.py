@@ -1,14 +1,7 @@
 """OSC out, latency-compensated.
 
-The default (phase 8) is a small fixed contract for TouchDesigner, all on osc.port (7000),
-every value a float 0-1, smoothed, at most 30 messages a second per address
-(docs/td_quickstart.md):
-  /sb/bed/level /sb/bed/bright          /sb/pulse/level /sb/pulse/phase
-  /sb/events/level /sb/events/density   /sb/texture/level /sb/texture/bright
-  /sb/global/tension /sb/global/harmony
-  /sb/trig/event  1   (an organism sound starts)      /sb/trig/chord  1   (the harmony moves)
-The four-node mode (python3 run.py nodes) sends its own small set instead (docs/td_quickstart.md,
-"four bands around a central beat"):
+The default is a small fixed contract for TouchDesigner, all on osc.port (7000), at most 30
+messages a second per address (docs/td_quickstart.md, "four bands around a central beat"):
   /sb/node/bass /sb/node/harmony /sb/node/melody /sb/node/texture   each node's level (0 while it rests),
                                 read from the layer meter as the step is heard
   /sb/node/<role>/energy        its energy reserve, once a bar
@@ -16,13 +9,13 @@ The four-node mode (python3 run.py nodes) sends its own small set instead (docs/
   /sb/chord/change  1  when the chord moves     /sb/score  the melodic score, once a bar
   /sb/style  "idm" | "ambient" | "chip"  (a string: when it changes, and every few seconds)
 Everything below is sent only with --osc-verbose (config osc.verbose); in-process listeners
-(the window, Ears) always get it.
+(the habitat page, Ears) always get it.
 
 EventPump (its own thread) drains the engine's event log. Every event is
 stamped with the engine sample it plays at, and the stream keeps an anchor
 saying when a given sample reaches the speakers (perf_counter time). The pump
 holds each event until that moment and then delivers it: to OSC, and to any
-other listener (the GUI in phase 3). Visuals therefore land with the sound,
+other listener (the habitat page). Visuals therefore land with the sound,
 not ~10-20 ms ahead of it.
 
 Messages (spec):
@@ -34,13 +27,10 @@ Messages (spec):
   /sonicbin/level    rmsL:float rmsR:float peak:float   (~60 Hz)
   /sonicbin/cut      on:int
   /sonicbin/piece    name:str seed:int bpm:float
-  /sonicbin/evo      id:str generation:int fitness:float   (evolution: when an organism starts)
 Optional single-value mirrors for an OSC In CHOP (config osc.chop_mirror), sent to
 a second port (osc.chop_port, default port + 1) so a DAT and a CHOP never share a port:
   /sonicbin/chop/onset<N>  velocity, then 0.0 after pulse_ms   (one pulse channel per layer)
   /sonicbin/chop/step, /bar, /cut, /rmsL, /rmsR, /peak, /section
-  /sonicbin/chop/evo/id (the id's number, g00217 -> 217), /evo/generation, /evo/fitness,
-  /sonicbin/chop/evo/new  1.0 then 0.0 after pulse_ms, when a new organism starts
   /sonicbin/settle name:str, /sonicbin/chop/settle (pulse): a rewired regulator is back in its band
 Phase 7, sent by the app (not timed to the sound): /sonicbin/coupling value:float,
   /sonicbin/td_link on:int, /sonicbin/damp wire:str
@@ -105,17 +95,13 @@ class EventPump(threading.Thread):
         self._meter_since = 0
         self._last_freq: dict = {}
         self._last_bits = None
-        self.state = {"piece": None, "section": None, "bits": None, "evo": None}
-        self.organisms: dict = {}          # id -> [id, generation, fitness], sent when it starts playing
+        self.state = {"piece": None, "section": None, "bits": None}
         self.delivered = 0
         self.lateness_max = 0.0            # how late (s) the worst delivery was vs its due time
         self.tap: list | None = None       # tests: (due, event) for every drained engine event
         self.raw_listeners: list = []      # callables(event) for every drained engine event (Ears)
         self._sb_last: dict = {}           # /sb/ address -> when it was last sent (30/s cap)
-        self._rate = (0.0, 0.0)            # organism onsets per second, decaying (value, at time)
-        self._tension_raw = 0.0
-        self._tension = 0.0
-        self.nodes_mode = False            # the four-node group is playing: its contract, not phase 8's
+        self.nodes_mode = False            # the four-node group is playing (it sends its style)
         self.style = None                  # its style, repeated for a TD patch opened later
 
     # --- timing ---------------------------------------------------------------------
@@ -131,22 +117,6 @@ class EventPump(threading.Thread):
 
     def due(self, sample: int) -> float:
         return self._t0 + (sample + self.engine.latency) / self.engine.sr + self.offset
-
-    def announce_organism(self, gid: str, generation: int, fitness: float):
-        """Evolution: describe an organism; it goes out with the sound, when that organism starts."""
-        self.organisms[gid] = [str(gid), int(generation), round(float(fitness), 4)]
-
-    def _send_evo(self, pulse: bool):
-        v = self.state["evo"]
-        self._send("/sonicbin/evo", v)
-        if self.osc is not None and self.osc.mirror:
-            digits = "".join(ch for ch in v[0] if ch.isdigit())
-            self._send("/sonicbin/chop/evo/id", [int(digits) if digits else 0])
-            self._send("/sonicbin/chop/evo/generation", [v[1]])
-            self._send("/sonicbin/chop/evo/fitness", [v[2]])
-            if pulse:
-                self._send("/sonicbin/chop/evo/new", [1.0])
-                self._push(time.perf_counter() + self.osc.pulse_s, ("raw", "/sonicbin/chop/evo/new", [0.0]))
 
     def _push(self, t, item):
         heapq.heappush(self._heap, (t, next(self._seq), item))
@@ -219,24 +189,6 @@ class EventPump(threading.Thread):
         self._sb_last[addr] = now
         self._send(addr, [value])
 
-    def _onsets_per_s(self, now: float, add: float = 0.0) -> float:
-        r, t = self._rate
-        r = r * math.exp(-(now - t) / 1.0) + add        # ~1 s window
-        self._rate = (r, now)
-        return r
-
-    def _sb_depth(self, lv: dict):
-        def level(x):
-            return min(1.0, max(0.0, (20.0 * math.log10(max(float(x), 1e-9)) + 60.0) / 60.0))
-        self._tension += 0.25 * (self._tension_raw - self._tension)
-        dens = math.log2(1.0 + self._onsets_per_s(time.perf_counter())) / 5.0     # 31/s -> 1
-        for addr, v in (("/sb/bed/level", level(lv["bed"])), ("/sb/bed/bright", lv["bed_bright"]),
-                        ("/sb/pulse/level", level(lv["pulse"])), ("/sb/pulse/phase", lv["pulse_phase"]),
-                        ("/sb/events/level", level(lv["events"])), ("/sb/events/density", min(1.0, dens)),
-                        ("/sb/texture/level", level(lv["texture"])), ("/sb/texture/bright", lv["texture_bright"]),
-                        ("/sb/global/tension", min(1.0, max(0.0, self._tension))), ("/sb/global/harmony", lv["harmony"])):
-            self._sb(addr, float(v))
-
     def _deliver(self, item):
         if item[0] == "raw":
             self._send(item[1], item[2])
@@ -267,17 +219,10 @@ class EventPump(threading.Thread):
             self.nodes_mode, self.style = True, str(ev[2])
             self._send("/sb/style", [self.style])
             return
-        if kind == "depth":
-            if not self.nodes_mode:
-                self._sb_depth(ev[2])
-            return
         if kind == "chord":
-            self._sb("/sb/chord/change" if self.nodes_mode else "/sb/trig/chord", 1)
+            self._sb("/sb/chord/change", 1)
             return
         if kind == "onset":
-            self._onsets_per_s(time.perf_counter(), 1.0)
-            if not self.nodes_mode:
-                self._sb("/sb/trig/event", 1)
             layer, vel = int(ev[2]), float(ev[3])
             self._send("/sonicbin/onset", [layer, vel])
             if mirror:
@@ -329,7 +274,6 @@ class EventPump(threading.Thread):
                 self._send("/sonicbin/chop/settle", [1.0])
                 self._push(time.perf_counter() + self.osc.pulse_s, ("raw", "/sonicbin/chop/settle", [0.0]))
         elif kind == "state":
-            self._tension_raw = float(ev[2])
             self._send("/sonicbin/state", [float(ev[2])])
             if mirror:
                 self._send("/sonicbin/chop/tension", [float(ev[2])])
@@ -339,9 +283,6 @@ class EventPump(threading.Thread):
             self._last_freq.clear()
             self._last_bits = None
             self._send("/sonicbin/piece", self.state["piece"])
-            if str(ev[2]) in self.organisms:
-                self.state["evo"] = self.organisms.pop(str(ev[2]))
-                self._send_evo(pulse=True)
 
     def _resend_state(self, now):
         """Repeat piece / section / bits every few seconds so a TouchDesigner
@@ -350,7 +291,5 @@ class EventPump(threading.Thread):
             v = self.state[key]
             if v is not None:
                 self._push(now, ("raw", f"/sonicbin/{key}", v))
-        if self.state["evo"] is not None:
-            self._send_evo(pulse=False)
         if self.nodes_mode and self.style is not None:
             self._push(now, ("raw", "/sb/style", [self.style]))

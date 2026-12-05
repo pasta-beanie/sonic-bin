@@ -1,10 +1,10 @@
-"""Overnight 5 Dec, phase 2: render a style at a few seeds, safely, and time it.
+"""Render a style at a few seeds, safely, and time it (first used overnight 5 Dec, phase 2).
 
-    .venv/bin/python renders/overnight-2026-12-05/render_styles.py ambient 1 2 3 [--seconds 120] [--tag iter1]
+    python -m sonic_bin.tools.render_styles ambient 1 2 3 [--seconds 120] [--tag iter1]   -> renders/styles/
 
 Each render: the four nodes with config.toml's [nodes] donors (the same organisms for every style and
 seed, so only the style differs), no newcomers (nothing is bred or written: the Pi is the only writer),
-phase 8's space as live, then sonic_bin/tools/safe_render (25 Hz high-pass, DC out, -15 LUFS, limiter
+the room and echo as live, then sonic_bin/tools/safe_render (25 Hz high-pass, DC out, -15 LUFS, limiter
 at -1 dBFS) and its check; a render that fails the check is not saved. Prints the safety numbers and
 how long the engine took per 512-sample block, as a share of the block's own duration.
 """
@@ -17,7 +17,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-OUT = Path(__file__).resolve().parent
+OUT = ROOT / "renders" / "styles"
+OUT.mkdir(parents=True, exist_ok=True)
 
 
 def render(style: str, seed: int, seconds: float):

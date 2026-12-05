@@ -1,4 +1,4 @@
-"""Phase 1 tests: engine, DSP, bus safety. Run: .venv/bin/python -m unittest -v"""
+"""The engine, DSP and bus safety. Run all tests: .venv/bin/python -m unittest discover -s tests"""
 import math
 import types
 import unittest

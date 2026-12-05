@@ -132,13 +132,12 @@ def pieces(names: list[str], sr: int, safety: dict) -> list[Check]:
             bad.append(f"{n} ({short_error(ex)})")
     if bad:
         return [Check("fail", f"pieces: {len(bad)} cannot load: {'; '.join(bad)}")]
-    return [Check("ok", f"pieces: all {len(set(names))} in the setlist load")]
+    return [Check("ok", f"pieces: {', '.join(dict.fromkeys(names))} load{'s' if len(set(names)) == 1 else ''}")]
 
 
-def run_all(cfg: dict, setlist) -> list[Check]:
+def run_all(cfg: dict, names=("nodes",)) -> list[Check]:
     out = [python_version()]
     out += audio(cfg)
     out += osc(cfg)
-    out += [Check("warn", e) for e in (setlist.errors or [])]
-    out += pieces(setlist.names, cfg["audio"]["samplerate"], cfg["safety"])
+    out += pieces(list(names), cfg["audio"]["samplerate"], cfg["safety"])
     return out

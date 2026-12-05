@@ -1,6 +1,5 @@
-"""The habitat page's side in the main process: the same interface as gui.bridge.GuiBridge
-(send, on_event, commands, alive, start, stop), but instead of a pygame process it serves one
-HTML page from Python's built-in web server, on this Mac only (127.0.0.1).
+"""The habitat page's side in the main process (send, on_event, commands, alive, start, stop):
+it serves one HTML page from Python's built-in web server, on this Mac only (127.0.0.1).
 
 GET /          the page (habitat.html)
 GET /stream    Server-Sent Events: "snap" (the status, sent only when it changed, at most 5 a
@@ -10,7 +9,7 @@ POST /cmd      {"cmd": "play_toggle" | "panic" | "td_toggle" | "td_up" | "td_dow
                or {"cmd": "evo_rate", "value": 0-1} (the evolution rate slider),
                or {"cmd": "vote", "role": "melody", "value": 1 | -1} (a node's + or -)
 
-Closing the page quits sonic-bin, as closing the pygame window does: once a page has been open,
+Closing the page quits sonic-bin: once a page has been open,
 and the last one has gone for CLOSE_GRACE_S (long enough for a reload), commands() says quit.
 
 Nothing here ever waits on the page: events go into a small queue per open page and are
@@ -34,7 +33,7 @@ COMMANDS = {"play_toggle": ("play_toggle",), "panic": ("panic",), "td_toggle": (
             "td_up": ("td", "up"), "td_down": ("td", "down"), "style": ("nodes", "style"),
             "save": ("nodes", "save"), "load": ("nodes", "load")}
 VOTE_ROLES = ("bass", "harmony", "melody", "texture")
-SNAP_KEYS = ("piece", "bpm", "playing", "layers", "mutes", "warn", "td", "nodes")
+SNAP_KEYS = ("piece", "bpm", "playing", "layers", "warn", "td", "nodes")
 SNAP_EVERY_S = 0.2           # the status goes out at most this often (and only when it changed)
 SNAP_ANYWAY_S = 5.0          # ... and at least this often, for a page that just opened
 CLOSE_GRACE_S = 1.0          # the last page gone this long: quit (a reload is back within ~20 ms)
@@ -194,7 +193,7 @@ class WebBridge:
                     self.dropped += 1
 
     def send(self, item) -> None:
-        """("snap", dict) from the main loop (~30 a second); anything else is for the pygame window."""
+        """("snap", dict) from the main loop (~30 a second); anything else is ignored."""
         if item[0] != "snap":
             return
         if not self.clients:                # no page open: nothing to prepare (a page that opens

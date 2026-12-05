@@ -11,7 +11,6 @@ from sonic_bin.engine.piece import PieceInstance
 from sonic_bin.evo import genome as G
 from sonic_bin.evo.breeder import reseed_niches, seed_population
 from sonic_bin.evo.fitness import SETTLED, in_band, recovery_score
-from sonic_bin.evo.live import LIFETIME_RANGE, lifetime_bars, live_score
 from sonic_bin.evo.operators import EFFECTOR_POOL, _cross_cyber
 from sonic_bin.evo.population import Population
 from sonic_bin.tools.offline import render
@@ -226,77 +225,6 @@ class TestHandWrittenRuptures(unittest.TestCase):
         self.assertTrue(any(t.startswith("rupture:") for t in log), log[-10:])
         self.assertTrue(np.isfinite(r.audio).all())
 
-
-class TestLive(unittest.TestCase):
-    def test_lifetimes_cover_the_form(self):
-        sec = lambda *bars: {"form": {"sections": [{"bars": b} for b in bars]}}
-        self.assertEqual(lifetime_bars({}, 32), 32)                  # no form: the default
-        self.assertEqual(lifetime_bars(sec(8, 8), 32), 32)           # two passes of 16
-        self.assertEqual(lifetime_bars(sec(12, 12, 6), 32), 30)      # one pass of 30 (two would be 60)
-        self.assertEqual(lifetime_bars(sec(4, 2), 32), LIFETIME_RANGE[0])
-        self.assertEqual(lifetime_bars(sec(40, 30), 32), LIFETIME_RANGE[1])
-
-    def test_the_live_score_covers_the_whole_turn(self):
-        calm_then_spike = [0.15] * 99 + [1.0]
-        self.assertGreater(live_score(calm_then_spike), 0.95)        # one bad instant at swap-out no longer decides
-        self.assertLess(live_score([1.0] * 99 + [0.15]), 0.05)
-        self.assertEqual(live_score([]), 0.5)
-
-
-class TestFeedbackDelay(unittest.TestCase):
-    def run_delay(self, block, change_at=None, new_time=0.31, n=48000, x=None):
-        from sonic_bin.dsp.fx import FeedbackDelay
-        fd = FeedbackDelay(48000)
-        fd.set(time=0.25, feedback=0.5, mix=1.0)
-        t = np.arange(n) / 48000
-        x = np.stack([np.sin(2 * np.pi * 220 * t)] * 2, 1) * 0.3 if x is None else x
-        out = x.copy()
-        for c in range(0, n, block):
-            if change_at is not None and c <= change_at < c + block:
-                fd.process(out[c:change_at])
-                fd.set(time=new_time)
-                fd.process(out[change_at:c + block])
-            else:
-                fd.process(out[c:c + block])
-        return out
-
-    def test_an_impulse_comes_back_exactly_on_time(self):
-        x = np.zeros((48000, 2))
-        x[0] = 1.0
-        y = self.run_delay(512, x=x)
-        self.assertEqual(int(np.argmax(np.abs(y[100:, 0]))) + 100, 12001)   # 0.25 s, +1 sample from the damping filter (as before)
-
-    def test_same_result_at_any_block_size(self):
-        a = self.run_delay(64, change_at=20000)
-        b = self.run_delay(1000, change_at=20000)
-        self.assertLess(float(np.max(np.abs(a - b))), 1e-9)
-
-    def test_changing_the_time_does_not_click(self):
-        steady = np.max(np.abs(np.diff(self.run_delay(512)[15000:30000, 0])))
-        moved = np.max(np.abs(np.diff(self.run_delay(512, change_at=20000)[15000:30000, 0])))
-        self.assertLess(moved, 1.5 * steady)            # a jump of 0.06 s used to step the waveform
-
-
-class TestClipRatings(unittest.TestCase):
-    def test_the_least_certain_organisms_come_first(self):
-        from sonic_bin.evo.clips import by_uncertainty
-        p = {"sure_like": 0.95, "sure_dislike": 0.05, "unsure": 0.52, "leaning": 0.7}
-        self.assertEqual(by_uncertainty(list(p), p.get), ["unsure", "leaning", "sure_like", "sure_dislike"])
-
-    def test_page_ratings_become_the_users_votes_and_skips_count_for_nothing(self):
-        import json
-        from sonic_bin.evo.clips import ingest
-        from sonic_bin.evo.review import take_inbox
-        tmp = Path(tempfile.mkdtemp())
-        try:
-            (tmp / "r").mkdir()
-            for gid, v in (("g1", 1), ("g2", -1), ("g3", 0)):
-                (tmp / "r" / f"{gid}.json").write_text(json.dumps({"v": v, "t": 1}))
-            self.assertEqual(ingest(tmp / "r", tmp), {"like": 1, "dislike": 1, "skip": 1})
-            got = sorted((m[1], m[2], m[3]) for m in take_inbox(tmp))
-            self.assertEqual(got, [("g1", 1, "user"), ("g2", -1, "user")])
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":

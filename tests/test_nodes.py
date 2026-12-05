@@ -66,7 +66,6 @@ class TestNodes(unittest.TestCase):
         lo, hi = STYLES["idm"]["bpm"]
         self.assertTrue(lo <= m.BPM <= hi)
         self.assertEqual(m.BPM, 124.0)                   # the pulse donor's own tempo, inside the style
-        self.assertEqual(m.DEPTH, "space")
 
     def test_a_missing_role_is_refused(self):
         with self.assertRaises(ValueError):
@@ -569,14 +568,12 @@ class TestStyleFit(unittest.TestCase):
             shutil.rmtree(d)
 
 
-class TestSpaceOnlyDepth(unittest.TestCase):
-    """A piece with DEPTH = "space" gets phase 8's echo and room, but no bed, pulse or texture."""
+class TestRoom(unittest.TestCase):
+    """Depth is the echo and the room, nothing else (no bed, pulse or texture since 5 Dec)."""
 
-    def one_click(self, space: bool):
+    def one_click(self):
         m = types.ModuleType("one_click")
         m.NAME, m.BPM, m.STEPS_PER_BAR, m.LAYERS = "one click", 120, 8, ["c"]
-        if space:
-            m.DEPTH = "space"
 
         def step(p):
             if p.bar == 0 and p.step_in_bar == 0:
@@ -584,17 +581,15 @@ class TestSpaceOnlyDepth(unittest.TestCase):
         m.step = step
         return PieceInstance(m, 1, SR, defaults()["safety"])
 
-    def test_echo_and_room_stay_bed_pulse_and_texture_go(self):
+    def test_echo_and_room_ring_and_nothing_else_plays(self):
         def level(r, a, b):
             x = r.audio[int(a * SR):int(b * SR)].astype(float)
             return 20 * np.log10(np.sqrt((x ** 2).mean()) + 1e-12)
-        space = render(self.one_click(True), 7.0, sr=SR, depth=True, capture_pre=False, preroll=0.0)
-        full = render(self.one_click(False), 7.0, sr=SR, depth=True, capture_pre=False, preroll=0.0)
-        dry = render(self.one_click(True), 7.0, sr=SR, depth=False, capture_pre=False, preroll=0.0)
+        space = render(self.one_click(), 7.0, sr=SR, depth=True, capture_pre=False, preroll=0.0)
+        dry = render(self.one_click(), 7.0, sr=SR, depth=False, capture_pre=False, preroll=0.0)
         self.assertLess(level(dry, 0.5, 1.0), -150.0)         # the click alone is over in milliseconds ...
         self.assertGreater(level(space, 0.5, 1.0), -100.0)    # ... its echo and room ring on
-        self.assertGreater(level(full, 6.0, 7.0), -45.0)      # a normal piece keeps its bed under it
-        self.assertLess(level(space, 6.0, 7.0), -100.0)       # this one doesn't: no bed, pulse or grains
+        self.assertLess(level(space, 6.0, 7.0), -100.0)       # ... and die away: no bed, pulse or grains
 
 
 if __name__ == "__main__":

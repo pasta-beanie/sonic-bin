@@ -82,7 +82,6 @@ class Hooks(unittest.TestCase):
         d.set_space({"reverb_seconds": 7.0, "reverb_send": {"events": 0.6}})
         self.assertAlmostEqual(d.reverb.t60, 7.0)
         self.assertEqual(d.sends["reverb_send"]["events"], 0.6)
-        self.assertEqual(d.sends["reverb_send"]["bed"], base_send["bed"])
         d.set_space({})
         self.assertAlmostEqual(d.reverb.t60, base_rev)
         self.assertEqual(d.sends["reverb_send"], base_send)

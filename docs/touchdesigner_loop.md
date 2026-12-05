@@ -1,5 +1,10 @@
 # The TouchDesigner loop (Phase 7): the picture talks back
 
+> **Since 5 December 2026 (evolve mode retired):** only `/td/motion` matters. The four nodes have no
+> targets of their own, so the wires below no longer move anything; the picture's motion, weighted by
+> the coupling, makes the four busier or calmer (`sonic_bin/nodes/group.py`). The rest of this page is
+> kept for analysing the picture, which is unchanged.
+
 sonic-bin already sends its sound to TouchDesigner (port 7000, plus single-value mirrors on 7002; see `docs/touchdesigner.md`). In Phase 7, TouchDesigner analyses **its own output picture** and sends four numbers back to sonic-bin on **port 7001**:
 
 | Address | 0 … 1 means | Default wire (what it nudges in the sound) |

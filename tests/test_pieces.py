@@ -1,4 +1,4 @@
-"""Phase 4 tests: generators, every piece passes self-verification, sections, generator reload."""
+"""Generators, every piece passes self-verification (the four nodes and the test pieces), generator reload."""
 import os
 import unittest
 from pathlib import Path
@@ -59,28 +59,12 @@ class TestAllPieces(unittest.TestCase):
                 self.assertTrue(np.array_equal(a.audio, b.audio))
 
 
-class TestSections(unittest.TestCase):
-    def test_longform_runs_its_sections_in_order(self):
-        r = render("longform", 78.0, capture_pre=False)
-        names = [e[3] for e in r.events if e[1] == "section"]
-        self.assertEqual(names, ["void", "grid", "trains", "cluster", "rupture", "coda", "void"])
-
-    def test_section_jump_lands_on_next_bar(self):
-        r = render("longform", 6.0, preroll=0.0, capture_pre=False, commands=[(2.5, ("section", 1)),
-                                                                              (2.6, ("section", 1))])
-        secs = [e for e in r.events if e[1] == "section"]
-        self.assertEqual(secs[1][0], 2 * 96000)           # next bar line after 2.5 s
-        self.assertEqual(secs[1][3], "trains")             # two jumps forward from void
-        back = render("longform", 4.0, preroll=0.0, capture_pre=False, commands=[(0.5, ("section", -1))])
-        self.assertEqual([e[3] for e in back.events if e[1] == "section"][1], "coda")   # wraps around
-
-
 class TestGeneratorReload(unittest.TestCase):
     def test_editing_a_generator_reloads_the_piece(self):
-        path = GENERATORS_DIR / "binary.py"
+        path = GENERATORS_DIR / "spectral.py"
         original = path.read_text()
         r = Reloader(SR, defaults()["safety"])
-        r.watch("binary_text")
+        r.watch("homeostat")
         eng = type("E", (), {"cur_bar": 0, "sec_idx": 0, "sec_start_bar": 0})()
         try:
             self.assertIsNone(r.poll(eng, 1))
@@ -89,11 +73,11 @@ class TestGeneratorReload(unittest.TestCase):
             os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
             inst = r.poll(eng, 1)
             self.assertIsNotNone(inst)
-            self.assertEqual(binary.RELOAD_MARKER, 1)
+            self.assertEqual(spectral.RELOAD_MARKER, 1)
         finally:
             path.write_text(original)
             import importlib
-            importlib.reload(binary)
+            importlib.reload(spectral)
 
 
 if __name__ == "__main__":

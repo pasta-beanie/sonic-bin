@@ -1,4 +1,4 @@
-"""Phase 7 (simplified): faster evolution, evolving form, self-correction that learns,
+"""Breeding: faster evolution, evolving form, self-correction that learns,
 learning taste. Temporary folders only: the real evo/ population is never touched."""
 import copy
 import json
@@ -503,19 +503,6 @@ class TestRecords(unittest.TestCase):
         other = sorted(pop.state["living"])[2]
         _handle(pop, ("live", other, {"score": 0.0, "healthy": False, "memory": mem}))
         self.assertNotEqual(pop.genome(other).get("cyber", {}).get("memory"), mem)   # unhealthy runs teach nothing
-
-    def test_the_live_report_carries_the_learned_memory(self):
-        import types
-        from sonic_bin.evo.live import Evolution
-        mem = {"loudness|register|-1": [2, 3]}
-        cy = types.SimpleNamespace(state=lambda: {"tension": 0.15, "memory": mem})
-        sess = types.SimpleNamespace(engine=types.SimpleNamespace(cyber=cy, bus=types.SimpleNamespace(muted=False)),
-                                     stream=types.SimpleNamespace(xruns=0))
-        evo = Evolution(sess, {}, root=self.tmp)
-        evo.current = "g99999"
-        evo._report_current()
-        m = evo.inq.get(timeout=5)
-        self.assertEqual((m[0], m[1], m[2]["memory"]), ("live", "g99999", mem))
 
 
 class TestGuardrails(unittest.TestCase):

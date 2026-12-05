@@ -1,9 +1,11 @@
 """The fixed render behind the style regression test (tests/test_style_regression.py).
 
 Each style plays the tracked founders for 24 s, seed 3, chords allowed to move every 8 s, with
-phase 8's space around it (the live session's depth, at its defaults), through the same engine.
-`python -m tests.style_regression write` records them to tests/data/ (done once, from the code
-before the style refactor, 5 Dec); the test renders again and compares.
+the room and echo around it (the live session's depth, at its defaults), through the same engine.
+`python -m tests.style_regression write` records them to tests/data/ (first from the code before the
+style refactor, 5 Dec; again when evolve mode retired, 5 Dec: the old bed no longer leaks into the
+reverb in the first 0.1 s, a tail of at most -50 dBFS gone after 4 s, and identical from 12 s on);
+the test renders again and compares.
 
 Only every STRIDE-th sample is stored (a ~200 KB fingerprint instead of a 9 MB file): a change
 anywhere in the sound shows in it. The events (what TouchDesigner is sent) are stored whole."""

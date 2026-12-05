@@ -3,7 +3,9 @@ __pycache__/
 *.pyc
 .DS_Store
 logs/
-renders/*.wav
+# recordings, renders and experiments: big, and some are other people's music (the repo is public)
+renders/
+media/liked-songs/
 ears/sessions/
 ears/compare/
 # evolution runtime state (founders are tracked; bookmarks can be committed on purpose)
@@ -19,7 +21,5 @@ media/reference/
 evo/snapshots/
 evo/styles/
 evo/clip_ledger.json
-renders/clippage/
-renders/clippage_ratings/
 # this machine's private settings (the ntfy topic): the repo is public
 config.local.toml

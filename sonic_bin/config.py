@@ -25,20 +25,17 @@ DEFAULTS: dict = {
     },
     "osc": {"enabled": True, "host": "127.0.0.1", "port": 7000, "visual_offset_ms": 0.0,
             "level_rate_hz": 60.0, "state_resend_s": 2.0, "chop_mirror": True, "chop_port": 7002, "pulse_ms": 20.0,
-            "tree": True, "tree_resend_s": 30.0, "verbose": False},
-    "cyber": {"enabled": True},
+            "verbose": False},
     "depth": {"enabled": True},
     "td": {"enabled": True, "port": 7001, "coupling": 0.5, "loop_on": False, "wires": []},
-    "evolution": {"mode": "normal", "population": 16, "lifetime_bars": 32, "workers": 2, "duty": 0.5,
+    "evolution": {"population": 16, "workers": 2, "duty": 0.5,
                   "max_disk_mb": 300.0, "min_fitness": 0.3, "interval_s": 2.0, "crossover": 0.35, "seed": 1,
-                  "prelisten_s": 40.0, "quick_s": 8.0, "xrun_limit": 3, "fresh_blood_every": 50},
-    "gui": {"enabled": True, "fullscreen": False, "width": 1280, "height": 720, "fps": 60, "accent": ""},
+                  "prelisten_s": 40.0, "quick_s": 8.0, "fresh_blood_every": 50},
     "web": {"port": 8765, "open_browser": True, "quit_when_closed": True},
     "nursery": {"root": "evo/styles/chip", "workers": 2, "duty": 0.5, "checkpoint_h": 24.0, "pause_c": 80.0,
                 "resume_c": 70.0, "min_free_gb": 4.0, "max_disk_mb": 20000.0, "ntfy_topic": "", "host": "bencpi@raspberrypi.local",
                 "path": "~/sonic-bin"},
     "clips": {"port": 8770, "target": 12, "page": "renders/clips-chip", "ratings": "renders/clips-chip-ratings"},
-    "performance": {"start_piece": "", "autoplay": True, "auto_advance": False},
 }
 
 

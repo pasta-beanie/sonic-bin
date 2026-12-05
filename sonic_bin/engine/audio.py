@@ -38,7 +38,6 @@ class Engine:
         self.pending: PieceInstance | None = None
         self.pending_keep = False       # True: the pending piece continues the bar count (hot reload)
         self.dead = False               # current piece raised: stay silent until the next bar
-        self.pending_stop = False
         self.transport: Transport | None = None
         self.playing = False
         self.panicking = False
@@ -66,7 +65,7 @@ class Engine:
         self.layer_meter = None                 # per-layer loudness, for pieces with METER_LAYERS = True
         self.picture = None                     # live: TD picture motion and how far it counts (set by the app)
         self.out_full = np.zeros((max_block, 2), np.float32)
-        self.depth = None                       # phase 8: bed / pulse / events / texture (set_depth; live only)
+        self.depth = None                       # the room and the echo (engine/depth.py; set_depth)
         self.sense_bus = None                   # ... and the organism-only master chain its sensors hear
         self.cyber_rings = None                 # live: shared-memory rings read by the control process
         self.inline_control_s = 0.0             # offline: time spent computing control ticks inline
@@ -77,7 +76,7 @@ class Engine:
         self.s3 = np.zeros(max_block)
 
     def set_depth(self, depth) -> None:
-        """Phase 8: play bed, pulse and texture around the piece (engine/depth.py)."""
+        """The room and the echo around the piece (engine/depth.py)."""
         self.sense_bus = Bus(self.sr, self.max_block, self.safety) if depth is not None else None
         self.depth = depth
 
@@ -138,19 +137,13 @@ class Engine:
             if self.fx_lowpass is not None:
                 self.fx_lowpass.process(mix)
         if self.depth is not None:
-            # phase 8: the organism becomes the events layer of four. Its own sensors hear the
-            # organism alone through their own copy of the master chain, exactly as before
-            # depth existed, so homeostasis (and live = offline) is unchanged.
+            # the room and the echo join the sound; a piece's own sensors hear it dry, through
+            # their own copy of the master chain, so homeostasis is the same with or without.
             cg = self.bus.cut_gain(bstart, n)
             if cg is not None:
                 mix *= cg[:, None]
             heard = self.sense_bus.process(mix, bstart, cuts=False)    # runs every block, in step with the main bus
-            self.depth.layers_on = getattr(getattr(self.piece, "module", None), "DEPTH", "full") != "space"
             out = self.bus.process(self.depth.process(mix, bstart, n, self.playing, cg), bstart, cuts=False)
-            if cy is not None and cy is self.cyber:                  # step 4: drifting set points
-                shift = self.depth.target_shift(bstart, cy)
-                if shift is not None:
-                    cy.cmds.append((bstart, ("swell", shift)))
         else:
             out = heard = self.bus.process(mix, bstart)
         if self.ears_tap is not None:
@@ -182,15 +175,11 @@ class Engine:
                 if bus.master_target == 0.0:
                     bus.fade_in()
             self.panicking = False
-            self.pending_stop = False
             self._start(inst, at, keep_bar=cmd[2] if len(cmd) > 2 else None)
         elif op == "stop":
             self.playing = False
             self.pending = None
-            self.pending_stop = False
             self._fade_tones(at, 480)
-        elif op == "stop_at_bar":     # end of a setlist: stop exactly on the next bar line
-            self.pending_stop = True
         elif op == "panic":
             for bus in self._buses():
                 bus.panic()
@@ -391,11 +380,6 @@ class Engine:
             if g.order == 0:
                 bar, sib = divmod(k, tr.steps_per_bar)
                 if sib == 0:
-                    if self.pending_stop:
-                        self.pending_stop = False
-                        self.playing = False
-                        self._fade_tones(s, 480)
-                        return
                     if self.pending is not None:
                         new, self.pending = self.pending, None
                         self._start(new, s, keep_bar=bar if self.pending_keep else None)
