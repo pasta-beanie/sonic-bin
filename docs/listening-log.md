@@ -173,3 +173,27 @@ After iter08 our sub moves like the tracks' (8.8 dB between 50 ms moments), but 
 **Ears, seed 1:** -15 LUFS, brightness 282 Hz (tracks 265), sub 25 %, low 50 %, mid 24 %; 0.35 note starts a second. The forest whistle rose 0.7 dB (4-8 kHz: -24.8 → -24.1 dB of the total; before iter04b it was -16.2).
 **Listen for:** the clouds a touch more present between the chords.
 **Clips:** `renders/styles/ambient_iter10_seed{1,2,3}.wav`.
+
+### iter11: the rumble ~2 dB louder (kept; listen for weight)
+**Hypothesis:** I think a louder rumble will close the last level-jump gaps and seed 2's bass share because the moving noise then carries more of the low end and the steady drone tones less of it (as a share), without turning the drone down.
+**Change:** `RUMBLE` 24 → 30 in organism.py (all worlds, the Pi's organisms too).
+
+| | seed 1 | seed 2 | seed 3 |
+|---|---|---|---|
+| max_jump_db | 3.43 → 3.97 | 3.25 → 4.02 | 4.01 → 4.01 |
+| low_share | 0.50 → 0.44 | 0.53 → 0.46 (+0.02 → 0) | 0.37 → 0.34 |
+| sub_share | ~0.25 → 0.34 | ~0.26 → 0.35 | ~0.18 → 0.23 |
+| **sum of gaps** | **0.21 → 0.06** | **0.28 → 0.05** | **0.05 → 0.05** |
+
+**Ears, seed 1:** -15 LUFS, crest 14.9 dB, brightness 260 Hz; sub 34 %, low 44 %, mid 21 %; low end left/right 0.28. The limiter touches 0.008 % of the samples; no new clicks.
+**Listen for:** a heavier floor on headphones (a third of the energy under 60 Hz; the tracks' median is 16 %, their range up to 57 %). If it's too much, iter10 is the same without it.
+**Clips:** `renders/styles/ambient_iter11_seed{1,2,3}.wav`.
+
+### Loop 2 summary
+Kept: iter08 (the rumble), iter10 (texture +2 dB), iter11 (rumble +2 dB). Reverted and parked: iter07 (pad flutter; clips for Ben), iter09 (the low band's stillness; the breath pulsed).
+
+| sum of gaps | seed 1 | seed 2 | seed 3 |
+|---|---|---|---|
+| iter00 (loop 1 baseline) | 1.31 | 1.66 | 0.54 |
+| iter06 (Ben's pick, loop 2 baseline) | 0.84 | 1.11 | 0.29 |
+| iter11 | 0.06 | 0.05 | 0.05 |

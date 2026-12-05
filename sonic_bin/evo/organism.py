@@ -153,8 +153,8 @@ class Part:
 
 
 # the drone's floor (goal loop): ~16 % of the liked tracks' energy sits under 60 Hz, broad and noise-like
-RUMBLE = 24.0                # the rumble's level, relative to the drone's root: noise band-passed to 30-55 Hz keeps
-RUMBLE_BAND = (30.0, 55.0)   # ~0.1 % of its power; calibrated so ~25 % of the energy sits under 60 Hz, as with the old sub
+RUMBLE = 30.0                # the rumble's level, relative to the drone's root: noise band-passed to 30-55 Hz keeps
+RUMBLE_BAND = (30.0, 55.0)   # ~0.1 % of its power; ~34 % of the energy under 60 Hz (iter08: 24, ~25 %; iter11: 30)
 
 
 class DronePart(Part):
