@@ -84,3 +84,30 @@ The sum fell on two seeds, but only through small low_share shifts; the gap it a
 **Attempt 1:** the field bed's band edge from 12 to 24 dB/oct (`dsp/field.py`). 4-8 kHz unchanged (the insects sit inside the band, below its 6 kHz top); sums 0.83/1.06/0.44 → 0.82/1.06/0.42. It didn't do what the hypothesis said, so reverted.
 **Attempt 2:** the bed's top capped at 3.5 kHz (`FIELD_TOP_HZ` in organism.py). 4-8 kHz down 7-9 dB on every seed (s1 -16.2 → -24.7 dB of the total), width 0.27/0.24/0.37 → 0.24/0.22/0.34. Sums 0.83 → 0.84, 1.06 → 1.11, 0.44 → 0.29: fell on one seed only (low_share rose on seeds 1-2), so reverted by the loop's rule and parked.
 **For Ben's ears:** `renders/styles/ambient_iter04b_seed{1,2,3}.wav` is the clip without the whistle. The metric is against it; your ear may not be.
+
+### iter05: the drone 2 dB down in the ambient world (kept)
+**Hypothesis:** I think a quieter drone will close the low_share gap because seeds 1-2 still put 73-80% of their energy below 250 Hz (the tracks' median: about 60%), and the drone is what's there.
+**Change:** `gains_db` drone 0 → -2 dB in `sonic_bin/styles/ambient.py`.
+
+| | seed 1 | seed 2 | seed 3 |
+|---|---|---|---|
+| low_share | 0.51 → 0.48 | 0.55 → 0.52 (+0.07 → 0) | 0.39 → 0.34 |
+| sub_share | 0.22 → 0.18 | ~0.21 → 0.18 | ~0.12 → 0.11 |
+| mid_share | 0.23 → 0.29 | ~0.19 → 0.24 | ~0.36 → 0.42 |
+| width | 0.27 → 0.28 | 0.24 → 0.26 | 0.37 → 0.38 (+0.02 → +0.06) |
+| max_jump_db | 1.95 → 2.26 | 1.40 → 1.64 | 3.45 → 3.55 |
+| **sum of gaps** | **0.83 → 0.75** | **1.06 → 0.92** | **0.44 → 0.44** |
+
+**Ears, seed 1:** -15 LUFS, crest 15 dB; brightness 406 → 505 Hz (the tracks' median 265, range 120-2330); sub, low and mid now sit within a few dB of each other through the clip instead of the bass on top. The drone's 82 Hz is still the loudest single tone (-20 dB). The pad's flutter is unchanged (as in iter03).
+**Listen for:** the bass a touch lighter, the chords and the texture more in front. Seed 3 is now the brightest of the three (912 Hz) and slightly wider than the tracks.
+**Clips:** `renders/styles/ambient_iter05_seed{1,2,3}.wav`.
+
+### Loop summary (5 iterations)
+Kept: iter01 (sub-octave), iter03 (pad +3 dB), iter05 (drone -2 dB). Reverted: iter02 (louder accents, max_jump parked), iter04 (forest bed's top, parked with clips for Ben).
+
+| sum of gaps | seed 1 | seed 2 | seed 3 |
+|---|---|---|---|
+| iter00 baseline | 1.31 | 1.66 | 0.54 |
+| iter05 | 0.75 | 0.92 | 0.44 |
+
+What's left of the sums is the two parked gaps (max_jump 0.2-0.7, low_correlation 0.2, deliberately mono bass) and seed 3's width (+0.06).
