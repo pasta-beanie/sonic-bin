@@ -43,7 +43,7 @@ To see the messages without TouchDesigner: `python tools/fake_td.py --count --se
 
 ## Sending the picture back
 
-Send `/td/motion` (0–1) to port 7001, for example with `td/sonicbin_out.tox`; press **C** to turn the loop on. A busy picture makes the four nodes busier, a still one calmer; `[ ]` set how far it counts. See `docs/touchdesigner_loop.md` for analysing the picture.
+Send `/td/motion` (0–1) to port 7001 (`docs/touchdesigner_loop.md` builds it step by step); press **C** to turn the loop on. A busy picture makes the four nodes busier, a still one calmer; `[ ]` set how far it counts. See `docs/touchdesigner_loop.md` for analysing the picture.
 
 ## Everything else
 
