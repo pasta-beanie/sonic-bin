@@ -269,6 +269,10 @@ class PadPart(Part):
             v.bright_to(p.now, b, p.sr)
 
 
+FIELD_TOP_HZ = 3500.0   # the field bed's top, whatever the genome asks (goal loop iter04b, Ben preferred it by ear
+                        # 5 Dec: the forest's insects at 4.5-7 kHz made a thin, steady whistle over the soundscape)
+
+
 class TexturePart(Part):
     role = "texture"
 
@@ -284,7 +288,8 @@ class TexturePart(Part):
         d = self.g
         self.held = []
         if d["field"] and d["field_level"] > 0:
-            self.held = [p.field(self.layers[1], d["field"], amp=d["field_level"] * CALIBRATE["field"], band=tuple(d["field_band"]),
+            lo, hi = d["field_band"]
+            self.held = [p.field(self.layers[1], d["field"], amp=d["field_level"] * CALIBRATE["field"], band=(lo, min(hi, FIELD_TOP_HZ)),
                                  attack_ms=max(fade_s, 6.0) * 1000.0, level=self.level(p, sc))]
         self.cloud_at = p.now / p.sr - self.g["cloud_s"] * self.g["gap"] * 0.6      # the first cloud soon
 

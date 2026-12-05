@@ -111,3 +111,18 @@ Kept: iter01 (sub-octave), iter03 (pad +3 dB), iter05 (drone -2 dB). Reverted: i
 | iter05 | 0.75 | 0.92 | 0.44 |
 
 What's left of the sums is the two parked gaps (max_jump 0.2-0.7, low_correlation 0.2, deliberately mono bass) and seed 3's width (+0.06).
+
+### iter06: Ben's pick, iter04b (kept by ear, 5 Dec)
+**Ben:** "iter04b is better than iter05, the muted drone sounds more like what i'm hoping for." His rating overrides the metric, which had reverted it.
+**Change:** iter04b exactly: the forest bed's top capped at 3.5 kHz (`FIELD_TOP_HZ` in organism.py) and its band edges at 24 dB/oct (dsp/field.py); the ambient world's drone back at 0 dB (iter05's -2 dB undone), the pad stays at +3 dB. `ambient_iter06_seed*.wav` is sample-for-sample identical to `ambient_iter04b_seed*.wav`.
+**What changed in the sound:** the steady insect whistle at 4.5-7 kHz is 7-9 dB quieter; the top is darker and a little narrower (width 0.24/0.22/0.34).
+
+| sum of gaps | seed 1 | seed 2 | seed 3 |
+|---|---|---|---|
+| iter00 baseline | 1.31 | 1.66 | 0.54 |
+| iter05 | 0.75 | 0.92 | 0.44 |
+| **iter06 (kept)** | **0.84** | **1.11** | **0.29** |
+| iter06b (iter06 + drone -2 dB, for comparison) | 0.71 | 0.97 | 0.22 |
+
+The metric's remaining complaint on seed 2 is the bass share (0.56 against the tracks' top 0.52); Ben hears the darker balance as closer to what he wants.
+**Tests:** all pass; ambient style snapshot re-recorded; the 10 Pi genomes validate and play.

@@ -101,7 +101,7 @@ class FieldBed(Held):
         self.P = max(1, n - self.X)                              # the loop's period
         self.off = int(rng.integers(0, self.P)) if n else 0       # each bed starts somewhere else in it
         lo, hi = float(band[0]), float(min(band[1], 0.45 * sr))
-        self.sos = signal.butter(2, [lo, max(lo * 1.5, hi)], btype="band", fs=sr, output="sos")
+        self.sos = signal.butter(4, [lo, max(lo * 1.5, hi)], btype="band", fs=sr, output="sos")   # 24 dB/oct (was 12: goal loop iter04b, with the bed's top at 3.5 kHz in organism.py)
         self.zi = np.zeros((self.sos.shape[0], 2, 2))
         self.warmth = float(warmth)
         self.dw = 2 * math.pi / max(1.0, drift_s * sr)
