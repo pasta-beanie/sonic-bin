@@ -392,3 +392,4 @@ Ben: "g04559 is way too strong. the bass is almost deafening." Then: "a00035 is 
   Before the fix g04559 was at -22.7. The basses still differ by up to 11 dB from one organism to the next.
 - **Ears**, 45 s of the live session, still at the old bass level: 97% of the energy is below 250 Hz, 3% is in the mids and nothing is in the highs. Brightness is 117 Hz. Beat 0.07 (almost no pulse is heard). The melody's notes are mostly masked: 16 of 27 merge into the low end.
 - **Reading:** "boring" fits the measurements. The music is one dark hum with no pulse and nothing up top. That cuts against Ben's taste for beats.
+- **Pulse up:** Ben said yes, so ambient's pulse goes from -12 to -2 dB. Measured alone over 60 s, it now plays at -33.9 dBFS RMS, level with the melody (-32.6 to -34.0). Before, it was about -44.
