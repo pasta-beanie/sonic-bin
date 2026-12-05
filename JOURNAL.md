@@ -365,3 +365,30 @@ The Mac never ran long enough for this to show. It doesn't threaten the first tw
 - Code: about 4,500 lines of Python lighter (tests included). Tests: 290, only the known learning test fails (it still covers live code:
   pre-listen memory is inherited by offspring).
 - Left for Ben: delete ambient_v0 once ambient is judged; idm's fate; the learning test (fix or drop).
+
+## 2026-12-05, Ben's ambient listen (aiming at a 60 s Instagram clip)
+- Pi nursery paused: moving away from chip (Ben: "breeding more of what I don't want will not help").
+- "g04559 is way too strong. the bass is almost deafening."
+  Measured: Ears (20 s live) put 92 % of the energy below 250 Hz, peaks at the -1 dBFS ceiling. Offline, the same
+  four one part at a time: bass -22.7 dBFS RMS, melody -34.0, harmony -42.9, pulse -43.8: the bass alone is
+  nearly the whole mix. Not just g04559: other basses in ambient sit 6-17 dB over the melody (c00049 -17.0,
+  g00895 -28.2). Cause: the bass is a sustained drone, and the +3 dB bass level in config.toml was set for chip.
+
+### 5 Dec, ambient listen: the bass is too loud, and the music is boring
+
+Ben: "g04559 is way too strong. the bass is almost deafening." Then: "a00035 is also much too loud." Then: "it's also quite boring."
+
+- **Fix:** ambient's bass goes from 0 to -10 dB (`sonic_bin/styles/ambient.py`). Chip is unchanged and the style tests pass.
+- **Measured** offline, 60 s, after this fix, each bass played alone, in dBFS RMS:
+
+  | Bass | Bass level | Melody level |
+  |---|---|---|
+  | a00035 | -29.1 | -32.6 |
+  | g04559 | -32.7 | -34.0 |
+  | g04565 | -32.7 | -34.0 |
+  | c00049 | -27.0 | -33.0 |
+  | g00895 | -38.2 | -33.9 |
+
+  Before the fix g04559 was at -22.7. The basses still differ by up to 11 dB from one organism to the next.
+- **Ears**, 45 s of the live session, still at the old bass level: 97% of the energy is below 250 Hz, 3% is in the mids and nothing is in the highs. Brightness is 117 Hz. Beat 0.07 (almost no pulse is heard). The melody's notes are mostly masked: 16 of 27 merge into the low end.
+- **Reading:** "boring" fits the measurements. The music is one dark hum with no pulse and nothing up top. That cuts against Ben's taste for beats.
