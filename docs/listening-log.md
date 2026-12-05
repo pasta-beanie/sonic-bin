@@ -49,3 +49,15 @@ Not chased: low_correlation. Our bass is mono on purpose (it survives phone spea
 **Listen for:** a deeper floor under everything. On laptop speakers it will hardly show; on headphones it should feel fuller, not louder (the level is the same -15 LUFS). If it feels heavy, the knob is `SUB`.
 **Tests:** all pass; style snapshots re-recorded (audio changed by the sub; events gained only its start). All 10 Pi genomes validate and play.
 **Noticed for later:** steady bright lines at 5-7 kHz through the whole clip (a thin whistle?), and faint regular ticks above 16 kHz (~-60 dB).
+
+### iter02: louder accents (reverted, then parked)
+**Hypothesis:** I think louder accents will close the max_jump_db gap because the liked tracks' level jumps by 4-8 dB from one moment to the next and our bells were the only thing that could make such jumps.
+**Change:** the ambient world's accent gain -2 → +1 dB (iter02), then → +3 dB (iter02b). Both reverted.
+
+| | iter01 | iter02 (+3 dB) | iter02b (+5 dB) |
+|---|---|---|---|
+| max_jump_db s1 / s2 / s3 | 1.95 / 1.13 / 3.45 | 2.19 / 1.15 / 3.64 | 2.19 / 1.23 / 3.72 |
+| width s3 (gap) | 0.40 (+0.13) | 0.42 (+0.23) | 0.44 (+0.30) |
+| **sum of gaps** | **0.86 / 1.17 / 0.55** | **0.78 / 1.15 / 0.59** | **0.78 / 1.10 / 0.64** |
+
+The sum fell on two seeds, but only through small low_share shifts; the gap it aimed at barely moved (0.2 dB at most) and seed 3 got wider than the tracks. Two attempts, so max_jump goes to docs/parked.md: the jumps in the tracks come from something other than bells.
