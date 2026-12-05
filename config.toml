@@ -77,8 +77,8 @@ wires = [
 
 [nodes]                # python3 run.py nodes: four nodes around a central pulse (docs/plan-four-nodes.md, stage 1)
 style = "chip"
-styles_on = ["chip"]   # the styles Y moves between: chip only for now (your choice, 4 Dec); idm and ambient are
-                       # kept and come back by adding them here. Each style breeds its own population, evo/styles/<style>/
+styles_on = ["chip", "ambient"]   # the styles Y moves between (ambient added 5 Dec, your choice); idm is
+                       # kept and comes back by adding it here. Each style breeds its own population, evo/styles/<style>/
 chord_s = 300.0        # each chord holds this long (your choice: about 5 minutes; stage 2 lets the melody earn it)
 seed = 1
 # who plays where: one organism per role (candidates: python -m sonic_bin.nodes.group pools)
