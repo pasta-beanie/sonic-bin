@@ -3,14 +3,11 @@
 ## North star
 sonic-bin exists to make music Ben would post under @bnsh_av without apologising for it.
 
-Current target: one 60-second ambient clip that holds up next to the liked ambient reference tracks in media/liked-songs/ (ambient1.mp3, ambient2.mp3).
+Current target: keep building sonic-bin as a musical ecosystem. The 60-second ambient clip phase is finished (5 Dec 2026).
 
 ## Rules for this phase
-- Every change must make the sound better. If it doesn't, write it in docs/parked.md and don't build it.
-- Paused this phase: Pi nursery work, cyber ecosystem UI, live performance features, new TD outputs.
-- Breeding on the Pi keeps running (Ben, 5 Dec 2026): don't stop or disable it. Paused means no new work on the nursery, not switching it off.
-- Allowed: the style refactor, the ambient style, and Ears analysis used to compare our output against the reference.
-- End every session by rendering a clip to renders/ and noting in docs/listening-log.md what changed and what Ears reports against the reference.
+- Open again: Pi nursery work, the ecosystem UI, live performance features and TD outputs.
+- Breeding on the Pi keeps running: don't stop or disable it.
 
 ## How to do that here
 - Python: `.venv/bin/python` (the system `python3` lacks packages). Tests: `.venv/bin/python -m unittest discover -s tests -t .` (no pytest).
