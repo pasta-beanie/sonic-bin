@@ -509,7 +509,7 @@ class TestStyles(unittest.TestCase):
         self.assertEqual(g.style_name, "ambient")
         self.assertEqual(g.p._engine.transport.bpm, STYLES["ambient"]["start_bpm"])
         self.assertEqual(g.chord_s, STYLES["ambient"]["chord_s"])
-        self.assertEqual(g.nodes["pulse"].genome["layer"][0]["pattern"]["n"], 2 * 4)  # the heartbeat
+        self.assertTrue(all(L["level"] == 0.0 for L in g.nodes["pulse"].layers))     # ambient's pulse is silent
         self.assertIsNone(g.next_style)
         self.assertEqual(g.view["style"], "ambient")
 
@@ -538,35 +538,40 @@ class TestStyles(unittest.TestCase):
 
 
 class TestBuild(unittest.TestCase):
-    """The build-up (a style's arc.enter, 5 Dec): the pulse alone first, then the others one by one,
-    each fading in over the style's fade_bars."""
+    """The build-up (a style's arc.enter, 5 Dec): the parts come in one by one on their bars, each
+    fading in over the style's fade_bars; a part on bar 0 fades in from the start."""
 
     def group(self, style):
         inst = PieceInstance(build_group(FOUNDERS, style=style, candidates=SOLO), 1, SR, defaults()["safety"])
         return inst, inst.ctx.state.group
 
-    def test_ambient_starts_with_the_pulse_and_the_others_come_in_on_their_bars(self):
-        arc = G.style_objects()["ambient"].arc
-        self.assertEqual(sorted(arc.enter), sorted(NODES))
+    def waiting(self):
+        enter = G.style_objects()["ambient"].arc.enter
+        return enter, sorted((r for r in enter if enter[r] > 0), key=enter.get)
+
+    def test_ambient_brings_its_parts_in_on_their_bars_and_its_pulse_is_silent(self):
+        enter, later = self.waiting()
+        self.assertEqual(sorted(enter), sorted(NODES))
+        self.assertGreaterEqual(len(later), 2)
         m = build_group(FOUNDERS, style="ambient", candidates=SOLO)
-        _, r = play(m, 50.0)
+        _, r = play(m, 45.0)
         bars = [e[0] for e in r.events if e[1] == "nodes"]                       # bar lines from bar 1 on
         enters = [(e[0], e[2]) for e in r.events if e[1] == "enter"]
-        self.assertEqual([n for _, n in enters], sorted(NODES, key=arc.enter.get))
+        self.assertEqual([n for _, n in enters], later)
         slot = {name: i for i, name in enumerate(m.LAYERS)}
         onsets = [(e[0], e[2]) for e in r.events if e[1] == "onset"]
         for t, n in enters:
-            self.assertEqual(t, bars[arc.enter[n] - 1], n)                       # on its own bar line
+            self.assertEqual(t, bars[enter[n] - 1], n)                           # on its own bar line
             mine = {slot[x] for x in G.SLOTS[n] if x in slot}
             self.assertFalse([1 for at, li in onsets if li in mine and at < t], n)   # silent until then
-        pulse = {slot[x] for x in G.SLOTS["pulse"] if x in slot}
-        self.assertTrue([1 for at, li in onsets if li in pulse and at < enters[0][0]])   # the clock alone
+        self.assertTrue(all(L["level"] == 0.0 for L in m.SPEC.pulse_node(FOUNDERS["pulse"], "silent", 0.0).layers))
 
     def test_a_part_fades_in_over_fade_bars_and_the_ecosystem_waits_for_it(self):
         _, g = self.group("ambient")
         g.p._engine = types.SimpleNamespace(events=types.SimpleNamespace(emit=lambda e: None))   # no engine here
-        arc, r = g.style.arc, "texture"
-        at = arc.enter[r]
+        enter, later = self.waiting()
+        arc, r = g.style.arc, later[0]
+        at = enter[r]
         self.assertFalse(g.playing[r])
         g._build(at - 1)
         self.assertIsNone(g.entered[r])
@@ -578,7 +583,7 @@ class TestBuild(unittest.TestCase):
         self.assertEqual(levels, sorted(levels))                                 # ... rises bar by bar ...
         self.assertEqual(levels[arc.fade_bars:], [0.0, 0.0])                     # ... to its level
         self.assertTrue(g.playing[r])
-        self.assertIsNone(g.entered["melody"])                                   # the last is still waiting
+        self.assertIsNone(g.entered[later[-1]])                                  # the last is still waiting
 
     def test_a_style_without_a_build_plays_everyone_from_the_start(self):
         _, g = self.group("chip")
@@ -587,8 +592,7 @@ class TestBuild(unittest.TestCase):
         self.assertEqual(g.cycle_style(), "chip")                                # Y mid-build: chip from bar 4
         r = render(inst, 20.0, sr=SR, capture_pre=False)
         self.assertEqual(g.style_name, "chip")
-        self.assertEqual([e[2] for e in r.events if e[1] == "enter"],            # the waiting ones come in at once
-                         sorted(NODES, key=G.style_objects()["ambient"].arc.enter.get))
+        self.assertEqual([e[2] for e in r.events if e[1] == "enter"], self.waiting()[1])   # the waiting ones at once
         self.assertTrue(all(g.entered[n] is not None and g.fade_db[n] == 0.0 for n in NODES))
 
 

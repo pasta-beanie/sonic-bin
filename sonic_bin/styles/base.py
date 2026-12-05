@@ -215,4 +215,11 @@ def _pulse_heartbeat(layers, beat, level):
 
 # kind -> f(layers, beat steps, level(x) -> x at the pulse's gain): the pulse node's layers (at most
 # two: SLOTS["pulse"]). A style file may add its own kind here (PULSES["name"] = f); unknown: own.
-PULSES = {"own": _pulse_own, "four": _pulse_four, "heartbeat": _pulse_heartbeat}
+def _pulse_silent(layers, beat, level):
+    """No sound at all: the clock still keeps time (bars, chords, the build) but nothing plays."""
+    for L in layers:
+        L["level"] = 0.0
+    return layers
+
+
+PULSES = {"own": _pulse_own, "four": _pulse_four, "heartbeat": _pulse_heartbeat, "silent": _pulse_silent}

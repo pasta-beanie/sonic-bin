@@ -425,3 +425,12 @@ The arc: -60 dB rising to -19 dB, with the drone at 5:00, then down to -42 dB at
 **Also (Ben):** remove chip from the Pi altogether and work out how to breed ambient only. Later (IDEAS 47).
 
 **Test fix:** test_nodes asserted that ambient holds chords longer than chip. Since Ben's 30 s chords that is no longer true; the line was replaced by a note.
+
+### 5 Dec: no pulse in ambient (a soundscape, not a song)
+
+Ben, listening to the build-up: "Get rid of all sound from the pulse. We are going for more of a soundscape, not a song."
+
+- **Change:** a new pulse kind, "silent": the clock still keeps time (bars, chords, the build), but the pulse plays at level 0. Ambient uses it; its swell no longer moves the pulse. Chip is unchanged.
+- **The build now opens with the texture,** since the pulse alone would be silence: texture at bar 0, bass 3, harmony 6, melody 9 (at 70 bpm: 0, 10, 21 and 31 s), full by about 41 s.
+- **Measured** (60 s offline, a00035, g04565, g04552, a00029): the pulse solo is -106 dB or lower, the other parts' leak at -80. The parts entered at 10.4, 20.7 and 31.0 s.
+- **The problem it exposes:** the first 10 s measure -101 and -90 dB, almost silence, because the texture's ticks are almost inaudible. The mix then reaches -46 dB at 15 s, -33 at 20 s and -23 to -28 from 40 s.

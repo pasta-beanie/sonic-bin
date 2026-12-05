@@ -9,11 +9,11 @@ of ~13 LU over the whole track. The 3 Dec block is kept as ambient_v0 to compare
             detuned saw pads with slow attacks, texture's noise as a slow-breathing bed
   Harmony   the engine's chords, each played open (major -> maj7, minor -> m9 ...); a good score
             earns a change after ~16 s, so in practice every ~30 s (since 5 Dec; was 125 s), a better one sooner
-  Rhythm    60-80 bpm, few notes; the pulse a soft heartbeat (1 and 3) that rises and falls with the arc
+  Rhythm    60-80 bpm, few notes; no pulse heard (since 5 Dec: a soundscape, not a song)
   Arc       Swell: two slow waves (2.5-4 and 4.5-7 minutes) laid together, so the swells come
             every 2-5 minutes and are never quite the same twice; it starts low
-  Build     the pulse alone, then texture, bass, harmony and melody come in one by one (bars 2, 5,
-            8, 11; ~7, 17, 27 and 38 s at 70 bpm), each fading in over 3 bars
+  Build     texture, bass, harmony and melody come in one by one (bars 0, 3, 6, 9; 0, 10, 21 and
+            31 s at 70 bpm), each fading in over 3 bars
   Space     an 8 s reverb most of everything goes into, a long dark delay
 """
 from __future__ import annotations
@@ -72,11 +72,11 @@ STYLE = Style(
                     colours={"major": "maj7", "minor": "m9", "sus4": "sus2", "seventh": "add9",
                              "minor7": "m9", "add9": "add9"},
                     weights={"fit": 2.0, "motion": 1.5, "figures": 0.5, "pulse": 0.25}),
-    rhythm=Rhythm(bpm=(60.0, 80.0), start_bpm=70.0, busy=(1.5, 5.0), pulse="heartbeat"),
-    arc=Swell(depth=0.6, pulse=0.8, pulse_bias=-0.5, bright=0.3,
-              # the build-up (5 Dec, after Eli Fieldsteel's live set): the pulse alone, then the high
-              # detail, the drone, the pad and last the melody, each fading in over ~10 s; full by ~50 s
-              enter={"texture": 2, "bass": 5, "harmony": 8, "melody": 11}, fade_bars=3),
+    rhythm=Rhythm(bpm=(60.0, 80.0), start_bpm=70.0, busy=(1.5, 5.0), pulse="silent"),   # a soundscape, not a song (Ben, 5 Dec): the clock keeps time, unheard
+    arc=Swell(depth=0.6, bright=0.3,
+              # the build-up (5 Dec, after Eli Fieldsteel's live set): the high detail first, then the
+              # drone, the pad and last the melody, each fading in over ~10 s; full by ~40 s
+              enter={"texture": 0, "bass": 3, "harmony": 6, "melody": 9}, fade_bars=3),
     space=Space(depth={"reverb_seconds": 8.0, "delay_beats": 1.5, "delay_feedback": 0.55,
                        "reverb_send": {"events": 0.6, "pulse": 0.6, "texture": 0.8},
                        "delay_send": {"events": 0.3, "pulse": 0.4, "texture": 0.4},
