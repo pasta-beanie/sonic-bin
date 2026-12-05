@@ -57,6 +57,29 @@ class TestWebBridge(unittest.TestCase):
             self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "evo_rate", "value": bad}), h)[0], 400)
         self.assertEqual(list(self.b.commands()), [("evo_rate", 0.25)])
 
+    def test_the_ambient_page_is_the_default_and_the_classic_page_is_kept(self):
+        status, page = self.req("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b'id="volume"', page)                                  # the ambient player
+        self.assertEqual(self.req("GET", "/?demo")[1], page)                  # a query is still the page
+        status, classic = self.req("GET", "/classic")
+        self.assertEqual(status, 200)
+        self.assertIn(b"// HABITAT", classic)
+        self.assertEqual(self.req("GET", "/classic", host="example.com")[0], 403)
+        self.assertEqual(self.req("GET", "/nothing")[0], 404)
+
+    def test_the_volume_slider_sends_a_value_between_0_and_1(self):
+        h = {"X-Sonicbin": "1"}
+        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "volume", "value": 0.4}), h)[0], 204)
+        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "volume", "value": 0}), h)[0], 204)
+        for bad in (1.01, -0.1, "loud", None, float("nan"), float("inf")):
+            self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "volume", "value": bad}), h)[0], 400)
+        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "volume", "value": 0.5}))[0], 403)
+        self.assertEqual(list(self.b.commands()), [("volume", 0.4), ("volume", 0.0)])
+
+    def test_the_status_carries_the_volume(self):
+        self.assertIn("volume", B.SNAP_KEYS)
+
     def test_style_save_and_load_reach_the_four_node_mode(self):
         h = {"X-Sonicbin": "1"}
         for cmd in ("style", "save", "load"):

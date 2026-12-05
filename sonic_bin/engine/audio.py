@@ -205,6 +205,8 @@ class Engine:
             self._apply_layer_flags()
         elif op == "section":         # +1 / -1: jump at the next bar
             self.section_jump += int(cmd[1])
+        elif op == "volume":           # the listener's master gain: the heard bus only (sensors hear it as made)
+            self.bus.set_volume(cmd[1])
         elif op == "reset_safety":
             for bus in self._buses():
                 bus.reset_safety()

@@ -435,3 +435,13 @@ Ben, listening to the build-up: "Get rid of all sound from the pulse. We are goi
 - **Measured** (60 s offline, a00035, g04565, g04552, a00029): the pulse solo is -106 dB or lower, the other parts' leak at -80. The parts entered at 10.4, 20.7 and 31.0 s.
 - **The problem it exposes:** the first 10 s measure -101 and -90 dB, almost silence, because the texture's ticks are almost inaudible. The mix then reaches -46 dB at 15 s, -33 at 20 s and -23 to -28 from 40 s.
 - **"Too quiet at first"** (Ben, after hearing it live): the drone now opens with the texture (bass at bar 0; then harmony at bar 3 and melody at bar 6, at 10 and 21 s). A part on bar 0 opens at its level, not 30 dB down: a held note keeps the level it starts at, so a faded drone stayed quiet for its whole first 8 s note. The pad's own 2.5 s attack still swells it in. Measured, 60 s offline in 5 s windows: the mix opens at -34 and -28 dB (was -101 and -90), then holds -35 to -24 dB, and everything plays by about 31 s.
+
+### 5 Dec: the ambient player becomes the default page
+
+Ben's redesigned habitat page (built outside the repo as a prototype) is now `sonic_bin/web/ambient.html` and what `/` serves; the old page stays at `/classic`.
+
+- **Protocol checked field by field** against `bridge.py`, `app.py` and the group's view. Everything the prototype reads exists. Fixed in the page: the chord-change wave now keys on the chord list (as the old page did), the stage shows "stopped" when the stream is lost instead of the last state, and "waiting for the first bar" replaces the old four-node-mode hint (nodes is the only mode now). Fixed in the bridge: `/?demo` was a 404.
+- **New command: volume.** `{"cmd": "volume", "value": 0-1}` sets a master gain on the heard bus, after DC removal and before the lookahead limiter and the −1 dBFS ceiling; clamped to 0–1 (it can only turn down), ramped over 50 ms (no click), not applied to the sensors' bus. The status now carries `volume`, so the slider shows the real level after a reload.
+- **Dropped on purpose:** the spores and the chaos `r` readout. The readout was a logistic map running in the page itself, not anything sonic-bin measured, so it carried no information and was not put back.
+- **Monochrome (Ben):** the page is greys only; the four agents (and their ripples, haze and dots) keep their colours. The core turns white.
+- **Sound:** unchanged at the default volume of 1 (the gain stage does nothing then); tests pin the ceiling with volume moving under a +9.5 dBFS signal.

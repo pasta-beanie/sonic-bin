@@ -185,7 +185,8 @@ class Session:
             from .ears.tap import LiveTap
             self.ears = LiveTap(self.engine, lambda: {
                 "device": self.stream.device_name, "xruns": self.stream.xruns,
-                "callback_load": self.stream.load_stats()[0]})
+                "callback_load": self.stream.load_stats()[0],
+                "volume": self.engine.bus.volume_target})       # Ears hears what the speakers get
             self.ears.start(self.pump)
         except Exception:
             log.exception("Ears live tap unavailable")
@@ -270,6 +271,8 @@ class Session:
             self.td_key(cmd[1])
         elif op == "nodes":
             self.nodes_key(*cmd[1:])
+        elif op == "volume":
+            self.engine.commands.push("volume", float(cmd[1]))
         elif op == "evo_rate" and self.nodes_evo is not None:
             self.nodes_evo.rate = max(0.0, min(1.0, float(cmd[1])))
         elif op == "quit":
@@ -297,6 +300,7 @@ class Session:
             "bpm": e.transport.bpm if e.transport else 0.0,
             "playing": e.playing and not e.panicking,
             "panicking": e.panicking,
+            "volume": round(e.bus.volume_target, 3),
             "layers": [l.name for l in p.layers] if p else [],
             "warn": warn,
             "td": self.td_snapshot(cp) if cp is not None else None,

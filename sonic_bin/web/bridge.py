@@ -1,13 +1,15 @@
 """The habitat page's side in the main process (send, on_event, commands, alive, start, stop):
 it serves one HTML page from Python's built-in web server, on this Mac only (127.0.0.1).
 
-GET /          the page (habitat.html)
+GET /          the page (ambient.html, the ambient player)
+GET /classic   the old habitat page (habitat.html), kept as a fallback while the new one is new
 GET /stream    Server-Sent Events: "snap" (the status, sent only when it changed, at most 5 a
                second) and "o" (an onset: layer) and "s" (a step: step, bar; one a second), at the moment
                they are heard
 POST /cmd      {"cmd": "play_toggle" | "panic" | "td_toggle" | "td_up" | "td_down" | "style" | "save" | "load"},
                or {"cmd": "evo_rate", "value": 0-1} (the evolution rate slider),
-               or {"cmd": "vote", "role": "pad", "value": 1 | -1} (a node's + or -)
+               or {"cmd": "vote", "role": "pad", "value": 1 | -1} (a node's + or -),
+               or {"cmd": "volume", "value": 0-1} (the master gain, before the limiter; it can only turn down)
 
 Closing the page quits sonic-bin: once a page has been open,
 and the last one has gone for CLOSE_GRACE_S (long enough for a reload), commands() says quit.
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import queue
 import threading
 import time
@@ -28,12 +31,13 @@ from pathlib import Path
 
 log = logging.getLogger("sonicbin.web")
 
-PAGE = Path(__file__).with_name("habitat.html")
+PAGE = Path(__file__).with_name("ambient.html")
+CLASSIC = Path(__file__).with_name("habitat.html")
 COMMANDS = {"play_toggle": ("play_toggle",), "panic": ("panic",), "td_toggle": ("td", "toggle"),
             "td_up": ("td", "up"), "td_down": ("td", "down"), "style": ("nodes", "style"),
             "save": ("nodes", "save"), "load": ("nodes", "load")}
 VOTE_ROLES = ("drone", "pad", "texture", "accents")
-SNAP_KEYS = ("piece", "playing", "layers", "warn", "td", "nodes")
+SNAP_KEYS = ("piece", "playing", "layers", "warn", "td", "nodes", "volume")
 SNAP_EVERY_S = 0.2           # the status goes out at most this often (and only when it changed)
 SNAP_ANYWAY_S = 5.0          # ... and at least this often, for a page that just opened
 CLOSE_GRACE_S = 1.0          # the last page gone this long: quit (a reload is back within ~20 ms)
@@ -91,9 +95,12 @@ class WebBridge:
             def do_GET(self):
                 if not self._local():
                     return self._reply(403)
-                if self.path in ("/", "/index.html"):
+                path = self.path.split("?", 1)[0]          # "/?demo" is still the page
+                if path in ("/", "/index.html"):
                     return self._reply(200, PAGE.read_bytes(), "text/html; charset=utf-8")
-                if self.path == "/stream":
+                if path in ("/classic", "/habitat.html"):
+                    return self._reply(200, CLASSIC.read_bytes(), "text/html; charset=utf-8")
+                if path == "/stream":
                     return self._stream()
                 return self._reply(404)
 
@@ -107,6 +114,9 @@ class WebBridge:
                     if body.get("cmd") == "evo_rate":     # the evolution rate slider: 0-1
                         v = float(body.get("value"))
                         cmd = ("evo_rate", v) if 0.0 <= v <= 1.0 else None
+                    elif body.get("cmd") == "volume":     # the volume slider: 0-1 (the bus clamps it again)
+                        v = float(body.get("value"))
+                        cmd = ("volume", v) if math.isfinite(v) and 0.0 <= v <= 1.0 else None
                     elif body.get("cmd") == "vote":       # a node's + or -
                         r, v = body.get("role"), body.get("value")
                         cmd = ("nodes", "vote", r, v) if r in VOTE_ROLES and v in (1, -1) else None

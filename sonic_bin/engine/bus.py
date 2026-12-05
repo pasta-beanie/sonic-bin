@@ -1,5 +1,9 @@
-"""Master bus: safety check -> DC removal -> silence cuts -> lookahead limiter
+"""Master bus: safety check -> DC removal -> silence cuts -> volume -> lookahead limiter
 -> master fade (startup / panic) -> hard ceiling -> meters.
+
+The volume is the listener's master gain (the page's slider): clamped to 0-1, so it can only
+turn the sound down, and ramped so a change never clicks. It sits before the limiter and the
+-1 dBFS ceiling, so nothing it does can get past them.
 
 Every stage is vectorised over the block. The limiter delays the signal by its
 lookahead (`latency` samples); everything is delayed equally, so relative
@@ -30,6 +34,8 @@ class Bus:
         self.rel = 1.0 / max(1.0, safety["limiter_release_ms"] * sr / 1000.0)
         self.startup_rate = 1.0 / max(1.0, safety["startup_fade_ms"] * sr / 1000.0)
         self.panic_rate = 1.0 / max(1.0, safety["panic_fade_ms"] * sr / 1000.0)
+        # a full-scale volume change takes this long (a short linear ramp: no click)
+        self.volume_rate = 1.0 / max(1.0, float(safety.get("volume_ramp_ms", 50.0)) * sr / 1000.0)
 
         # DC blocker: y[n] = x[n] - x[n-1] + R y[n-1], ~5 Hz
         R = 1.0 - 2.0 * math.pi * 5.0 / sr
@@ -50,6 +56,11 @@ class Bus:
         self.master_target = 1.0
         self.master_rate = self.startup_rate
         self.gbuf = np.zeros(max_block)
+
+        # volume (the listener's): 1 = as made; only ever lower
+        self.volume = 1.0
+        self.volume_target = 1.0
+        self.vbuf = np.zeros(max_block)
 
         # silence cuts: list of [start, end) in engine samples (pre-latency)
         self.cuts: list = []
@@ -92,6 +103,15 @@ class Bus:
     def fade_in(self):
         self.master_target = 1.0
         self.master_rate = self.startup_rate
+
+    def set_volume(self, v) -> None:
+        """The listener's master gain, 0-1 (anything else is clamped; not a number is ignored)."""
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            return
+        if math.isfinite(v):
+            self.volume_target = min(1.0, max(0.0, v))
 
     @property
     def silent(self) -> bool:
@@ -171,6 +191,19 @@ class Bus:
                 if b > bend:
                     keep.append(c)
             self.cuts = keep
+
+        # 3b. volume, ramped towards its target (before the limiter and the ceiling)
+        if self.volume != self.volume_target:
+            g = self.vbuf[:n]
+            step = self.volume_rate if self.volume_target > self.volume else -self.volume_rate
+            np.multiply(IDX[1:n + 1], step, out=g)
+            g += self.volume
+            (np.minimum if step > 0 else np.maximum)(g, self.volume_target, out=g)
+            y *= g[:, None]
+            if n:
+                self.volume = float(g[-1])
+        elif self.volume != 1.0:
+            y *= self.volume
 
         # 4. lookahead limiter (stereo-linked)
         xb, hb = self.xbuf, self.hbuf

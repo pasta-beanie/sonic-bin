@@ -38,14 +38,15 @@ Useful variations:
 
 ### The habitat page
 
-sonic-bin serves it itself at `http://127.0.0.1:8765` (this Mac only; the terminal prints the address).
+sonic-bin serves it itself at `http://127.0.0.1:8765` (this Mac only; the terminal prints the address). Since 5 Dec the default is the **ambient player** (`sonic_bin/web/ambient.html`); the older page is still at `http://127.0.0.1:8765/classic` as a fallback. Both speak the same protocol and either one closing quits sonic-bin.
 
-The page keeps the instrument in front: the weather, the four organisms with their − and + votes, the world and the chord, the Evolution slider and one line about the Pi (its last sync, and how many of this session's votes it has counted). **D** shows the rest: each component's level and swell, lineage, the weather (chord, key, room and echo), the scope, the last minute's strip and TouchDesigner.
+The ambient player keeps the instrument in front: the harmonic core in the middle (the chord written under it) and the four around it: the drone below (wide and slow), the pad left (a soft shifting shape), the texture right (a cloud of grains), the accents above (a small clear point that rings when it plays). Each has its own **−** and **+** (one vote each).
 
-- **Header:** the world (and the next one, after **Y**), the chord and key, bar and time, the TouchDesigner loop, play / stop and panic.
-- **Colony** (left): one card per component: which organism, waiting to come in / new / playing, and its own **+** and **−** (one vote each).
-- **Field** (centre): the weather in the middle (it grows and glows with the four swells, the chord written in it) and the four organisms around it: the drone below, the pad left, the texture right, the accents above. Under it, the **scope**: a sketch of the four together (drawn from the state, not the real audio).
-- **Footer:** the last minute as a strip, the evolution-rate slider and the Pi line.
+- **Header:** the Pi line (its last sync, and how many of this session's votes it has counted) and **More**.
+- **Player bar:** the world (and the next one, after **Y**), chord, bar and time; save, play / stop, next world; the **Change** slider (how long each organism lives; greyed out with no breeder), **volume** and **Silence**.
+- **More (D):** each component's level, swell, age and lineage; the weather (chord, room, echo, the TouchDesigner picture); evolution and recent arrivals; the TouchDesigner loop and coupling; the last minute's notes and a sketch of the four together; the connection.
+- **Volume** is a master gain before the limiter and the −1 dBFS ceiling: it can only turn sonic-bin down (0–1), and it ramps over 50 ms so it never clicks. Ears' live tap hears what the speakers get, so measure live at full volume.
+- Opened as a file, or with `?demo`, the page runs on simulated data (for design work). Served live it never does: if the stream drops it says "Waiting for sonic-bin…".
 
 | Key (in the page) | Action |
 |---|---|
@@ -55,8 +56,8 @@ The page keeps the instrument in front: the weather, the four organisms with the
 | **Y** | next world (from the next bar line) |
 | **C** | TouchDesigner loop on / off |
 | **[ ]** | coupling down / up |
-| **P** | panic |
-| **D** | details panel (**Esc** closes it) |
+| **P** | panic (Silence) |
+| **D** | the More panel (**Esc** closes it) |
 
 The terminal accepts Space, S, L, Y, C, [ ], P and Esc too. **Closing the page quits sonic-bin** (a reload doesn't); `quit_when_closed = false` under `[web]` in `config.toml` keeps it playing without a page.
 

@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>sonic-bin</title>
+<style>
+  :root {
+    --bg: #121212;        /* monochrome: only the four agents have colour */
+    --bg-soft: #181818;
+    --surface: #1e1e1e;
+    --surface-2: #282828;
+    --line: rgba(230, 230, 230, 0.08);
+    --line-2: rgba(230, 230, 230, 0.14);
+    --text: #e8e8e8;
+    --text-2: #a8a8a8;
+    --text-3: #888888;
+    --core: #f0f0f0;
+    --drone: #e8c49f;
+    --pad: #c9b8e6;
+    --texture: #aecfb8;
+    --accents: #a9c8e6;
+        --focus: #f0f0f0;
+    --font: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    --ease: cubic-bezier(.32, .72, .24, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; overflow: clip; }   /* focus on an edge label must never scroll the stage */
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 400 15px/1.5 var(--font); letter-spacing: -0.003em;
+    -webkit-font-smoothing: antialiased; overflow: hidden;
+  }
+  button, input { font: inherit; color: inherit; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 999px; }
+
+  /* ---------- layout ---------- */
+  .app { position: relative; height: 100vh; display: grid; grid-template-rows: auto 1fr auto; }
+  #eco { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  header, footer { position: relative; z-index: 2; }
+  .stage { position: static; }
+  .agent-label, .core-label { z-index: 1; }
+
+  header { display: flex; align-items: center; gap: 24px; padding: 28px 40px 0; }
+  .brand { font-size: 15px; font-weight: 500; color: var(--text-2); letter-spacing: 0; }
+  .grow { flex: 1; }
+  .status { font-size: 13px; color: var(--text-3); }
+  .status .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); margin-right: 8px; vertical-align: 1px; opacity: .8; }
+
+  .btn-quiet {
+    background: transparent; border: 0; border-radius: 999px; padding: 8px 14px; cursor: pointer;
+    color: var(--text-2); font-size: 14px; transition: color .3s var(--ease), background-color .3s var(--ease);
+  }
+  .btn-quiet:hover { color: var(--text); background: rgba(230, 230, 230, 0.06); }
+  .btn-quiet[aria-pressed="true"], .btn-quiet[aria-expanded="true"] { color: var(--text); background: rgba(230, 230, 230, 0.08); }
+
+  /* gentle notice (warnings from sonic-bin) */
+  #notice {
+    position: absolute; left: 50%; top: 28px; transform: translate(-50%, -6px); z-index: 3;
+    background: var(--surface); color: var(--text); border-radius: 999px; padding: 9px 18px; font-size: 13px;
+    opacity: 0; pointer-events: none; transition: opacity .6s var(--ease), transform .6s var(--ease);
+    box-shadow: 0 8px 30px rgba(0,0,0,.25);
+  }
+  #notice.on { opacity: 1; transform: translate(-50%, 0); }
+  #notice::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--text-2); margin-right: 10px; vertical-align: 1px; }
+
+  /* agent labels sit under their nodes */
+  .agent-label {
+    position: absolute; text-align: center; width: 240px;
+    transition: opacity 1.2s var(--ease);
+  }
+  .agent-label[data-side="top"] { transform: translate(-50%, -100%); }
+  .agent-label[data-side="bottom"] { transform: translate(-50%, 0); }
+  .agent-label[data-side="left"] { transform: translate(-100%, -50%); text-align: right; }
+  .agent-label[data-side="right"] { transform: translate(0, -50%); text-align: left; }
+  .agent-label[data-side="left"] .votes { margin-right: -8px; }
+  .agent-label[data-side="right"] .votes { margin-left: -8px; }
+  .agent-label .name { font-size: 15px; font-weight: 500; color: var(--text); }
+  .agent-label .meta { font-size: 13px; color: var(--text-3); margin-top: 2px; min-height: 20px; }
+  .agent-label .meta .new { color: var(--text-2); }
+  .agent-label.waiting { opacity: .62; }
+  .votes { display: inline-flex; align-items: center; gap: 2px; margin-top: 8px; opacity: .55; transition: opacity .4s var(--ease); }
+  .agent-label:hover .votes, .votes:focus-within { opacity: 1; }
+  .vote {
+    width: 32px; height: 32px; border-radius: 50%; border: 0; background: transparent; cursor: pointer;
+    display: inline-grid; place-items: center; color: var(--text-2); transition: background-color .3s var(--ease), color .3s var(--ease);
+  }
+  .vote:hover { background: rgba(230,230,230,.07); color: var(--text); }
+  .vote svg { width: 16px; height: 16px; }
+  .vote-count { min-width: 22px; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .core-label { position: absolute; transform: translate(-50%, 0); text-align: center; pointer-events: none; }
+  .core-label .chord { font-size: 15px; font-weight: 500; color: var(--text); }
+  .core-label .mode { font-size: 13px; color: var(--text-3); margin-top: 1px; }
+
+  /* ---------- player bar ---------- */
+  footer { padding: 0 40px 32px; }
+  .player {
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 24px;
+    padding: 20px 24px; border-radius: 22px;
+    background: rgba(30, 30, 30, 0.72); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    box-shadow: 0 1px 0 rgba(230,230,230,.04) inset, 0 20px 50px rgba(0,0,0,.25);
+  }
+  .now { display: flex; align-items: center; gap: 16px; min-width: 0; }
+  .swatch { width: 44px; height: 44px; border-radius: 12px; flex: none;
+    background: radial-gradient(circle at 35% 35%, rgba(240,240,240,.5), rgba(240,240,240,.14) 55%, rgba(240,240,240,.05) 100%); }
+  .now-text { min-width: 0; }
+  .title { font-size: 16px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title .next { color: var(--text-3); font-weight: 400; }
+  .sub { font-size: 13px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+
+  .transport { display: flex; align-items: center; gap: 12px; }
+  .icon-btn {
+    width: 44px; height: 44px; border-radius: 50%; border: 0; background: transparent; cursor: pointer;
+    display: grid; place-items: center; color: var(--text-2);
+    transition: background-color .3s var(--ease), color .3s var(--ease);
+  }
+  .icon-btn:hover { color: var(--text); background: rgba(230,230,230,.07); }
+  .icon-btn svg { width: 20px; height: 20px; }
+  .play {
+    width: 56px; height: 56px; border-radius: 50%; border: 0; cursor: pointer;
+    background: var(--text); color: var(--bg); display: grid; place-items: center;
+    transition: transform .3s var(--ease), background-color .3s var(--ease);
+  }
+  .play:hover { transform: scale(1.04); background: #ffffff; }
+  .play svg { width: 22px; height: 22px; }
+
+  .right { display: flex; align-items: center; justify-content: flex-end; gap: 20px; }
+  .slider { display: flex; align-items: center; gap: 10px; color: var(--text-3); font-size: 13px; }
+  .slider label { white-space: nowrap; }
+  .slider .val { min-width: 64px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  input[type=range] {
+    -webkit-appearance: none; appearance: none; width: 112px; height: 24px; background: transparent; cursor: pointer; margin: 0;
+    --p: 50%;
+  }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 4px;
+    background: linear-gradient(to right, var(--text-2) var(--p), rgba(230,230,230,.14) var(--p));
+  }
+  input[type=range]::-moz-range-track { height: 4px; border-radius: 4px; background: rgba(230,230,230,.14); }
+  input[type=range]::-moz-range-progress { height: 4px; border-radius: 4px; background: var(--text-2); }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--text); margin-top: -5px; border: 0;
+    box-shadow: 0 1px 6px rgba(0,0,0,.35);
+  }
+  input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--text); border: 0; }
+  input[type=range]:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 8px; }
+  input[type=range]:disabled { opacity: .4; cursor: default; }
+  .vol-icon { width: 18px; height: 18px; color: var(--text-3); flex: none; }
+  .silence { color: var(--text-2); font-size: 14px; }
+  .silence:hover { color: var(--text); }
+
+  /* ---------- drawer ---------- */
+  #scrim { position: fixed; inset: 0; z-index: 4; background: rgba(8, 8, 8, 0.35); opacity: 0; pointer-events: none; transition: opacity .5s var(--ease); }
+  #scrim.on { opacity: 1; pointer-events: auto; }
+  #drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 5; width: 440px; max-width: 100%;
+    background: var(--bg-soft); box-shadow: -30px 0 80px rgba(0,0,0,.35);
+    transform: translateX(100%); visibility: hidden;
+    transition: transform .55s var(--ease), visibility 0s linear .55s;
+    display: flex; flex-direction: column;
+  }
+  #drawer.open { transform: none; visibility: visible; transition: transform .55s var(--ease), visibility 0s; }
+  .drawer-head { display: flex; align-items: center; padding: 28px 28px 12px 32px; }
+  .drawer-head h2 { margin: 0; font-size: 17px; font-weight: 500; }
+  .drawer-body { overflow-y: auto; padding: 8px 32px 40px; }
+  .drawer-body section { padding: 22px 0; border-top: 1px solid var(--line); }
+  .drawer-body section:first-child { border-top: 0; padding-top: 8px; }
+  .drawer-body h3 { margin: 0 0 14px; font-size: 13px; font-weight: 500; color: var(--text-2); }
+  .rows { display: grid; gap: 10px; }
+  .r { display: flex; justify-content: space-between; gap: 16px; font-size: 14px; }
+  .r .k { color: var(--text-3); }
+  .r .v { color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+  .agent-row { display: grid; grid-template-columns: 12px 1fr auto; gap: 4px 12px; align-items: baseline; font-size: 14px; }
+  .agent-row + .agent-row { margin-top: 16px; }
+  .agent-row .hue { width: 8px; height: 8px; border-radius: 50%; align-self: center; }
+  .agent-row .who { color: var(--text); }
+  .agent-row .lvl { color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .agent-row .more { grid-column: 2 / 4; color: var(--text-3); font-size: 13px; }
+  .pill-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .pill {
+    border: 0; border-radius: 999px; padding: 9px 16px; cursor: pointer; background: var(--surface-2); color: var(--text);
+    font-size: 14px; transition: background-color .3s var(--ease);
+  }
+  .pill:hover { background: #323232; }
+  .pill .kbd { color: var(--text-3); margin-left: 8px; font-size: 12px; }
+  .switch-row { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
+  .switch {
+    position: relative; width: 44px; height: 26px; border-radius: 999px; border: 0; cursor: pointer; background: var(--surface-2);
+    transition: background-color .35s var(--ease);
+  }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--text-2); transition: transform .35s var(--ease), background-color .35s var(--ease); }
+  .switch[aria-checked="true"] { background: #6b6b6b; }
+  .switch[aria-checked="true"]::after { transform: translateX(18px); background: var(--text); }
+  .stepper { display: inline-flex; align-items: center; gap: 4px; }
+  .stepper .icon-btn { width: 32px; height: 32px; }
+  .stepper .icon-btn svg { width: 14px; height: 14px; }
+  .stepper output { min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
+  .note { font-size: 13px; color: var(--text-3); margin-top: 10px; }
+  .list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 13px; color: var(--text-2); }
+  .list li span { color: var(--text-3); }
+  canvas.mini { display: block; width: 100%; height: 72px; border-radius: 12px; background: rgba(230,230,230,.025); }
+  .keys { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; font-size: 13px; color: var(--text-2); margin: 0; }
+  .keys dt { color: var(--text); font-variant-numeric: tabular-nums; min-width: 44px; }
+  .keys dd { margin: 0; }
+  kbd { font: inherit; }
+
+  @media (max-width: 900px) {
+    .player { grid-template-columns: 1fr auto; }
+    .right { grid-column: 1 / -1; justify-content: space-between; flex-wrap: wrap; }
+    header, footer { padding-left: 20px; padding-right: 20px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: .01ms !important; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <canvas id="eco" aria-hidden="true"></canvas>
+
+  <header>
+    <span class="brand">sonic-bin</span>
+    <span class="grow"></span>
+    <span class="status" id="piLine" title="The Raspberry Pi breeds new organisms; this Mac plays its copy."></span>
+    <button class="btn-quiet" id="moreBtn" aria-expanded="false" aria-controls="drawer" aria-keyshortcuts="D">More</button>
+  </header>
+
+  <div id="notice" role="status" aria-live="polite"></div>
+
+  <main class="stage" id="stage" aria-label="The four agents and the harmony">
+    <h1 class="sr-only">sonic-bin: four musical agents around a harmonic core</h1>
+    <div class="core-label" id="coreLabel"><div class="chord" id="coreChord">–</div><div class="mode" id="coreMode"></div></div>
+  </main>
+
+  <footer>
+    <div class="player" role="region" aria-label="Player">
+      <div class="now">
+        <div class="swatch" aria-hidden="true"></div>
+        <div class="now-text">
+          <div class="title" id="worldTitle" aria-live="polite">Ambient</div>
+          <div class="sub" id="worldSub">–</div>
+        </div>
+      </div>
+
+      <div class="transport">
+        <button class="icon-btn" id="saveBtn" aria-label="Save these four" title="Save these four (S)" aria-keyshortcuts="S">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>
+        </button>
+        <button class="play" id="playBtn" aria-label="Play" title="Play / stop (Space)" aria-keyshortcuts="Space">
+          <svg id="playIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a.8.8 0 0 0 1.2.7l10.4-6.5a.8.8 0 0 0 0-1.4L9.2 4.8A.8.8 0 0 0 8 5.5z"/></svg>
+        </button>
+        <button class="icon-btn" id="worldBtn" aria-label="Next world" title="Next world, from the next bar (Y)" aria-keyshortcuts="Y">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6.5l7 5.5-7 5.5z"/><path d="M13 6.5l7 5.5-7 5.5z"/></svg>
+        </button>
+      </div>
+
+      <div class="right">
+        <div class="slider" id="evoWrap" title="How long each organism lives before a newcomer takes its place">
+          <label for="evoRate">Change</label>
+          <input id="evoRate" type="range" min="0" max="1" step="0.05" value="0.5" aria-describedby="evoLife">
+          <span class="val" id="evoLife">~8 min</span>
+        </div>
+        <div class="slider">
+          <svg class="vol-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3l4-3.5v12l-4-3.5H4z"/><path d="M15 9a4 4 0 0 1 0 6"/><path d="M17.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>
+          <label for="volume" class="sr-only">Volume</label>
+          <input id="volume" type="range" min="0" max="1" step="0.01" value="1" style="--p:100%" title="Master volume, before the limiter (it can only turn sonic-bin down)">
+        </div>
+        <button class="btn-quiet silence" id="panicBtn" title="Fade everything to silence now (P)" aria-keyshortcuts="P">Silence</button>
+      </div>
+    </div>
+  </footer>
+</div>
+
+<div id="scrim"></div>
+<aside id="drawer" aria-labelledby="drawerTitle" aria-hidden="true">
+  <div class="drawer-head">
+    <h2 id="drawerTitle">More</h2>
+    <span class="grow"></span>
+    <button class="icon-btn" id="closeBtn" aria-label="Close (Esc)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="drawer-body">
+    <section aria-labelledby="hAgents">
+      <h3 id="hAgents">The four</h3>
+      <div id="agentRows"></div>
+    </section>
+
+    <section aria-labelledby="hSaved">
+      <h3 id="hSaved">Saved combinations</h3>
+      <div class="pill-row">
+        <button class="pill" id="saveBtn2">Save these four<span class="kbd">S</span></button>
+        <button class="pill" id="loadBtn">Play a saved one<span class="kbd">L</span></button>
+      </div>
+      <p class="note" id="savedNote">Saving gives each of the four two votes. Press again to step back through older saves.</p>
+    </section>
+
+    <section aria-labelledby="hWeather">
+      <h3 id="hWeather">Weather</h3>
+      <div class="rows" id="weatherRows"></div>
+    </section>
+
+    <section aria-labelledby="hEvo">
+      <h3 id="hEvo">Evolution</h3>
+      <div class="rows" id="evoRows"></div>
+      <h3 style="margin-top:20px">Recent arrivals</h3>
+      <ul class="list" id="swapList"></ul>
+    </section>
+
+    <section aria-labelledby="hTd">
+      <h3 id="hTd">TouchDesigner</h3>
+      <div class="switch-row">
+        <span id="tdLabel">Picture shapes the sound</span>
+        <button class="switch" id="tdSwitch" role="switch" aria-checked="false" aria-labelledby="tdLabel" aria-keyshortcuts="C"></button>
+      </div>
+      <div class="switch-row" style="margin-top:14px">
+        <span id="cplLabel">Coupling</span>
+        <span class="stepper" role="group" aria-labelledby="cplLabel">
+          <button class="icon-btn" id="tdDown" aria-label="Less coupling" aria-keyshortcuts="[">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 12h12"/></svg></button>
+          <output id="cplVal" aria-live="polite">0.50</output>
+          <button class="icon-btn" id="tdUp" aria-label="More coupling" aria-keyshortcuts="]">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 12h12M12 6v12"/></svg></button>
+        </span>
+      </div>
+      <div class="rows" id="tdRows" style="margin-top:14px"></div>
+      <ul class="list" id="tdEvents" style="margin-top:10px"></ul>
+    </section>
+
+    <section aria-labelledby="hMinute">
+      <h3 id="hMinute">The last minute</h3>
+      <canvas class="mini" id="strip" aria-label="Notes from each of the four over the last minute"></canvas>
+      <h3 style="margin-top:20px" id="hSketch">Together, now</h3>
+      <canvas class="mini" id="scope" aria-labelledby="hSketch"></canvas>
+      <p class="note" id="scopeNote">A sketch of the four together, drawn from their state.</p>
+    </section>
+
+    <section aria-labelledby="hConn">
+      <h3 id="hConn">Connection</h3>
+      <div class="rows" id="connRows"></div>
+    </section>
+
+    <section aria-labelledby="hKeys">
+      <h3 id="hKeys">Keyboard</h3>
+      <dl class="keys">
+        <dt><kbd>Space</kbd></dt><dd>Play or stop</dd>
+        <dt><kbd>Y</kbd></dt><dd>Next world, from the next bar</dd>
+        <dt><kbd>S</kbd></dt><dd>Save these four</dd>
+        <dt><kbd>L</kbd></dt><dd>Play a saved combination</dd>
+        <dt><kbd>C</kbd></dt><dd>TouchDesigner loop on or off</dd>
+        <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Coupling down or up</dd>
+        <dt><kbd>P</kbd></dt><dd>Silence now</dd>
+        <dt><kbd>D</kbd></dt><dd>This panel</dd>
+        <dt><kbd>Esc</kbd></dt><dd>Close</dd>
+      </dl>
+      <p class="note">Closing this window quits sonic-bin.</p>
+    </section>
+  </div>
+</aside>
+
+<script>
+"use strict";
+/* sonic-bin, ambient player (the default page; the old one is at /classic).
+   Talks to sonic-bin exactly like habitat.html: GET /stream (SSE: snap, o, s) and POST /cmd with the
+   X-Sonicbin header, plus {"cmd": "volume", "value": 0-1} (a master gain before the limiter; the
+   status carries it back as snap.volume). Opened as a file, or with ?demo, it runs a calm
+   simulation instead; served live it never does, and a lost stream shows "Waiting for sonic-bin". */
+
+const ROLES = ["accents", "texture", "drone", "pad"];
+const NAME = { drone: "Drone", pad: "Pad", texture: "Texture", accents: "Accents" };
+const HUE = { drone: "#e8c49f", pad: "#c9b8e6", texture: "#aecfb8", accents: "#a9c8e6" };
+const CORE = "#f0f0f0";
+const WORLD = { ambient: "Ambient", deep_space: "Deep space", organic_rain: "Organic rain", dark_void: "Dark void" };
+const NEW_BARS = 8, STEP_S = 1, STRIP_S = 60;
+const $ = id => document.getElementById(id);
+const now = () => performance.now() / 1000;
+const RM = matchMedia("(prefers-reduced-motion: reduce)");
+const DEMO = location.protocol === "file:" || new URLSearchParams(location.search).has("demo");
+
+let snap = null, view = null, roleOf = [], connected = false;
+let evN = 0, evRate = 0, evT = now();
+const sessionVotes = {};
+const hits = [];                       // [t, role]
+const lastHit = { drone: -9, pad: -9, texture: -9, accents: -9 };
+let stepN = 0, stepAt = -9, bar = 0;
+
+/* ---------------- talking to sonic-bin ---------------- */
+function post(cmd, extra = {}) {
+  if (DEMO) return demoCmd(cmd, extra);
+  fetch("/cmd", { method: "POST", headers: { "Content-Type": "application/json", "X-Sonicbin": "1" },
+                  body: JSON.stringify({ cmd, ...extra }) }).catch(() => {});
+}
+function onSnap(s) {
+  snap = s; view = s.nodes;
+  roleOf = (s.layers || []).map(n => (view && view.layers) ? view.layers[n] : null);
+  render();
+}
+function onOnset(role) {
+  if (!role) return;
+  const t = now(); lastHit[role] = t; hits.push([t, role]); ripple(role, t);
+  while (hits.length && t - hits[0][0] > STRIP_S + 1) hits.shift();
+  evN++;
+}
+function onStep(step, b) { stepN++; stepAt = now(); bar = b; evN++; }
+
+if (!DEMO) {
+  const es = new EventSource("/stream");
+  es.onopen = () => { connected = true; render(); };
+  es.onerror = () => { connected = false; render(); };
+  es.addEventListener("snap", e => onSnap(JSON.parse(e.data)));
+  es.addEventListener("o", e => onOnset(roleOf[+e.data]));
+  es.addEventListener("s", e => { const [a, b] = e.data.split(" ").map(Number); onStep(a, b); });
+}
+
+/* ---------------- demo: a calm stand-in for sonic-bin ---------------- */
+const demo = {
+  playing: true, volume: 1, t0: now(), styleIdx: 0, nextStyle: null, rate: 0.5, coupling: 0.5, tdOn: false,
+  chords: [["Dmaj9", "D lydian", 146.8], ["Bm11", "D lydian", 123.5], ["Gmaj7", "D lydian", 98.0], ["Em9", "D lydian", 164.8]],
+  ci: 0, chordAt: now(), saves: 0, loadIdx: 0, combo: null, swaps: [], gidN: 1204,
+  ids: { drone: "g01187", pad: "g01192", texture: "g01201", accents: "g01203" },
+  age: { drone: 40, pad: 22, texture: 15, accents: 3 }, waiting: { accents: false },
+};
+const STYLES = ["ambient", "deep_space", "organic_rain", "dark_void"];
+function demoCmd(cmd, extra) {
+  const d = demo;
+  if (cmd === "play_toggle") d.playing = !d.playing;
+  else if (cmd === "panic") d.playing = false;
+  else if (cmd === "style") d.nextStyle = STYLES[(d.styleIdx + 1) % STYLES.length];
+  else if (cmd === "save") { d.saves++; d.loadIdx = 0; }
+  else if (cmd === "load") { if (d.saves) { d.combo = `${STYLES[d.styleIdx]}/save-${d.saves - d.loadIdx}`; d.loadIdx = (d.loadIdx + 1) % d.saves; } }
+  else if (cmd === "td_toggle") d.tdOn = !d.tdOn;
+  else if (cmd === "td_up") d.coupling = Math.min(1, +(d.coupling + 0.05).toFixed(2));
+  else if (cmd === "td_down") d.coupling = Math.max(0, +(d.coupling - 0.05).toFixed(2));
+  else if (cmd === "evo_rate") d.rate = extra.value;
+  else if (cmd === "volume") d.volume = Math.max(0, Math.min(1, extra.value));
+  demoSnap();
+}
+function swellOf(role, t) {
+  const p = { drone: [97, 0], pad: [131, 1.7], texture: [113, 3.1], accents: [151, 4.4] }[role];
+  return 0.5 + 0.32 * Math.sin(2 * Math.PI * t / p[0] + p[1]) + 0.08 * Math.sin(2 * Math.PI * t / 23 + p[1] * 2);
+}
+function demoSnap() {
+  const d = demo, t = now() - d.t0 + 448;
+  const ch = d.chords[d.ci];
+  const nodes = {};
+  for (const r of ROLES) {
+    const e = swellOf(r, t);
+    nodes[r] = { id: d.ids[r], state: d.waiting[r] ? "waiting" : "playing", age: d.age[r], energy: e,
+                 level_db: -30 + 14 * e + { drone: 2, pad: 0, texture: -3, accents: -5 }[r], busy: r === "texture" ? 0.6 : r === "accents" ? 0.2 : 0.1,
+                 life: 120, gen: 30 + ROLES.indexOf(r) * 3, parents: ["g0" + (1100 + ROLES.indexOf(r) * 7), "g0" + (1090 + ROLES.indexOf(r) * 5)], ready: false };
+  }
+  const lr = [700, 22];
+  snap = {
+    playing: d.playing, warn: [], layers: [], volume: d.volume,
+    td: { linked: true, on: d.tdOn, coupling: d.coupling, events: d.tdOn ? [[12, "picture busy: accents a little more often"]] : [] },
+    nodes: {
+      nodes, bar: Math.floor(t / 4), t, style: STYLES[d.styleIdx], next_style: d.nextStyle, styles: STYLES,
+      chord: [d.ci, ch[0], ch[1]], root_hz: ch[2], next_chord_s: Math.max(0, 48 - (now() - d.chordAt)),
+      swell: ROLES.reduce((a, r) => a + nodes[r].energy, 0) / 4, rate: d.rate, life_range: lr, steps: 4,
+      breeder: true, breeder_note: "Pi synced 2 min ago · 3 of 4 votes counted", breeder_warn: false,
+      swaps: d.swaps, n_swaps: d.swaps.length, combo: d.combo, pending: null,
+      space: { reverb_s: 9.0, delay_s: [0.75, 1.5], to_reverb: 0.35 },
+      motion: { picture: 0.52, weight: d.tdOn ? d.coupling : 0, activity: d.tdOn ? 1.06 : 1.0 },
+    },
+  };
+  view = snap.nodes; connected = true;
+  render();
+}
+function demoTick() {
+  const d = demo;
+  if (!d.playing) { demoSnap(); return; }
+  stepN++; stepAt = now(); evN++;
+  if (stepN % 4 === 0) {
+    for (const r of ROLES) d.age[r]++;
+    if (d.nextStyle) { d.styleIdx = STYLES.indexOf(d.nextStyle); d.nextStyle = null; }
+  }
+  if (now() - d.chordAt > 48) { d.ci = (d.ci + 1) % d.chords.length; d.chordAt = now(); }
+  if (stepN % 150 === 0) {                                   // a newcomer, now and then
+    const r = ROLES[(stepN / 150) % 4 | 0], old = d.ids[r];
+    d.ids[r] = "g0" + (d.gidN++); d.age[r] = 0;
+    d.swaps.push([now() - d.t0, r, old, d.ids[r], "lifespan", []]);
+  }
+  const rate = { drone: 0.07, pad: 0.12, texture: 0.55, accents: 0.18 };
+  for (const r of ROLES) if (Math.random() < rate[r]) setTimeout(() => onOnset(r), Math.random() * 900);
+  demoSnap();
+}
+if (DEMO) {
+  // a few past arrivals and notes, so the first look is as if it had been playing a while
+  demo.swaps = [[300, "texture", "g01174", "g01201", "lifespan", ["g01160", "g01171"]],
+                [410, "accents", "g01188", "g01203", "vote", ["g01179"]]];
+  for (let i = 0; i < 70; i++) { const r = ROLES[(Math.random() * 4) | 0]; hits.push([now() - Math.random() * 58, r]); }
+  hits.sort((a, b) => a[0] - b[0]);
+}
+
+/* ---------------- the DOM ---------------- */
+const stage = $("stage"), labels = {};
+for (const r of ROLES) {
+  const el = document.createElement("div");
+  el.className = "agent-label";
+  el.innerHTML = `<div class="name">${NAME[r]}</div><div class="meta"></div>
+    <div class="votes" role="group" aria-label="Vote on ${NAME[r]}">
+      <button class="vote" data-v="-1" aria-label="Less like this (${NAME[r]})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 12h12"/></svg></button>
+      <span class="vote-count" aria-live="polite">0</span>
+      <button class="vote" data-v="1" aria-label="More like this (${NAME[r]})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 12h12M12 6v12"/></svg></button>
+    </div>`;
+  el.querySelectorAll(".vote").forEach(b => b.onclick = () => vote(r, +b.dataset.v));
+  stage.appendChild(el);
+  labels[r] = { el, meta: el.querySelector(".meta"), count: el.querySelector(".vote-count") };
+}
+function vote(role, d) {
+  if (!view) return;
+  const id = view.nodes[role].id;
+  sessionVotes[id] = (sessionVotes[id] || 0) + d;
+  post("vote", { role, value: d });
+  render();
+}
+function setText(el, s) { if (el._t !== s) { el._t = s; el.textContent = s; } }
+function f(x, d = 2) { return x === null || x === undefined ? "–" : (+x).toFixed(d); }
+function mmss(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+function stateOf(n) { return n.state !== "playing" ? "waiting" : n.age < NEW_BARS ? "new" : "playing"; }
+function lifeMin(rt) { const [slow, fast] = view.life_range || [700, 22]; return slow * Math.pow(fast / slow, rt) * (view.steps || 4) * STEP_S / 60; }
+function lifeText(rt) { const m = lifeMin(rt); return m < 2.5 ? "~" + Math.round(m * 6) * 10 + " s" : "~" + Math.round(m) + " min"; }
+function lastSwap(role, id) { const s = (view.swaps || []).filter(w => w[1] === role && w[3] === id); return s.length ? s[s.length - 1] : null; }
+function rows(el, pairs) {
+  const html = pairs.map(([k, v]) => `<div class="r"><span class="k">${k}</span><span class="v">${v}</span></div>`).join("");
+  if (el._h !== html) { el._h = html; el.innerHTML = html; }
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+
+let savedAt = -9, noticeText = "";
+function notice(s) { noticeText = s; }
+function render() {
+  const playing = !!(snap && snap.playing) && (DEMO || connected);   // a lost stream: nothing is heard from it
+  $("playBtn").setAttribute("aria-label", playing ? "Stop" : "Play");
+  $("playIcon").innerHTML = playing
+    ? '<rect x="7" y="5.5" width="3.6" height="13" rx="1.2"/><rect x="13.4" y="5.5" width="3.6" height="13" rx="1.2"/>'
+    : '<path d="M8 5.5v13a.8.8 0 0 0 1.2.7l10.4-6.5a.8.8 0 0 0 0-1.4L9.2 4.8A.8.8 0 0 0 8 5.5z"/>';
+
+  const warns = ((snap && snap.warn) || []).concat(view && view.breeder_warn ? [view.breeder_note] : []);
+  let msg = warns.join(" · ");
+  if (!DEMO && !connected) msg = "Waiting for sonic-bin…";
+  else if (snap && !view) msg = "Waiting for the first bar…";
+  if (now() - savedAt < 3) msg = "Saved these four";
+  const n = $("notice"); setText(n, msg); n.classList.toggle("on", !!msg);
+
+  if (!view) return;
+  const st = view.style, nx = view.next_style;
+  $("worldTitle").innerHTML = esc(WORLD[st] || st) + (nx ? ` <span class="next">→ ${esc(WORLD[nx] || nx)}</span>` : "");
+  setText($("worldSub"), `${view.chord[1]} · ${view.chord[2]} · ${playing ? "" : "stopped · "}bar ${view.bar} · ${mmss(view.t)}`);
+  setText($("coreChord"), view.chord[1]);
+  setText($("coreMode"), `${view.chord[2]} on ${Math.round(view.root_hz)} Hz`);
+  setText($("piLine"), view.breeder_note || "");
+
+  for (const r of ROLES) {
+    const nd = view.nodes[r], s = stateOf(nd), L = labels[r];
+    L.el.classList.toggle("waiting", s === "waiting");
+    const came = s === "new" ? lastSwap(r, nd.id) : null;
+    const stateWord = s === "waiting" ? "waiting to come in" : s === "new" ? "just arrived" : "";
+    L.meta.innerHTML = esc(nd.id) + (stateWord ? ` · <span class="new">${stateWord}</span>` : "");
+    L.meta.title = came ? `Replaced ${came[2]} (${came[4]})` : "";
+    const v = sessionVotes[nd.id] || 0;
+    setText(L.count, v > 0 ? "+" + v : String(v));
+  }
+
+  // evolution slider
+  const rateEl = $("evoRate");
+  if (now() - rateTouched > 2) { rateEl.value = view.rate; }
+  rateEl.disabled = !view.breeder;
+  rateEl.style.setProperty("--p", (100 * rateEl.value) + "%");
+  setText($("evoLife"), view.breeder ? lifeText(+rateEl.value) : "off");
+
+  // volume (sonic-bin's master gain)
+  if (snap && typeof snap.volume === "number" && now() - volTouched > 2) {
+    volEl.value = snap.volume; volEl.style.setProperty("--p", (100 * snap.volume) + "%");
+  }
+
+  // td
+  const td = snap.td;
+  $("tdSwitch").setAttribute("aria-checked", td && td.on ? "true" : "false");
+  $("tdSwitch").disabled = !td;
+  setText($("cplVal"), td ? f(td.coupling) : "–");
+  if ($("drawer").classList.contains("open")) details();
+}
+
+function details() {
+  if (!view) return;
+  const html = ROLES.map(r => {
+    const nd = view.nodes[r], s = stateOf(nd);
+    return `<div class="agent-row"><span class="hue" style="background:${HUE[r]}"></span>
+      <span class="who">${NAME[r]} · ${esc(nd.id)}</span>
+      <span class="lvl">${nd.state === "playing" ? Math.round(nd.level_db) + " dB" : "waiting"}</span>
+      <span class="more">${s === "new" ? "just arrived · " : ""}swell ${f(nd.energy)} · busy ${f(nd.busy)} · age ${nd.age} of ${nd.life} bars · generation ${nd.gen ?? "–"}${(nd.parents || []).length ? " · from " + nd.parents.map(esc).join(" × ") : ""}${nd.ready ? " · a newcomer is ready" : ""}</span></div>`;
+  }).join("");
+  const ar = $("agentRows"); if (ar._h !== html) { ar._h = html; ar.innerHTML = html; }
+  const sp = view.space || {}, mo = view.motion || {};
+  rows($("weatherRows"), [
+    ["World", esc(WORLD[view.style] || view.style) + (view.next_style ? " → " + esc(WORLD[view.next_style] || view.next_style) + " next bar" : "")],
+    ["Chord", `${esc(view.chord[1])} · ${esc(view.chord[2])} on ${f(view.root_hz, 1)} Hz`],
+    ["Next chord", `in about ${f(view.next_chord_s, 0)} s`],
+    ["Swell", f(view.swell)],
+    ["Room", `${f(sp.reverb_s, 1)} s`],
+    ["Echo", `${(sp.delay_s || []).map(x => f(x, 2)).join(" / ") || "–"} s · ${f(sp.to_reverb)} into the room`],
+    ["Picture", `${f(mo.picture)} × coupling ${f(mo.weight)} → accents ×${f(mo.activity)}`],
+  ].concat(view.combo ? [["Playing save", esc(view.combo)]] : []).concat(view.pending ? [["Loading", esc(view.pending) + " on the next bar"]] : []));
+  rows($("evoRows"), view.breeder
+    ? [["Rate", f(view.rate)], ["Each lives", `about ${Math.round(lifeMin(view.rate))} min (±25%)`], ["Arrivals so far", String(view.n_swaps || 0)], ["Breeder", esc(view.breeder_note || "–")]]
+    : [["Newcomers", "off (config.toml [nodes] evolve)"]]);
+  const sw = (view.swaps || []).slice(-6).reverse().map(([at, r, a, b, why, par]) =>
+    `<li>${NAME[r] || r}: ${esc(a)} → ${esc(b)} <span>· ${(at / 60).toFixed(1)} min · ${esc(why)}${par && par.length ? " · from " + par.map(esc).join(" × ") : ""}</span></li>`).join("") || "<li><span>None yet</span></li>";
+  const sl = $("swapList"); if (sl._h !== sw) { sl._h = sw; sl.innerHTML = sw; }
+  const td = snap.td;
+  rows($("tdRows"), td ? [["Linked", td.linked ? "yes" : "no"], ["Loop", td.on ? "on" : "off"]] : [["Status", "not available (port busy or [td] enabled = false)"]]);
+  const te = ((td && td.events) || []).map(e => `<li>${esc(e[1])} <span>· ${e[0]} s ago</span></li>`).join("");
+  const tl = $("tdEvents"); if (tl._h !== te) { tl._h = te; tl.innerHTML = te; }
+  rows($("connRows"), [["Stream", DEMO ? "preview (not connected)" : connected ? "connected" : "lost"], ["Events", `${evRate.toFixed(0)} a second`],
+                       ["Bar", `${view.bar} · ${(view.t / 60).toFixed(1)} min`], ["State", snap.playing ? "playing" : "stopped"],
+                       ["Volume", typeof snap.volume === "number" ? Math.round(100 * snap.volume) + "%" : "–"]]);
+}
+
+/* ---------------- controls ---------------- */
+const rateEl = $("evoRate"); let rateTouched = -9, rateTimer = null;
+rateEl.oninput = () => {
+  rateTouched = now(); rateEl.style.setProperty("--p", (100 * rateEl.value) + "%");
+  if (view) setText($("evoLife"), lifeText(+rateEl.value));
+  if (!rateTimer) rateTimer = setTimeout(() => { rateTimer = null; post("evo_rate", { value: +rateEl.value }); }, 150);
+};
+rateEl.onchange = () => { rateTouched = now(); post("evo_rate", { value: +rateEl.value }); };
+const volEl = $("volume");
+volEl.oninput = () => { volTouched = now(); volEl.style.setProperty("--p", (100 * volEl.value) + "%"); post("volume", { value: +volEl.value }); };
+volEl.style.setProperty("--p", "100%");
+let volTouched = -9;
+
+function saveCombo() { post("save"); savedAt = now(); render(); setTimeout(render, 3100); }
+$("playBtn").onclick = () => post("play_toggle");
+$("panicBtn").onclick = () => post("panic");
+$("worldBtn").onclick = () => post("style");
+$("saveBtn").onclick = saveCombo;
+$("saveBtn2").onclick = saveCombo;
+$("loadBtn").onclick = () => post("load");
+$("tdSwitch").onclick = () => post("td_toggle");
+$("tdUp").onclick = () => post("td_up");
+$("tdDown").onclick = () => post("td_down");
+
+let opener = null;
+function openDrawer(open) {
+  const d = $("drawer");
+  if (open === d.classList.contains("open")) return;
+  d.classList.toggle("open", open);
+  d.setAttribute("aria-hidden", open ? "false" : "true");
+  $("scrim").classList.toggle("on", open);
+  $("moreBtn").setAttribute("aria-expanded", String(open));
+  if (open) { opener = document.activeElement; details(); setTimeout(() => $("closeBtn").focus(), 60); }
+  else if (opener && opener.focus) opener.focus();
+}
+$("moreBtn").onclick = () => openDrawer(true);
+$("closeBtn").onclick = () => openDrawer(false);
+$("scrim").onclick = () => openDrawer(false);
+
+addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const a = document.activeElement, k = e.key;
+  if (a && a.tagName === "INPUT") { if (k === "Escape") a.blur(); if (k !== " " && k.length === 1 && !/[a-z\[\]]/i.test(k)) return; if (k.startsWith("Arrow") || k === "Home" || k === "End" || k === "PageUp" || k === "PageDown") return; }
+  if (a && a.tagName === "BUTTON" && (k === " " || k === "Enter")) return;
+  if (k === " ") { post("play_toggle"); e.preventDefault(); }
+  else if (k === "d" || k === "D") openDrawer(!$("drawer").classList.contains("open"));
+  else if (k === "Escape") openDrawer(false);
+  else if (k === "c" || k === "C") post("td_toggle");
+  else if (k === "[") post("td_down");
+  else if (k === "]") post("td_up");
+  else if (k === "p" || k === "P") post("panic");
+  else if (k === "y" || k === "Y") post("style");
+  else if (k === "s" || k === "S") saveCombo();
+  else if (k === "l" || k === "L") post("load");
+});
+addEventListener("pointerup", e => { const b = e.target.closest && e.target.closest("button"); if (b && !b.matches(":focus-visible")) b.blur(); });
+
+/* ---------------- the ecosystem ---------------- */
+const cv = $("eco"), cx = cv.getContext("2d");
+let W = 0, H = 0, DPR = 1, C = [0, 0], R = 200, RX = 300;
+const place = {}, look = {};
+for (const r of ROLES) look[r] = { glow: 1, alpha: 1, id: null, grow: 1, energy: 0.5 };
+let coreLook = { swell: 0.5, chordWave: -9, chord: null };
+const ripples = [];               // {role, at, strength}
+const motes = Array.from({ length: 22 }, (_, i) => ({ a: Math.random() * 6.283, r: 0.35 + Math.random() * 0.75, s: 0.6 + Math.random(), ph: Math.random() * 6.283 }));
+const dust = Array.from({ length: 46 }, () => ({ x: Math.random(), y: Math.random(), s: 0.5 + Math.random() * 1.3, ph: Math.random() * 6.283, sp: 0.004 + Math.random() * 0.01 }));
+
+function resize() {
+  DPR = Math.min(2, devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR; cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const top = 84, bottom = footerH();
+  const avail = H - top - bottom;
+  C = [W / 2, top + avail * 0.46];
+  R = Math.max(110, avail * 0.30);
+  RX = Math.min(W * 0.26, R * 1.75);
+  // drone below, pad left, texture right, accents above (as in the habitat)
+  place.accents = [C[0], C[1] - R];
+  place.texture = [C[0] + RX, C[1]];
+  place.drone = [C[0], C[1] + R];
+  place.pad = [C[0] - RX, C[1]];
+  for (const r of ROLES) {
+    const [x, y] = place[r], el = labels[r].el, gap = nodeR(r) * 1.6 + 18;
+    el.dataset.side = r === "pad" ? "left" : "right";
+    el.style.left = (r === "pad" ? x - gap : x + gap) + "px"; el.style.top = y + "px";
+  }
+  const cl = $("coreLabel"); cl.style.left = C[0] + "px"; cl.style.top = (C[1] + coreR0() * 1.5 + 14) + "px";
+}
+addEventListener("resize", resize);
+
+function footerH() { const f = document.querySelector("footer"); return f ? f.getBoundingClientRect().height + 20 : 150; }
+function nodeR(r) { return { drone: 38, pad: 34, texture: 30, accents: 22 }[r] * Math.max(0.8, Math.min(1.25, R / 210)); }
+function coreR0() { return R * 0.19; }
+function n1(t, s) { return Math.sin(t * 0.71 + s) * 0.5 + Math.sin(t * 1.37 + s * 2.1) * 0.3 + Math.sin(t * 2.13 + s * 3.7) * 0.2; }
+function rgba(hex, a) { const v = parseInt(hex.slice(1), 16); return `rgba(${v >> 16},${(v >> 8) & 255},${v & 255},${a})`; }
+function glow(x, y, r0, r1, hex, a) {
+  const g = cx.createRadialGradient(x, y, r0, x, y, r1);
+  g.addColorStop(0, rgba(hex, a)); g.addColorStop(0.45, rgba(hex, a * 0.32)); g.addColorStop(1, rgba(hex, 0));
+  cx.fillStyle = g; cx.beginPath(); cx.arc(x, y, r1, 0, 6.2832); cx.fill();
+}
+function ease(cur, target, dt, secs) { return cur + (target - cur) * (1 - Math.exp(-3 * dt / secs)); }
+function ripple(role, t) {
+  if (RM.matches) return;
+  const strength = role === "accents" ? 1 : role === "texture" ? 0.35 : role === "pad" ? 0.6 : 0.8;
+  if (role === "texture" && ripples.filter(p => p.role === "texture" && t - p.at < 1.2).length > 1) return;
+  ripples.push({ role, at: t, strength });
+  if (ripples.length > 40) ripples.shift();
+}
+
+let lastT = now(), lastStatic = 0;
+function frame() {
+  const t = now(), dt = Math.min(0.1, t - lastT); lastT = t;
+  if (t - evT > 2) { evRate = evN / (t - evT); evN = 0; evT = t; }
+  if (RM.matches && t - lastStatic < 1) { requestAnimationFrame(frame); return; }
+  lastStatic = t;
+  draw(t, dt);
+  requestAnimationFrame(frame);
+}
+function draw(t, dt) {
+  const mo = !RM.matches, tm = mo ? t : 0;
+  cx.clearRect(0, 0, W, H);
+
+  // the room: a warm, very soft light behind the core
+  const sw = view ? (view.swell ?? 0.5) : 0.5;
+  coreLook.swell = ease(coreLook.swell, sw, dt, 3);
+  const bg = cx.createRadialGradient(C[0], C[1], 0, C[0], C[1], Math.max(W, H) * 0.62);
+  bg.addColorStop(0, rgba("#333333", 0.30 + 0.12 * coreLook.swell));
+  bg.addColorStop(0.5, rgba("#1f1f1f", 0.18));
+  bg.addColorStop(1, rgba("#121212", 0));
+  cx.fillStyle = bg; cx.fillRect(0, 0, W, H);
+
+  // drifting dust, barely there
+  cx.fillStyle = "#e0e0e0";
+  for (const p of dust) {
+    const y = ((p.y - (mo ? t * p.sp * 0.6 : 0)) % 1 + 1) % 1, x = p.x + 0.01 * Math.sin(tm * 0.2 + p.ph);
+    cx.globalAlpha = 0.05 + 0.05 * Math.sin(tm * 0.4 + p.ph);
+    cx.beginPath(); cx.arc(x * W, y * H, p.s, 0, 6.2832); cx.fill();
+  }
+  cx.globalAlpha = 1;
+
+  if (!view) { glow(C[0], C[1], 0, 90, CORE, 0.25); return; }
+  const playing = !!snap.playing;
+
+  // chord change: a slow wave from the core
+  const chs = view.chords || [], ck = chs.length ? chs[chs.length - 1][0] : (view.chord && view.chord[1]);
+  if (coreLook.chord !== null && ck !== coreLook.chord) coreLook.chordWave = t;
+  coreLook.chord = ck;
+
+  cx.globalCompositeOperation = "lighter";
+
+  // soft light shared between each agent and the core (no lines: a gentle haze that grows with both swells)
+  for (const r of ROLES) {
+    const [x, y] = place[r], e = look[r].energy;
+    const mx = (x + C[0]) / 2, my = (y + C[1]) / 2;
+    glow(mx, my, 0, R * 0.55, HUE[r], 0.035 + 0.04 * e * (playing ? 1 : 0.4));
+  }
+
+  // the harmonic core
+  const br = mo ? 0.5 + 0.5 * Math.sin(2 * Math.PI * t / 9) : 0.5;
+  const cr = coreR0() * (0.9 + 0.16 * coreLook.swell + 0.05 * br) * (playing ? 1 : 0.92);
+  const ca = playing ? 1 : 0.55;
+  glow(C[0], C[1], 0, cr * 4.2, CORE, 0.10 * ca);
+  glow(C[0], C[1], 0, cr * 2.0, CORE, 0.18 * ca);
+  // the four swells, slowly turning inside the core (in white: only the agents have colour)
+  ROLES.forEach((r, i) => {
+    const a = tm * 0.05 + i * 1.5708, d = cr * 0.35;
+    glow(C[0] + Math.cos(a) * d, C[1] + Math.sin(a) * d, 0, cr * 1.1, CORE, 0.07 * ca * (0.6 + look[r].energy));
+  });
+  glow(C[0], C[1], 0, cr, "#ffffff", 0.55 * ca);
+  if (mo && t - coreLook.chordWave < 8) {
+    const q = (t - coreLook.chordWave) / 8;
+    cx.strokeStyle = rgba(CORE, 0.16 * (1 - q) * (1 - q)); cx.lineWidth = 1.5;
+    cx.beginPath(); cx.arc(C[0], C[1], cr + q * R * 1.6, 0, 6.2832); cx.stroke();
+  }
+
+  // ripples (drawn under the nodes)
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const p = ripples[i], life = { drone: 6, pad: 5, texture: 2.4, accents: 3.6 }[p.role], q = (t - p.at) / life;
+    if (q >= 1) { ripples.splice(i, 1); continue; }
+    const [x, y] = place[p.role], r0 = nodeR(p.role);
+    const rad = r0 * (1.1 + q * ({ drone: 3.2, pad: 2.6, texture: 1.8, accents: 3.6 }[p.role]));
+    const a = p.strength * 0.16 * Math.sin(Math.PI * Math.min(1, q * 4)) * Math.pow(1 - q, 1.4);
+    for (const [lw, k] of [[14 + 10 * q, 0.2], [5, 0.3], [1.2, 0.45]]) {
+      cx.strokeStyle = rgba(HUE[p.role], a * k); cx.lineWidth = lw;
+      cx.beginPath();
+      if (p.role === "pad") blobPath(x, y, rad, t, 1.3, 0.05); else cx.arc(x, y, rad, 0, 6.2832);
+      cx.stroke();
+    }
+  }
+
+  // the four agents
+  for (const r of ROLES) {
+    const nd = view.nodes[r], s = stateOf(nd), L = look[r];
+    if (L.id !== nd.id) { L.grow = L.id === null ? 1 : 0.4; L.id = nd.id; }
+    L.grow = ease(L.grow, 1, dt, 3);
+    L.alpha = ease(L.alpha, s === "waiting" ? 0.35 : playing ? 1 : 0.5, dt, 1.5);
+    L.energy = ease(L.energy, nd.energy ?? 0.5, dt, 2);
+    const hitAgo = t - lastHit[r];
+    const flash = playing && mo ? Math.exp(-hitAgo / ({ drone: 2.2, pad: 1.6, texture: 0.5, accents: 1.0 }[r])) : 0;
+    let [x, y] = place[r];
+    if (mo) { x += 5 * n1(t * 0.18, ROLES.indexOf(r) * 2); y += 5 * n1(t * 0.16, ROLES.indexOf(r) * 3 + 1); }
+    const period = { drone: 12, pad: 8, texture: 5.5, accents: 7 }[r];
+    const breath = mo ? Math.sin(2 * Math.PI * t / period + ROLES.indexOf(r)) : 0;
+    const rr = nodeR(r) * L.grow * (1 + 0.06 * breath + 0.16 * (L.energy - 0.5) + 0.08 * flash);
+    const A = L.alpha, hue = HUE[r];
+    glow(x, y, 0, rr * 3.6, hue, (0.09 + 0.06 * L.energy + 0.08 * flash) * A);
+    if (r === "drone") {                     // the drone: wide, slow and round, a deep warm body
+      glow(x, y, 0, rr * 1.7, hue, 0.32 * A);
+      glow(x, y, 0, rr * 0.95, "#fff1de", (0.38 + 0.15 * flash) * A);
+    } else if (r === "pad") {                // the pad: a soft, gently shifting shape
+      const g = cx.createRadialGradient(x, y, 0, x, y, rr * 1.15);
+      g.addColorStop(0, rgba("#f6efff", (0.55 + 0.2 * flash) * A)); g.addColorStop(0.5, rgba(hue, 0.32 * A)); g.addColorStop(1, rgba(hue, 0));
+      cx.fillStyle = g; cx.beginPath(); blobPath(x, y, rr * 1.15, t, 1, mo ? 0.09 : 0); cx.fill();
+    } else if (r === "texture") {            // the texture: a soft cloud of grains around a small heart
+      glow(x, y, 0, rr * 1.2, hue, 0.30 * A);
+      for (const m of motes) {
+        const a = m.a + (mo ? t * 0.07 * m.s : 0), d = rr * (0.6 + m.r * (1.1 + 0.25 * L.energy));
+        const mx = x + Math.cos(a) * d + (mo ? 3 * Math.sin(t * 0.5 + m.ph) : 0), my = y + Math.sin(a) * d * 0.9 + (mo ? 3 * Math.cos(t * 0.43 + m.ph) : 0);
+        const tw = mo ? 0.5 + 0.5 * Math.sin(t * (1.2 + m.s) + m.ph) : 0.6;
+        cx.fillStyle = rgba(hue, (0.18 + 0.35 * tw * (0.5 + flash)) * A);
+        cx.beginPath(); cx.arc(mx, my, 1.1 + 0.9 * m.s * tw, 0, 6.2832); cx.fill();
+      }
+      glow(x, y, 0, rr * 0.6, "#f2fbf4", (0.45 + 0.2 * flash) * A);
+    } else {                                 // the accents: a small, clear point that rings when it plays
+      glow(x, y, 0, rr * 1.3, hue, (0.28 + 0.25 * flash) * A);
+      glow(x, y, 0, rr * 0.55, "#f3f8ff", (0.75 + 0.25 * flash) * A);
+    }
+  }
+  cx.globalCompositeOperation = "source-over";
+}
+function blobPath(x, y, r, t, k, amt) {
+  const N = 72;
+  for (let i = 0; i <= N; i++) {
+    const a = i / N * 6.2832;
+    const d = r * (1 + amt * (Math.sin(3 * a + t * 0.35 * k) * 0.5 + Math.sin(2 * a - t * 0.23 * k + 1.3) * 0.35 + Math.sin(5 * a + t * 0.17) * 0.15));
+    const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d;
+    i ? cx.lineTo(px, py) : cx.moveTo(px, py);
+  }
+  cx.closePath();
+}
+
+/* the last minute and the sketch (in the panel) */
+function drawMini() {
+  if (!$("drawer").classList.contains("open")) return;
+  const t = now();
+  for (const [id, fn] of [["strip", drawStrip], ["scope", drawScope]]) {
+    const c = $(id), w = c.clientWidth, h = c.clientHeight;
+    if (c.width !== w * DPR) { c.width = w * DPR; c.height = h * DPR; }
+    const g = c.getContext("2d"); g.setTransform(DPR, 0, 0, DPR, 0, 0); g.clearRect(0, 0, w, h);
+    fn(g, w, h, t);
+  }
+}
+function drawStrip(g, w, h, t) {
+  const lane = (h - 16) / 4;
+  ["accents", "pad", "texture", "drone"].forEach((r, i) => {
+    const y = 8 + lane * i + lane / 2;
+    for (const [at, rr] of hits) {
+      if (rr !== r || t - at > STRIP_S) continue;
+      const x = 12 + (1 - (t - at) / STRIP_S) * (w - 24);
+      g.fillStyle = rgba(HUE[r], 0.25 + 0.55 * (1 - (t - at) / STRIP_S));
+      g.beginPath(); g.arc(x, y, 2.4, 0, 6.2832); g.fill();
+    }
+  });
+}
+function drawScope(g, w, h, t) {
+  if (!view) return;
+  const mid = h / 2;
+  ROLES.forEach((r, i) => {
+    const e = look[r].energy, f0 = { drone: 1.2, pad: 2.3, texture: 7, accents: 4.1 }[r];
+    const fl = Math.exp(-(t - lastHit[r]) / 0.8);
+    g.strokeStyle = rgba(HUE[r], 0.5); g.lineWidth = 1.4; g.beginPath();
+    for (let x = 0; x <= w; x += 3) {
+      const ph = x / w * 6.2832 * f0 + (RM.matches ? 0 : t * (0.6 + i * 0.2));
+      const y = mid + Math.sin(ph) * (h * 0.32) * (0.25 + 0.6 * e) * (0.7 + 0.5 * fl) * (r === "texture" ? 0.4 : 1);
+      x ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.stroke();
+  });
+}
+setInterval(drawMini, 100);
+setInterval(() => { if ($("drawer").classList.contains("open")) details(); }, 1000);
+
+resize();
+if (DEMO) { demoSnap(); setInterval(demoTick, 1000); }
+render();
+requestAnimationFrame(frame);
+if (location.hash === "#more") openDrawer(true);
+</script>
+</body>
+</html>
