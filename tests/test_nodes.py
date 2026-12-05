@@ -575,6 +575,7 @@ class TestBuild(unittest.TestCase):
         self.assertFalse(g.playing[r])
         g._build(at - 1)
         self.assertIsNone(g.entered[r])
+        self.assertIsNone(g.entered[later[-1]])                                  # the last waits too
         levels = []
         for bar in range(at, at + arc.fade_bars + 2):
             g._build(bar)
@@ -583,7 +584,10 @@ class TestBuild(unittest.TestCase):
         self.assertEqual(levels, sorted(levels))                                 # ... rises bar by bar ...
         self.assertEqual(levels[arc.fade_bars:], [0.0, 0.0])                     # ... to its level
         self.assertTrue(g.playing[r])
-        self.assertIsNone(g.entered[later[-1]])                                  # the last is still waiting
+        _, g = self.group("ambient")
+        g.p._engine = types.SimpleNamespace(events=types.SimpleNamespace(emit=lambda e: None))
+        g._build(0)
+        self.assertTrue(all(g.playing[n] and g.fade_db[n] == 0.0 for n in NODES if enter[n] == 0))   # openers: at their level
 
     def test_a_style_without_a_build_plays_everyone_from_the_start(self):
         _, g = self.group("chip")
