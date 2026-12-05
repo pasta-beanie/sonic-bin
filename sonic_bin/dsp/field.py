@@ -101,7 +101,7 @@ class FieldBed(Held):
     stereo = True
 
     def __init__(self, start, layer, gl, gr, buf, sr, amp, band=(200.0, 6000.0), attack=0, warmth=0.3,
-                 drift_s=70.0, rng=None, level=1.0):
+                 drift_s=70.0, rng=None, level=1.0, drift=0.35):
         self.start, self.length, self.layer = start, HOLD, layer
         self.gl, self.gr, self.off_l, self.off_r = gl, gr, 0, 0
         self.amp = float(amp)
@@ -119,6 +119,7 @@ class FieldBed(Held):
         self.warmth = float(warmth)
         self.dw = 2 * math.pi / max(1.0, drift_s * sr)
         self.dph = float(rng.uniform(0, 2 * math.pi))
+        self.drift = float(drift)                                # how far it drifts left and right (0: centred)
 
     def render_stereo(self, out, t0, n, gain, tmp1, tmp2):
         if self.buf is None:
@@ -137,7 +138,7 @@ class FieldBed(Held):
             d = 1.0 + 2.0 * self.warmth
             y = np.tanh(d * y) / d
         tf = t.astype(np.float64)
-        drift = 0.35 * np.sin(self.dw * tf + self.dph)          # slowly left and right
+        drift = self.drift * np.sin(self.dw * tf + self.dph)    # slowly left and right
         e = self.env(tf) * (self.amp * gain)
         out[:, 0] += y[:, 0] * (1.0 - drift) * e * self.gl
         out[:, 1] += y[:, 1] * (1.0 + drift) * e * self.gr

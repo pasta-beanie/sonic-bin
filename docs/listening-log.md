@@ -210,3 +210,81 @@ Kept: iter08 (the rumble), iter10 (texture +2 dB), iter11 (rumble +2 dB). Revert
 
 The rise is all stereo width (s1 0.26 → 0.38, s3 0.35 → 0.40: slow beating of copies panned apart reads as width), as in iter07. Kept on Ben's ear; the metric guides, he decides. Style snapshots re-recorded (events unchanged, audio changed); all 10 genomes validate and play; tests pass.
 Clips: `renders/styles/ambient_iter12_seed{1,2,3}.wav`.
+
+### iter13: a Paulstretched bed under the drone (three variants; none kept by Ben's ear)
+(Asked for as "iter12"; iter12 was already taken by the slow-breathing pad, so this is iter13 and its baseline is iter12 re-rendered as `ambient_iter13base_seed*.wav`: 0.12 / 0.06 / 0.18, as logged.)
+**Hypothesis:** I think a Paulstretched bed made from our own sounds will give the 60-250 Hz band the tracks' noise-like movement because its random phases make a held chord's level waver like air, left and right apart, without turning down the drone.
+**Change:** `sonic_bin/dsp/paulstretch.py` (Paul Nasca's algorithm, after beowulf-audio/ambient-gen; seeded; left and right with their own phases). A new `stretch` entry in the ambient world (`styles/ambient.py`, a second bed beside `bed`, which stays silent when the texture brings its own forest): our pad voice on the drone's root, fifth and octave (or a bell), 4 s stretched 12x with 0.35 s windows, band-passed 40-250 Hz, looped by FieldBed, following the drone's weather. Built on the drone's root, so the chord's drifts never clash with it. organism.py untouched.
+Variants: **a** pad source at the forest's level (0.22); **b** bell source at 0.22; **c** pad source at 0.15 (-3.3 dB).
+Measured movement of the 60-250 Hz band between 50 ms moments (median / 90th percentile): tracks 0.6-1.6 / 1.8-4.2 dB; iter12 0.38-0.43 / 0.95-1.20.
+
+| seed 1 | iter12 | a | b | c |
+|---|---|---|---|---|
+| low band, 50 ms moves | 0.38 / 0.95 | 0.69 / 2.01 | 0.44 / 1.11 | 0.56 / 1.58 |
+| max_jump_db | 3.92 | 4.01 | 3.95 | 3.83 |
+| low_correlation | 0.28 | 0.26 | 0.27 | 0.27 |
+| low_share | 0.46 | 0.51 | 0.49 | 0.49 |
+| sub_share | 0.34 | 0.30 | 0.31 | 0.32 |
+| width | 0.375 | 0.387 | 0.394 | 0.381 |
+| crest_db / brightness | 15.1 / 258 | 15.1 / 241 | 15.2 / 252 | 15.1 / 248 |
+
+| sum of gaps | seed 1 | seed 2 | seed 3 |
+|---|---|---|---|
+| iter11 | 0.06 | 0.05 | 0.05 |
+| iter12 (baseline) | 0.12 | 0.06 | 0.18 |
+| iter13a (pad, 0.22) | 0.15 | 0.03 | 0.21 |
+| iter13b (bell, 0.22) | 0.19 | 0.07 | 0.22 |
+| iter13c (pad, 0.15) | 0.17 | 0.00 | 0.18 |
+
+a and c: the low band now moves like the tracks' (all three seeds; a: 0.67-0.70 / 1.86-2.19 dB) and the level jumps close on seed 2 (a 4.46 dB). The cost is width (+0.01-0.02 on seeds 1 and 3) and, in a, the bass share on seed 2 (+0.03). b adds width and hardly moves the band (its tones sit at the filter's top edge).
+**Ears, seed 1:** no new clicks (a's one extra "click+tone" at 24.6 s is the first bell, the same 4.5 dB rise above 3 kHz as in iter12, labelled differently); no unwanted pulsing (beat 0.00 a and c, 0.03 b). The 82 Hz drone, which in iter12 measures a fast 6.5/s roughness (depth 97 %), becomes a slow 0.64/s sway in a (depth 74 %); **c turns it into 2.1/s (depth 68 %), close to iter09's rejected 2.3/s tremolo**; b leaves it as it was. Spectrogram (a): the thin 82 Hz line becomes a thicker, softly smeared band, with the fifth (123 Hz) and octave (164 Hz) faintly beside it; nothing above 250 Hz changes. Crest and brightness no worse.
+**Listen for (headphones):** in a, the drone no longer a hard steady hum but a soft, slowly swaying chord under it, a little wider; is the drone still the drone you chose? In c, the same but thinner; listen for a 2-a-second flutter in the bass. b: little to hear.
+**Clips:** `renders/styles/ambient_iter13{a,b,c}_seed{1,2,3}.wav` against `ambient_iter13base_seed{1,2,3}.wav`.
+**Ben (5 Dec, headphones):** "None." He heard a very loud, pad-like sound saturating the top end, which none of the variants touch (the bed sits under 250 Hz), so it is in iter12 too. The low bed was reverted; Ben: "Why park Paulstretch? Just try something else", so it goes on in iter14.
+
+### iter14: Paulstretch in the pad's range, a dark wash in place of some of the saw (three variants, for Ben's ear; not committed)
+**Hypothesis:** I think a Paulstretched copy of our pad chord, cut above 1.5 kHz, will take the glare out of the top that Ben heard, because the stretch keeps the chord's colour but smears away the saw's shimmer and edges, and the saw can then be turned down without the pad getting thinner.
+**Change:** the stretch slot holds several beds now, each going with the drone or the pad (its layer, weather and entry). The wash: our pad voice on the drone's root, fifth and octave, one octave up (164/246/328 Hz on seed 1), 12x, 0.35 s windows, 90-1500 Hz, on the pad's layer. Levels set so the pad range keeps today's total loudness. **d** saw pad -3 dB + wash 0.24 (half and half); **e** saw pad -6 dB + wash 0.30 (mostly wash); **f** e plus iter13a's low bed.
+
+| sum of gaps | seed 1 | seed 2 | seed 3 |
+|---|---|---|---|
+| iter12 (baseline) | 0.12 | 0.06 | 0.18 |
+| iter14d | 0.21 | 0.04 | 0.28 |
+| iter14e | 0.26 | 0.17 | 0.36 |
+| iter14f | 0.28 | 0.32 | 0.41 |
+
+Nearly all of it is width (seed 3: 0.40 → 0.43-0.45): the wash's left and right are fully independent. Darker as aimed: brightness on seed 1 258 → 224 / 207 / 201 Hz. The top, share of the whole (three seeds' mean): 0.7-1.4 kHz -11.0 → -12.4 / -13.3 / -13.7 dB; 1.4-2.8 kHz -12.9 → -13.5 / -13.9 / -14.3; above 2.8 kHz under 1 dB less.
+**Ears, seed 1:** no unwanted pulsing (beat 0.01-0.02), no new clicks. d: the pad tones beat as before (165 Hz 1.35/s, 185 Hz 1.2/s). **e: a 329 Hz tone flutters 2.35/s (depth 90 %), and f: 247 Hz 2.84/s and 660 Hz 2.58/s**, the iter09 tremolo range: the wash's random phases, once it's the louder half. A steady tone near 1.6 kHz stays at -20 dB in all three: **it comes from the accents layer** (soloed: the accents alone make all of it at that frequency; the pad nothing), today's accents organism plays reversed swells, which may be the "very loud pad" Ben heard.
+**Listen for (headphones):** d against today: the pad's chord softer and rounder, a little less glassy, a touch wider; e and f: listen for a quick flutter in the chord. And `ambient_iter12_no_accents_seed1.wav`: if the loud high sound is gone there, the fix is in the accents, not the pad.
+**Clips:** `renders/styles/ambient_iter14{d,e,f}_seed{1,2,3}.wav`, `ambient_iter12_no_accents_seed1.wav`, against `ambient_iter13base_seed{1,2,3}.wav`.
+
+### iter15: the pad itself, darker saw or a stretched wash in its place (for Ben's ear; not committed)
+**Ben (5 Dec, headphones, after the "take one part out" clips):** "the pad is the culprit. man is it annoying to listen to."
+**Hypothesis:** I think the pad's glare comes from the saw's upper harmonics and its high chord note, so a darker saw, or a Paulstretched wash of the same chord in its place, will take the annoyance out without losing the pad's slow breathing.
+**Variants:** **g** the saw pad darker (`bright` -0.4 in the ambient world: its low-pass from ~9x to ~3.6x each tone), level as today; **h** g's darker saw -3 dB + the wash (0.8 s windows) half and half; **i** no saw pad, the wash alone (level matched to today's pad). i fluttered 2.7-6.3/s: the source's three detuned copies beat inside the stretch. So: **j** the wash from one copy of each tone (flutter gone: every tone 0.7-0.9/s) but far too wide (width 0.51, sides uncorrelated, 8 sudden stereo flips); **k** j with the wash's sides narrowed (width 0.35).
+
+| sum of gaps | seed 1 | seed 2 | seed 3 |
+|---|---|---|---|
+| iter12 (today) | 0.12 | 0.06 | 0.18 |
+| g (darker saw) | **0.09** | **0.04** | **0.17** |
+| h (darker saw + wash) | 0.14 | 0.04 | 0.30 |
+| i (wash only, 3 copies) | 0.20 | 0.23 | 0.45 |
+| j (wash only, 1 copy) | 0.63 | 0.45 | 0.22 |
+| k (j narrowed) | 0.21 | 0.14 | **0.05** |
+
+Top of the spectrum, share of the whole (3 seeds' mean; the clip with no pad at all for scale, seed 1): 0.7-1.4 kHz today -11.0, g -11.7, h -12.9, i -14.5, no pad -14.1 dB; 1.4-2.8 kHz -12.9 / -13.4 / -13.8 / -14.3 / -14.2. Brightness, seed 1: 258 → g 227, h 206, k 191 Hz.
+**Ears, seed 1:** g: the saw's harmonics thin out but its high chord note stays (987 Hz, -24 dB, as today): darker, not gone. No new pulsing anywhere (beat 0.00-0.01). h: one wash tone moves 1.9/s. k: no saw at all, every pad tone sways 0.4-1.05/s (the tracks' held tones: 0.3-0.5); leans left (mean pan -0.13, FieldBed's slow drift) and 11 sudden stereo flips: both fixable if Ben likes where it goes.
+**Listen for (headphones):** g: today's pad with the glare filed off, is it still annoying? k: no saw pad at all, a dark, slowly swaying chord instead; does it still feel like a pad, and does the left lean bother you?
+**Clips:** `renders/styles/ambient_iter15{g,h,i,j,k}_seed{1,2,3}.wav` against `ambient_iter13base_seed{1,2,3}.wav`.
+**Ben (5 Dec): "k".** Kept, and cleaned up before committing:
+- *Centred:* the wash no longer drifts left and right like the forest (FieldBed's drift is now a setting, 0.35 as before for the forest and rumble; 0 for the wash): mean pan -0.13 → -0.04.
+- *Stereo made with the phases:* instead of narrowing independent sides afterwards, the right's phases are the left's plus a small random offset (`spread` 0.15). Width 0.37, as today. Ears still counts 14 sudden stereo flips on seed 1 (today 1), whatever the spread (0.35: 13, 0.15: 14, 0.05: 13). They aren't the wash moving: today's clip without the pad already has 6 (the saw pad was the steady wide layer that held the image), and the wash's slow, deep sway swaps the centre (wash) and the sides (clouds) as it swells. Left as it is: Ben chose it by ear.
+- *Live-safe:* the wash (0.25 s to build) is built when a drone is made (`new_node`/`make_node`: the main thread, for every world with a wash) and kept (the last 4, ~16 MB each); the audio thread only looks it up, and builds in the background if one is ever missing.
+
+| sum of gaps | seed 1 | seed 2 | seed 3 |
+|---|---|---|---|
+| iter12 | 0.12 | 0.06 | 0.18 |
+| iter15 (k, kept) | 0.11 | 0.19 (bass share +0.11) | 0.02 |
+
+**Ears, seed 1:** -15 LUFS, crest 15.0 dB, brightness 191 Hz (was 258; the tracks' median 265); sub 31 %, low 53 %, mid 15 %, high 1 %. The pad's tones at 164/246/329 Hz sway 0.9-1.5 times a second; no unwanted pulsing (0.01), no new clicks (1 click+tone, was 3). Style snapshot re-recorded (ambient only; the other three worlds bit-identical); 234 tests pass.
+**Clips:** `renders/styles/ambient_iter15_seed{1,2,3}.wav`.

@@ -1,5 +1,10 @@
-"""ambient: the home world. Warm and wide: a soft drone, a slowly breathing pad, reversed clouds
-and now and then a bell, in a 9 s room with an asymmetric echo feeding it.
+"""ambient: the home world. Warm and wide: a soft drone, a dark pad wash, reversed clouds and now
+and then a bell, in a 9 s room with an asymmetric echo feeding it.
+
+The pad (goal loop iter15, Ben's pick by ear, 5 Dec): the saw pad organism is silent here (-60 dB:
+Ben found its bright top "annoying to listen to"); in its place a Paulstretched wash of the pad's
+voice on the drone's root, fifth and octave, an octave up, 90-1500 Hz (dsp/paulstretch.py), each
+tone swaying slowly (0.3-1.5 times a second), centred and a little wide.
 
 Aimed at the profile of two reference tracks Ben likes (sonic_bin/styles/profiles/ambient.json):
 dark and warm (median brightness ~265 Hz), almost no onsets, no beat, a swell of ~13 LU over the
@@ -11,9 +16,11 @@ from .base import Space, Style, Weather, room
 STYLE = Style(
     name="ambient",
     about="warm and wide: drone, breathing pad, reversed clouds, a bell now and then; a 9 s room",
-    gains_db={"drone": 0.0, "pad": 3.0, "texture": 2.0, "accents": -2.0},
+    gains_db={"drone": 0.0, "pad": -60.0, "texture": 2.0, "accents": -2.0},
     weather=Weather(swell_s=(150.0, 330.0), depth=0.6, chord_s=(30.0, 70.0)),
     space=Space(room(reverb_s=9.0, delay=(0.32, 0.48), feedback=0.5, to_reverb=0.5, hpf=220.0, wet=0.6)),
+    stretch=({"with": "pad", "source": "pad", "octave": 1, "level": 0.34, "factor": 12, "window_s": 0.8, "spread": 0.15,
+              "band": (90.0, 1500.0)},),
     enter={"drone": 0, "texture": 0, "pad": 2, "accents": 6},
     fade_bars=3,
 )

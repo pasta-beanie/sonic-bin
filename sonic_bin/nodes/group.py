@@ -68,6 +68,30 @@ def load_genome(gid: str) -> dict:
     raise FileNotFoundError(f"no organism {gid!r} under evo/")
 
 
+STRETCH_VOICE = {"wave": "saw", "bright": 0.55}    # the wash's source voice (lumen's pad, iter15k)
+
+
+def drone_tonic(g: dict) -> float:
+    """The drone's pedal (organism.py DronePart._tonic): its root, its octave up."""
+    return float(g["tuning"]["root_hz"]) * 2.0 ** g["drone"]["octave"]
+
+
+def stretch_args(s: dict, i: int, drone_genome: dict, sr: int, seed: int) -> tuple:
+    """dsp/paulstretch.py bed()'s arguments for one of a world's stretched beds on this drone."""
+    return (s.get("source", "pad"), drone_tonic(drone_genome) * 2.0 ** float(s.get("octave", 0)), int(sr),
+            float(s.get("factor", 12)), float(s.get("window_s", 0.35)), int(seed) + 13 + i,
+            {**STRETCH_VOICE, "copies": int(s.get("copies", 1))}, float(s.get("spread", 1.0)))
+
+
+def prepare_stretch(styles: dict, drone_genome: dict, sr: int, seed: int) -> None:
+    """Builds every world's stretched beds for this drone now (the main thread), so the audio thread
+    only looks them up."""
+    from ..dsp.paulstretch import bed
+    for st in styles.values():
+        for i, s in enumerate(st.stretch or ()):
+            bed(*stretch_args(s, i, drone_genome, sr, seed))
+
+
 class Node:
     """One organism playing one component."""
 
@@ -106,6 +130,8 @@ class Group:
         self.chords: list = []
         self.bed = None                             # the world's field bed (a held voice), if it has one
         self.bed_spec = None
+        self.stretch = []                           # the world's Paulstretched beds (voice, the part it follows)
+        self.stretch_spec = None
         self.started = False
         self.view: dict = {}
 
@@ -141,6 +167,41 @@ class Group:
             self.bed = p.field(SLOTS["texture"][1], want["name"], amp=float(want.get("level", 0.2)) * CALIBRATE["field"],
                                attack_ms=XFADE_S * 1000.0)
 
+    def _stretch(self) -> None:
+        """The world's Paulstretched beds on the drone's root, when the world or the drone changes. The
+        beds were built when the drone was made (prepare_stretch, the main thread); one that wasn't
+        (another sample rate) is built in the background and comes in once it's ready."""
+        p, specs = self.p, tuple(self.style.stretch or ())
+        dg = self.nodes["drone"].genome
+        want = (tuple(tuple(sorted((k, str(v)) for k, v in s.items())) for s in specs), round(drone_tonic(dg), 2)) if specs else None
+        if want == self.stretch_spec:
+            return
+        from ..dsp.paulstretch import bed, ready
+        args = [stretch_args(s, i, dg, p.sr, self.spec.seed) for i, s in enumerate(specs)]
+        bufs = [ready(*a) for a in args]
+        if any(b is None for b in bufs):
+            if not getattr(self, "_stretch_building", False):
+                import threading
+                self._stretch_building = True
+                def build():
+                    for a in args:
+                        bed(*a)
+                    self._stretch_building = False
+                threading.Thread(target=build, daemon=True).start()
+            return                                  # asked again every step until it's there
+        for v, _ in self.stretch:
+            v.release(p.now, int(XFADE_S * p.sr))
+        self.stretch = []
+        self.stretch_spec = want
+        for s, buf in zip(specs, bufs):
+            with_ = s.get("with", "drone")
+            layer = SLOTS["pad"][0] if with_ == "pad" else SLOTS["texture"][1]
+            wait = 0 if self.entered.get(with_) is not None else self.style.enter.get(with_, 0) * STEPS_PER_BAR * p.sr * 60.0 / BPM
+            v = p.held_buffer(layer, buf, amp=float(s.get("level", 0.2)) * CALIBRATE["field"],
+                              band=tuple(s.get("band", (40.0, 250.0))), attack_ms=XFADE_S * 1000.0, delay=int(wait),
+                              drift=float(s.get("drift", 0.0)))
+            self.stretch.append((v, with_))
+
     def _xfade(self) -> float:
         return min(12.0, max(4.0, self.nodes["pad"].genome["pad"]["attack_s"]))
 
@@ -165,6 +226,7 @@ class Group:
             p._engine.events.emit((p.now, "chord", self.sc.degree, self.sc.name()))
             self.chords.append((p.now, self.sc.degree))
             self._bed()
+            self._stretch()
         if p.step_in_bar == 0:
             self.bar()
         elif self.sc.due(t):
@@ -175,6 +237,10 @@ class Group:
                 self.nodes[r].part.tick(p, self.sc)
         if self.bed is not None:
             self.bed.level_to(p.now, self.sc.knob(t, "texture"), p.sr)
+        if self.style.stretch and self.stretch_spec is None:
+            self._stretch()                         # a bed still being built in the background
+        for v, part in self.stretch:
+            v.level_to(p.now, self.sc.knob(t, part), p.sr)
         self._picture()
         self.levels()
 
@@ -300,6 +366,8 @@ class Group:
             node.part.begin(p, self.sc, XFADE_S)
         if r == "texture":
             self._bed()
+        if r == "drone":
+            self._stretch()
 
     # --- the world (Y), saved combinations (S / L) -------------------------------------
     def cycle_style(self) -> str:
@@ -325,6 +393,7 @@ class Group:
             self.sc.retune(self._tuning())
             self._chord_change(XFADE_S)
         self._bed()
+        self._stretch()
         p._engine.events.emit((p.now, "style", name))
 
     def _load_combo(self, c: dict) -> None:
@@ -405,12 +474,21 @@ def build_group(donors: dict, style: str = "ambient", gains_db: dict | None = No
                 rate=float(rate), candidates={r: ([donors[r]] + cands[r]) if cands[r] else [] for r in ROLES})
     built = {}
 
+    from ..config import load as load_cfg
+    sr = int(load_cfg()["audio"]["samplerate"])
+
+    def new_node(r, gid, g):
+        n = Node(r, gid, g)
+        if r == "drone":                            # its root: every world's stretched beds, now
+            prepare_stretch(spec.styles, n.genome, sr, spec.seed)
+        return n
+
     def make_node(r, gid):
         if (r, gid) not in built:
-            built[(r, gid)] = Node(r, gid, load_genome(gid))
+            built[(r, gid)] = new_node(r, gid, load_genome(gid))
         return built[(r, gid)]
     spec.make_node = make_node
-    spec.new_node = lambda r, gid, g: Node(r, gid, g)
+    spec.new_node = new_node
     for r in ROLES:                                 # every one is built now, off the audio thread
         for gid in [donors[r], *spec.candidates[r]]:
             make_node(r, gid)

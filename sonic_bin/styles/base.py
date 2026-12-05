@@ -15,6 +15,11 @@ drifts, what room they share, and how the set opens:
   bright     added to every pad's brightness (-0.5..0.5)
   bed        None, or {"name": "forest", "level": 0.2}: a field-recording bed under the world
              (for texture organisms that bring none of their own)
+  stretch    a tuple of Paulstretched beds (dsp/paulstretch.py), each a dict: source "pad" or "bell"
+             (our own voices on the drone's root, fifth and octave), level, factor, window_s, band
+             (Hz), octave (above the drone), copies (of each tone in the source: 1, the stretch moves enough), spread (how far left and right's phases
+             differ: 0 mono .. 1 independent), drift (0: centred; the forest's is 0.35), with "drone" or "pad" (whose layer, weather and entry
+             it shares); played whatever the texture brings (goal loop iter13-14)
   enter      component -> the bar (4 s) it comes in on; fade_bars: how long it fades in
 
 One file per world in this package, each defining STYLE; the registry (__init__.py) finds them.
@@ -82,6 +87,7 @@ class Style:
     mode: str | None = None
     bright: float = 0.0
     bed: dict | None = None
+    stretch: tuple = ()
     enter: dict = field(default_factory=dict)
     fade_bars: int = 3
     hidden: bool = False
@@ -112,7 +118,7 @@ class Style:
                 ch["space"] = Space(cur)
             elif k in ("gains_db", "enter") and isinstance(v, dict):
                 ch[k] = {**getattr(self, k), **v}
-            elif k in ("mode", "bright", "bed", "fade_bars", "about"):
+            elif k in ("mode", "bright", "bed", "stretch", "fade_bars", "about"):
                 ch[k] = v
         if wx:
             ch["weather"] = replace(self.weather, **wx)

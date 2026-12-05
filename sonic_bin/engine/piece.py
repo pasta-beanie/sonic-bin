@@ -332,6 +332,16 @@ class Context:
         self._add(v, min(1.0, float(amp)))         # its amp is large (noise this narrow keeps little power): a velocity is 0-1
         return v
 
+    def held_buffer(self, layer, buf, amp=0.3, band=(40.0, 250.0), attack_ms=8000.0, delay=0, level=1.0, drift=0.0):
+        """A held bed from a prepared stereo buffer (e.g. dsp/paulstretch.py bed()), played like a
+        field recording (FieldBed: looped, band-passed), centred unless `drift`, no saturation. Returns the voice."""
+        L = self._inst.layer(layer)
+        start = self.now + int(delay)
+        v = FieldBed(start, L, math.sqrt(0.5), math.sqrt(0.5), buf, self.sr, float(amp),
+                     band, self.ms(attack_ms), 0.0, rng=self._rng(band[1], start), level=level, drift=drift)
+        self._add(v, min(1.0, float(amp)))
+        return v
+
     @staticmethod
     def field_load(name: str, sr: int = 48000):
         return load_field(name, sr)
