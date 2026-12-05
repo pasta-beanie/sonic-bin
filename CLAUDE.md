@@ -3,7 +3,7 @@
 ## North star
 sonic-bin exists to make music Ben would post under @bnsh_av without apologising for it.
 
-Current target: one 60-second ambient clip that holds up next to the ambient reference track in examples/.
+Current target: one 60-second ambient clip that holds up next to the liked ambient reference tracks in media/liked-songs/ (ambient1.mp3, ambient2.mp3).
 
 ## Rules for this phase
 - Every change must make the sound better. If it doesn't, write it in docs/parked.md and don't build it.
@@ -17,5 +17,5 @@ Current target: one 60-second ambient clip that holds up next to the ambient ref
 - Render a world: `.venv/bin/python -m sonic_bin.tools.render_styles <world> <seed> --seconds 60 --tag <tag>` writes `renders/styles/<world>_<tag>_seed<seed>.wav`. The worlds are ambient, deep_space, organic_rain and dark_void (`sonic_bin/styles/`).
 - Listen: `.venv/bin/python -m sonic_bin.ears listen --wav <file> --name <name>`, then look at the images it writes (`docs/ears.md`).
 - Against the reference: `.venv/bin/python -m sonic_bin.tools.style_profile compare ambient <file>.wav` gives each feature's gap to the liked tracks (0 = inside their range). Compare like with like: a 60 s clip can't show a whole track's slow swell.
-- `examples/` and `media/liked-songs/` hold other people's music and stay out of git (the repo is public). So do secrets: those go in `config.local.toml`.
+- `media/liked-songs/` holds other people's music and stay out of git (the repo is public). So do secrets: those go in `config.local.toml`.
 - Ben doesn't read code. Report in plain words what it sounds like and what Ears measured, and commit each change he accepts.
