@@ -135,3 +135,19 @@ Baseline: `renders/styles/ambient_iter06_seed{1,2,3}.wav`, sums 0.84 / 1.11 / 0.
 **Attempt 1 (`MAX_OFFSET_HZ` 0.6 in dsp/pad.py, Wash only):** every pad tone now beats 0.6-1.2 times a second (988 Hz: 8.0 → 0.6). Sums 0.84/1.11/0.29 → 0.91/1.27/0.40: the slow beating of copies panned apart reads as width (s1 0.24 → 0.37, s3 0.34 → 0.40) and the bass share rose. Reverted.
 **Attempt 2 (cap 1.5 Hz: at most 3 beats a second):** pad tones 1.5-2.7 a second. Sums → 0.90/1.16/0.29: worse on two seeds, level on one. Reverted; parked.
 **For Ben's ears:** `ambient_iter07_seed*.wav` (the slowest breathing) and `ambient_iter07b_seed*.wav` (in between) against `ambient_iter06_seed*.wav`.
+
+### iter08: the drone's floor becomes a low rumble (kept)
+**Diagnosis first (the max_jump park's "next idea"):** the liked tracks' level jumps come from their low end, not from bells. Between 50 ms moments their sub (<60 Hz) moves 8-14 dB and their 60-250 Hz 5-7 dB; ours moved 0.3 and 1-2 dB. Their sub is broad and noise-like (the strongest 2 % of its frequencies carry 3-7 % of its energy); ours was one pure 41 Hz sine (65 %).
+**Hypothesis:** I think replacing the sine sub with band-passed noise will close the level-jump gap (and the parked low-end correlation gap) because a rumble's level moves from moment to moment and its left and right differ, like the tracks' low end.
+**Change:** the drone's sub-octave sine (iter01) becomes a rumble: seeded stereo noise, left and right independent, band-passed 30-55 Hz (24 dB/oct), drifting and swelling with the drone (`RUMBLE`, `RUMBLE_BAND` in organism.py; `p.rumble()` in engine/piece.py plays field.noise() through the field bed's player). Calibrated on seed 1 (a 32-70 Hz band at level 10 left only 7 % under 60 Hz and pushed 60-250 Hz up).
+
+| | seed 1 | seed 2 | seed 3 |
+|---|---|---|---|
+| max_jump_db | 2.0 → 3.35 | 1.37 → 3.26 | 3.9 → 3.8 |
+| low_correlation | 0.99 → 0.39 | 0.99 → 0.40 | 0.99 → 0.40 |
+| low_share | 0.53 → 0.51 | 0.56 → 0.54 | 0.41 → 0.40 |
+| **sum of gaps** | **0.84 → 0.23** | **1.11 → 0.31** | **0.29 → 0.11** |
+
+**Ears, seed 1:** -15 LUFS, crest 15 dB, brightness 260 Hz (the tracks' median 265); sub 25 %, low 51 %, mid 22 %. The spectrogram shows a broad, moving floor at 25-60 Hz where the thin 41 Hz line was. The limiter touches 0.002 % of the samples (as seed 3 already did). Onsets as before (no new clicks).
+**Listen for:** on headphones or a good speaker, a soft low rumble like distant air or a room, moving a little, instead of a steady hum under the drone. On a phone or laptop nothing changes (they don't play under 60 Hz). Mono playback is safe: independent noise doesn't cancel.
+**Clips:** `renders/styles/ambient_iter08_seed{1,2,3}.wav`.

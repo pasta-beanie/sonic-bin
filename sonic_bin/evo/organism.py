@@ -152,9 +152,9 @@ class Part:
         return 1.0 if self.held else 0.0
 
 
-SUB = 0.7          # the drone's sub-octave, relative to its root (goal loop iter01: the liked tracks
-                   # keep ~16% of their energy under 60 Hz, the drone alone sat at 60-250 Hz)
-SUB_MIN_HZ = 32.0  # no sub below this (the safety shelf starts at 30 Hz, the rumble gate at 25)
+# the drone's floor (goal loop): ~16 % of the liked tracks' energy sits under 60 Hz, broad and noise-like
+RUMBLE = 24.0                # the rumble's level, relative to the drone's root: noise band-passed to 30-55 Hz keeps
+RUMBLE_BAND = (30.0, 55.0)   # ~0.1 % of its power; calibrated so ~25 % of the energy sits under 60 Hz, as with the old sub
 
 
 class DronePart(Part):
@@ -170,8 +170,9 @@ class DronePart(Part):
         self.held = [p.drone(self.layers[0], hz, amp=a, **k)]
         if d["fifth"] > 0.01:
             self.held.append(p.drone(self.layers[0], hz * 1.5, amp=a * d["fifth"] * 0.6, **k))
-        if hz / 2 >= SUB_MIN_HZ:                    # a pure sine an octave down: weight under 60 Hz
-            self.held.append(p.drone(self.layers[0], hz / 2, amp=a * SUB, **dict(k, warmth=0.0)))
+        # under it, a low rumble (goal loop iter08; iter01-07 had a pure sine an octave down): the liked
+        # tracks' weight under 60 Hz is broad and noise-like, so their level moves from moment to moment
+        self.held.append(p.rumble(self.layers[0], amp=a * RUMBLE, band=RUMBLE_BAND, attack_ms=fade_s * 1000.0, level=lv))
         self.hz = hz
 
     def _tonic(self, sc) -> float:

@@ -29,6 +29,7 @@ from ..dsp.oscillators import Blip, Tone, pan_gains
 from ..dsp.drone import Drone
 from ..dsp.field import FieldBed
 from ..dsp.field import load as load_field
+from ..dsp.field import noise as field_noise
 from ..dsp.pad import Bell, Pad, Pluck, Wash
 
 PIECES_DIR = Path(__file__).resolve().parent.parent / "pieces"
@@ -318,6 +319,17 @@ class Context:
         v = FieldBed(start, L, math.sqrt(0.5), math.sqrt(0.5), load_field(name, self.sr), self.sr, float(amp),
                      band, self.ms(attack_ms), warmth, rng=self._rng(len(name) + 1.0, start), level=level)
         self._add(v, amp)
+        return v
+
+    def rumble(self, layer, amp=0.3, band=(32.0, 70.0), attack_ms=8000.0, delay=0, level=1.0):
+        """A held low rumble: band-passed noise, left and right independent (dsp/field.py's FieldBed
+        playing field.noise()), drifting slowly; its level moves from moment to moment like air, not a
+        tone. Returns the voice."""
+        L = self._inst.layer(layer)
+        start = self.now + int(delay)
+        v = FieldBed(start, L, math.sqrt(0.5), math.sqrt(0.5), field_noise(self.sr), self.sr, float(amp),
+                     band, self.ms(attack_ms), 0.0, rng=self._rng(band[0], start), level=level)
+        self._add(v, min(1.0, float(amp)))         # its amp is large (noise this narrow keeps little power): a velocity is 0-1
         return v
 
     @staticmethod

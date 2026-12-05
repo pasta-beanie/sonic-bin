@@ -83,6 +83,19 @@ def load(name: str, sr: int = SR) -> np.ndarray | None:
     return buf
 
 
+_NOISE: dict = {}
+
+
+def noise(sr: int = SR, seconds: float = 20.0) -> np.ndarray:
+    """A fixed stereo white-noise buffer (left and right independent), the same every run: FieldBed
+    band-passes it into the drone's low rumble (goal loop iter08). Built once per sample rate, while a
+    piece is being built, never on the audio thread."""
+    b = _NOISE.get(sr)
+    if b is None:
+        b = _NOISE[sr] = np.random.default_rng(20261205).standard_normal((int(seconds * sr), 2)).astype(np.float32)
+    return b
+
+
 class FieldBed(Held):
     kind = "field"
     stereo = True
