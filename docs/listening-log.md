@@ -78,3 +78,9 @@ The sum fell on two seeds, but only through small low_share shifts; the gap it a
 **Ears, seed 1:** -15 LUFS; brightness 388 → 406 Hz; sub 22%, low 51%, mid 23% (the tracks' median 21%). The spectrogram shows the pad's chords filling 250-1000 Hz from about 13 s on. The pad's tones flutter (165, 185, 332, 496 and 988 Hz pulse 1.5-8 times a second, depth ~0.9, after 25 s); that was the same before this change (iter01 measures the same), so it isn't new, but now it's 3 dB more present.
 **Listen for:** the chords more in front, the drone a little less dominant. If the pad's shimmer (the flutter) bothers you, say so: it's a candidate for the next loop.
 **Clips:** `renders/styles/ambient_iter03c_seed{1,2,3}.wav` (iter03 = the reverted texture octave, iter03b = pad +1.5 dB).
+
+### iter04: the forest bed's insects (reverted twice, parked)
+**Hypothesis:** I think taking the top off the forest recording will close the gap in brightness and high-band energy (ours 4-12% above 4 kHz, the tracks' median 0.2%) because the steady 4.5-7 kHz lines in every clip come from that bed alone.
+**Attempt 1:** the field bed's band edge from 12 to 24 dB/oct (`dsp/field.py`). 4-8 kHz unchanged (the insects sit inside the band, below its 6 kHz top); sums 0.83/1.06/0.44 → 0.82/1.06/0.42. It didn't do what the hypothesis said, so reverted.
+**Attempt 2:** the bed's top capped at 3.5 kHz (`FIELD_TOP_HZ` in organism.py). 4-8 kHz down 7-9 dB on every seed (s1 -16.2 → -24.7 dB of the total), width 0.27/0.24/0.37 → 0.24/0.22/0.34. Sums 0.83 → 0.84, 1.06 → 1.11, 0.44 → 0.29: fell on one seed only (low_share rose on seeds 1-2), so reverted by the loop's rule and parked.
+**For Ben's ears:** `renders/styles/ambient_iter04b_seed{1,2,3}.wav` is the clip without the whistle. The metric is against it; your ear may not be.
