@@ -11,7 +11,7 @@ from .base import Space, Style, Weather, room
 STYLE = Style(
     name="ambient",
     about="warm and wide: drone, breathing pad, reversed clouds, a bell now and then; a 9 s room",
-    gains_db={"drone": 0.0, "pad": 3.0, "texture": 0.0, "accents": -2.0},
+    gains_db={"drone": 0.0, "pad": 3.0, "texture": 2.0, "accents": -2.0},
     weather=Weather(swell_s=(150.0, 330.0), depth=0.6, chord_s=(30.0, 70.0)),
     space=Space(room(reverb_s=9.0, delay=(0.32, 0.48), feedback=0.5, to_reverb=0.5, hpf=220.0, wet=0.6)),
     enter={"drone": 0, "texture": 0, "pad": 2, "accents": 6},

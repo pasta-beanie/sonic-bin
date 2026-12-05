@@ -157,3 +157,19 @@ After iter08 our sub moves like the tracks' (8.8 dB between 50 ms moments), but 
 **Attempt 1, a "breath" on the drone's tones** (their level wavering ±3 dB, a sum of five sines at 2-9 Hz, same power on average): sums 0.23/0.31/0.11 → 0.00/0.04/0.00, the best numbers yet. **Rejected by ear-proxy, not by the metric:** Ears hears the 82 Hz drone pulsing 2.3 times a second at depth 0.75, a tremolo, against the brief (a soundscape, no pulse). The tracks' low tones move deeply but slowly (0.3-0.5 times a second); their fast low movement is noise-like. Clips kept as `ambient_iter09a_seed*.wav` in case Ben hears it differently.
 **Attempt 2, the rumble reaching up into 60-80 or 60-110 Hz:** jumps 4.0-4.8 dB (in range), but the bass share overshoots (seed 2: 0.54 → 0.65-0.69); sums 0.34-0.39 / 0.40-0.48 / 0.00. Reverted.
 **Parked:** the tracks have less energy in 60-250 Hz and more movement there; ours is a loud, steady tone. Closing it means trading drone tone for noise in that band, which reverses Ben's pick of the louder drone (iter04b over iter05), so it's his call, not the loop's.
+
+### iter10: the texture up 2 dB in the ambient world (kept)
+(Checked first: the faint regular ticks above 16 kHz sit ~66 dB under the music, far below hearing; nothing to fix.)
+**Hypothesis:** I think a louder texture will close seed 2's bass-share gap because the middle is where the tracks hold more and the texture (grain clouds and the darkened forest) sits there, without touching the drone Ben chose.
+**Change:** `gains_db` texture 0 → +2 dB in `sonic_bin/styles/ambient.py`.
+
+| | seed 1 | seed 2 | seed 3 |
+|---|---|---|---|
+| low_share | 0.51 → 0.50 | 0.54 → 0.53 (+0.05 → +0.02) | 0.40 → 0.37 |
+| max_jump_db | 3.35 → 3.43 | 3.26 → 3.25 | 3.80 → 4.01 |
+| high_share | 0.016 → 0.019 | 0.024 → 0.027 | 0.042 → 0.046 |
+| **sum of gaps** | **0.23 → 0.21** | **0.31 → 0.28** | **0.11 → 0.05** |
+
+**Ears, seed 1:** -15 LUFS, brightness 282 Hz (tracks 265), sub 25 %, low 50 %, mid 24 %; 0.35 note starts a second. The forest whistle rose 0.7 dB (4-8 kHz: -24.8 → -24.1 dB of the total; before iter04b it was -16.2).
+**Listen for:** the clouds a touch more present between the chords.
+**Clips:** `renders/styles/ambient_iter10_seed{1,2,3}.wav`.
