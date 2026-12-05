@@ -553,7 +553,8 @@ class Group:
 
     def _build(self, bar: int) -> None:
         """The build-up (a style's arc.enter): a part waits for its bar, then comes in FADE_DB down
-        and rises to its level over fade_bars. From then on the ecosystem has it, as any other.
+        and rises to its level over fade_bars (a part on bar 0 opens at its level: a held note keeps
+        the level it started at, so a faded opener stays quiet for its whole first note). From then on the ecosystem has it, as any other.
         A part the style does not name comes in now (so a switch to a style without one ends it)."""
         arc = self.style.arc
         for r in NODES:
@@ -565,7 +566,7 @@ class Group:
                 self.age[r], self.recent[r] = 0, []
                 self.p._engine.events.emit((self.p.now, "enter", r, self.nodes[r].gid))
             k = bar - self.entered[r]
-            fade = -FADE_DB * (1.0 - k / arc.fade_bars) if r in arc.enter and 0 <= k < arc.fade_bars else 0.0
+            fade = -FADE_DB * (1.0 - k / arc.fade_bars) if arc.enter.get(r, 0) > 0 and 0 <= k < arc.fade_bars else 0.0
             if fade != self.fade_db[r]:
                 self.fade_db[r] = fade
                 self.nodes[r].set_knob(self.views[r], self.knob[r])
