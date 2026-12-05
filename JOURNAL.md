@@ -397,3 +397,31 @@ Ben: "g04559 is way too strong. the bass is almost deafening." Then: "a00035 is 
 - **A soft, steady beat** (Ben: "Keep it soft"): ambient's pulse switches from the "heartbeat" (beats 1 and 3) to chip's steady pattern, a kick on every beat and a light snare on 2 and 4. The swell barely moves it now (arc pulse 0.3, bias 0). With more hits it was louder, so its level drops to -9 dB, which measures -33.5 dBFS RMS, just under the melody's -32.4. The style's "pulse" and "texture" reverb sends have done nothing since evolve mode retired: one send covers everything. They are left alone.
 - **Direction: pure ambient.** Ben: "i actually disagree with this new pulse. we need to target pure ambient." Ambient's pulse goes back to how it was: the soft heartbeat on 1 and 3 at -12 dB, held down by the swell. The pulse-up and the steady beat are undone. The bass cut (-10 dB) stays. "Boring" is to be fixed within ambient, not with a beat.
 - **Chords every ~30 s** (Ben: "Yes, every 30 s"): with chord_s at 125, a 60 s clip heard one chord. Setting it to 30 gave a first change only at 55-69 s, because a change waits for the music's score to clear a bar that falls over time, and ambient scores about 0.5. chord_s 16 gives, in 2-minute renders (4 seeds): changes 27-41 s apart, at 27-41 s, 68-82 s and 95-109 s. A 60 s clip now hears two chords, or three if the clip starts after the first few seconds.
+
+### 5 Dec: Eli Fieldsteel's set, measured, and ambient's build-up
+
+Ben shared an engineering journal of Eli Fieldsteel's SuperCollider live set (SC Symposium 2025) and the recording (`media/liked-songs/ambient2.mp3`, git-ignored, 22:20). He asked what ambient can learn from it, then said: "Do the build up."
+
+**Ears and a 30 s spectrum series on the recording, checked against the journal's claims:**
+
+| Journal says | Measured | Verdict |
+|---|---|---|
+| 0:00-2:15: high clicks at 4-12 kHz, quiet | -60 to -49 dB; 66-73% of the energy above 4 kHz; brightness 4.4 kHz | confirmed |
+| Clicks at random, insect-like gaps | strongest periodicity every 250 ms (strength 0.76) | more regular than described |
+| 110 bpm | periodicities of 125, 250 and 500 ms: 120 bpm | probably 120 |
+| 3:45: low-mid plucks (200-600 Hz) | 150-800 Hz is 49-79% of the energy from 2:30 | confirmed, a minute earlier |
+| 5:18: sub drone below 150 Hz, 10 s fade | at 5:00 the level jumps 17 dB in 30 s and 93-98% of the energy goes below 150 Hz | confirmed: a big step, not a gentle fade |
+| 7:01: a lush pad, 0.8-2.5 kHz | 0.8-4 kHz stays at 0-1% | not visible |
+| 10:00-12:15: metallic percussion, sine lead at 1-4 kHz | 0.8-4 kHz rises to 6-12% | partly: quiet against the drone |
+| 13:45: octave drop; 15:40: back up | brightness 108-133 Hz, then 97-99, then 129-172 | a slight dip and return, small |
+| End: only high clicks left, brightness rises sharply | brightness rises 137 to 402 Hz, but the end is 91% at 150-800 Hz, 0% above 4 kHz | the rise is there; the high clicks are not |
+
+The arc: -60 dB rising to -19 dB, with the drone at 5:00, then down to -42 dB at the end. From 5:00 to 19:30 his middle is as bass-heavy as ours (80-98% below 150 Hz). What sets it apart is the build and the order (high and sparse, then the mids, then the drone, then the upper detail), not its balance.
+
+**The build-up (built):** a style's arc may name the bar on which each part comes in (`enter`) and how many bars its fade takes (`fade_bars`). The group starts with the pulse alone (the clock). Each part waits for its bar, comes in 30 dB down and rises to its level over the fade, then belongs to the ecosystem like any other part. A style without a build plays everyone from the first bar, so chip is unchanged (its regression test passes). Pressing Y mid-build brings the waiting parts in at once. In ambient, a newcomer also fades in. Ambient's order follows Fieldsteel: texture at bar 2, bass 5, harmony 8, melody 11, 3-bar fades. At 70 bpm that is 7, 17, 27 and 38 s, and the band is full by about 48 s. 3 new tests (test_nodes TestBuild).
+
+**Measured, 60 s offline (a00035, g04565, g04552, a00029):** the entries came on their bars (7.0, 17.2, 27.5 and 37.6 s); the bass rose -77, -57, -35 dB over 10 s. The mix went -44, -48, -41, -34, -30, -24 dB in 10 s steps, the same rising shape as his opening. **The problem:** his opening is high air (70% above 4 kHz); ours is the heartbeat's low thump with 0% above 800 Hz. The texture's ticks are sparse (playing, but silent from 20 to 35 s) and add nothing up high. Letting all of them play (activity 0.25 to 1.0) changed nothing, so it is the click sound itself. Reverted; next step.
+
+**Also (Ben):** remove chip from the Pi altogether and work out how to breed ambient only. Later (IDEAS 47).
+
+**Test fix:** test_nodes asserted that ambient holds chords longer than chip. Since Ben's 30 s chords that is no longer true; the line was replaced by a note.

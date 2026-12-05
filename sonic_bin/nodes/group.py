@@ -128,6 +128,8 @@ DEPLETED_BARS = 32        # ... this many bars stays depleted: replaced (pitched
                           # 20 min) no node's 32-bar average fell below 0.31; a typical one is ~0.45
 KNOB_DB = 6.0             # a node's intensity at +-1: this many dB louder or softer ...
 KNOB_ACTIVITY = 2.0       # ... and this many times more or fewer notes
+FADE_DB = 30.0            # the build-up (a style's arc.enter): a part comes in this many dB down and
+                          # rises to its level over the style's fade_bars, new notes louder each bar
 LIFE_BARS = (1500, 48)    # an organism's lifespan at evolution rate 0 and 1 (log in between): about
                           # most of a set (45 min at 130 bpm) and three phrases (90 s); 0.5 is ~270 bars
 LIFE_JITTER = 0.25        # each arrival lives +-this share longer or shorter, so the four don't leave together
@@ -298,6 +300,7 @@ class Node:
         pal = view.group.style.palette
         # the pulse's style level is built into its node already (pulse_node); the others' is added here
         db = KNOB_DB * k + (0.0 if self.role == "pulse" else pal.gains_db.get(self.role, 0.0))
+        db += getattr(view.group, "fade_db", {}).get(self.role, 0.0)    # coming in (the build-up)
         for L, lv in zip(self.layers, self.level0):
             L["level"] = lv * 10.0 ** (db / 20.0)
         view.fx["activity"] = KNOB_ACTIVITY ** k * pal.activity.get(self.role, 1.0)
@@ -434,8 +437,13 @@ class Group:
         self.breeder_note, self.breeder_warn = "", False   # where it is, when the Pi breeds (block 6)
         self.slot_index = {name: p._inst.layer(name).index for r in ROLES for name in SLOTS[r]}
         self.view: dict = {}
+        self.fade_db = {r: 0.0 for r in NODES}         # the build-up: how far down a part still is ...
+        self.entered = {r: 0 for r in NODES}           # ... and the bar it came in on (None: not yet)
         for r in ROLES:
             self._arrive(r, spec.donors[r], spec.pulse_node(spec.donors[r], *spec.pulse_of(self.style_name)) if r == "pulse" else None)
+        for r in NODES:                                 # the style's build: the pulse alone, the others later
+            if self.style.arc.enter.get(r, 0) > 0:
+                self.playing[r], self.entered[r] = False, None
 
     # --- who plays -------------------------------------------------------------------
     def _arrive(self, r: str, gid: str, node=None, info=None) -> None:
@@ -449,6 +457,7 @@ class Group:
             self.wiring[r] = float(self.rng.uniform(-WIRING, WIRING))   # Ashby: new wiring with every arrival
             self.life[r] = float(self.rng.uniform(1.0 - LIFE_JITTER, 1.0 + LIFE_JITTER))
             self.info[r], self.want[r] = dict(info or {}), False
+            self.entered[r], self.fade_db[r] = getattr(self.p, "bar", 0), 0.0   # a newcomer: in now (fading in, where the style has a build)
             node.set_knob(view, 0.0)
 
     def _fade(self, r: str) -> None:
@@ -509,6 +518,7 @@ class Group:
     def bar(self) -> None:
         p = self.p
         steps = p._inst.steps_per_bar
+        self._build(p.bar)
         if p.bar > 0:
             self._ecosystem()
             start = p.step - SCORE_BARS * steps
@@ -540,6 +550,25 @@ class Group:
                                                        self.nodes[r].gid) for r in NODES},
                                    self.busy_window[-1] if self.busy_window else 0))
         self._publish()
+
+    def _build(self, bar: int) -> None:
+        """The build-up (a style's arc.enter): a part waits for its bar, then comes in FADE_DB down
+        and rises to its level over fade_bars. From then on the ecosystem has it, as any other.
+        A part the style does not name comes in now (so a switch to a style without one ends it)."""
+        arc = self.style.arc
+        for r in NODES:
+            if self.entered[r] is None:
+                if bar < arc.enter.get(r, 0):
+                    continue
+                self.entered[r] = bar
+                self.playing[r], self.since[r], self.energy[r] = True, 0, 1.0
+                self.age[r], self.recent[r] = 0, []
+                self.p._engine.events.emit((self.p.now, "enter", r, self.nodes[r].gid))
+            k = bar - self.entered[r]
+            fade = -FADE_DB * (1.0 - k / arc.fade_bars) if r in arc.enter and 0 <= k < arc.fade_bars else 0.0
+            if fade != self.fade_db[r]:
+                self.fade_db[r] = fade
+                self.nodes[r].set_knob(self.views[r], self.knob[r])
 
     def levels(self) -> None:
         """For TouchDesigner (osc/sender.py), on every step: the layers each node sounds on (none
@@ -647,6 +676,8 @@ class Group:
         arc = self.arc()
         lived = None                                    # lived its life out, and its rest is over
         for r in NODES:
+            if self.entered[r] is None:                 # still waiting for its bar (the build-up)
+                continue
             self.age[r] += 1
             self.since[r] += 1
             self.energy[r] = spend(self.energy[r], self.playing[r], bar_share[r] / even)

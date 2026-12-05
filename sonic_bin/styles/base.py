@@ -113,6 +113,12 @@ class Arc:
     pulse: float = 0.0              # the pulse's knob is pulse_bias + pulse x the curve (0: the pulse
     pulse_bias: float = 0.0         # follows its own energy, as without an arc)
     bright: float = 0.0             # how far the curve moves the style's voices' brightness
+    enter: dict = field(default_factory=dict)   # the build-up: role -> the bar it comes in on (the group
+    fade_bars: int = 0              # starts with the pulse alone); it fades in over fade_bars. A role
+                                    # not named plays from the first bar, as without a build.
+
+    def __post_init__(self):
+        _freeze(self)
 
     def at(self, t: float, seed: int) -> float | None:
         return None
