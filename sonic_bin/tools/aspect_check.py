@@ -1,11 +1,12 @@
 """Do Ears' aspects agree with listening? Offline only: nothing here changes fitness or the Pi.
 
-    python -m sonic_bin.tools.aspect_check votes evo          your votes in evolve mode
-    python -m sonic_bin.tools.aspect_check votes chip         your votes on the chip nursery
-    python -m sonic_bin.tools.aspect_check reference          the 14 reference clips
+    python -m sonic_bin.tools.aspect_check votes ambient      your votes on the ambient population (the default)
+    python -m sonic_bin.tools.aspect_check votes chip         your votes on the old chip nursery (kept)
+    python -m sonic_bin.tools.aspect_check reference          the 14 reference clips (evo/reference)
 
-`votes` renders every organism you voted on (your first vote on it), alone, for 30 s, through
-the same engine as the pre-listen, and works out its aspects (cached in renders/aspect-check/).
+`votes` renders every organism you voted on (your first vote on it), alone, for 60 s in its room
+(depth, as the s4 pre-listen), and works out its aspects (cached in renders/aspect-check/). Old
+chip genomes are no longer playable: their votes are skipped.
 It reports, per aspect, how often a liked organism scores above a disliked one (50 % = chance),
 and whether adding the beat to the taste model predicts your votes better (leave-one-out).
 `reference` gives each aspect's agreement with the reference labels and its mean per aesthetic,
@@ -25,8 +26,8 @@ import numpy as np
 from ..config import ROOT
 
 OUT = ROOT / "renders" / "aspect-check"
-SECONDS = 30.0
-ROOTS = {"evo": ROOT / "evo", "chip": ROOT / "evo" / "styles" / "chip"}
+SECONDS = 60.0
+ROOTS = {"ambient": ROOT / "evo" / "styles" / "ambient", "evo": ROOT / "evo", "chip": ROOT / "evo" / "styles" / "chip"}
 DIRS = ("genomes", "bookmarks", "archive", "founders", "fossils")
 
 
@@ -60,8 +61,11 @@ def _one(args) -> dict:
     from ..engine.piece import PieceInstance
     from ..evo import genome as G
     from ..evo.organism import build_module
-    g = G.validate(G.load(Path(path)))[0]
-    cap = from_offline(PieceInstance(build_module(g), None, 48000, defaults()["safety"]), seconds)
+    try:
+        g = G.validate(G.load(Path(path)))[0]
+    except G.GenomeError as ex:
+        return {"_skipped": str(ex)}
+    cap = from_offline(PieceInstance(build_module(g), None, 48000, defaults()["safety"]), seconds, depth=True)
     F = analyse(cap.audio, cap.sr, cap.events)
     A = aspects(F, seconds, cap.events, cap.audio, cap.sr)
     A["_onsets"] = [round(o["t"], 4) for o in F["onsets"]]      # so the beat can be re-judged without a render
@@ -78,7 +82,7 @@ def agreement(scores: list, labels: list) -> float | None:
     return float(np.mean([1.0 if a > b else 0.5 if a == b else 0.0 for a in li for b in di]))
 
 
-def votes(which: str, workers: int = 2) -> str:
+def votes(which: str = "ambient", workers: int = 2) -> str:
     from ..ears.aspects import ORDER, WORDS
     root = ROOTS[which]
     cache_p = OUT / f"votes_{which}.json"
@@ -90,6 +94,8 @@ def votes(which: str, workers: int = 2) -> str:
     print(f"{which}: {len(V)} voted, {len(cache)} cached, rendering {len(todo)}", flush=True)
     with ProcessPoolExecutor(workers) as ex:
         for (g, _), A in zip(todo, ex.map(_one, [(str(p), SECONDS) for _, p in todo])):
+            if "_skipped" in A:
+                continue
             cache[g] = A
             cache_p.write_text(json.dumps(cache, indent=1))
             print(f"  {g} {'like' if V[g] > 0 else 'dislike'}  " + "  ".join(
@@ -135,34 +141,33 @@ def taste_with_beat(which: str, root: Path, cache: dict) -> str:
 
 
 def reference() -> str:
+    """Each aspect against the reference labels (evo/reference, the same clips as the s4 check)."""
     from ..ears.aspects import ORDER, WORDS, aspects
     from ..ears.features import analyse
     from ..evo import reference as R
     lab = R.labels()
     rows = []
-    for name, kind, ident, aesth in R.CLIPS:
-        cap = R.capture(kind, ident, 45.0)
-        A = aspects(analyse(cap.audio, cap.sr, cap.events), 45.0, cap.events, cap.audio, cap.sr)
-        rows.append((name, aesth, (lab.get(name) or {}).get("label", 0), A))
-        print(f"  {name:12s} {aesth:20s} " + "  ".join(f"{k} {A[k]['score']}" for k in ORDER if k in A), flush=True)
-    lines = ["# Aspects against the reference labels (Claude's labels, 45 s each)", "",
-             "| aspect | liked above disliked | " + " | ".join(sorted({r[1] for r in rows})) + " |",
-             "|---|---|" + "---|" * len({r[1] for r in rows})]
-    for k in ORDER:
+    for name, kind, *_ in R.CLIPS:
+        x = R.clip(name, SECONDS)
+        A = aspects(analyse(x, R.SR, None), len(x) / R.SR)
+        rows.append((name, kind, (lab.get(name) or {}).get("label", 0), A))
+        print(f"  {name:14s} " + "  ".join(f"{k} {A[k]['score']}" for k in ORDER if k in A), flush=True)
+    keys = [k for k in ORDER if any(k in r[3] for r in rows)]
+    lines = [f"# Aspects against the reference labels ({SECONDS:g} s each)", "",
+             "| aspect | liked above disliked | mean liked | mean disliked |", "|---|---|---|---|"]
+    for k in keys:
         s = [r[3].get(k, {}).get("score") for r in rows]
-        ag = agreement(s, [r[2] for r in rows])
-        per = {}
-        for r, x in zip(rows, s):
-            if r[2] >= 0 and x is not None:
-                per.setdefault(r[1], []).append(x)
+        lb = [r[2] for r in rows]
+        ag = agreement(s, lb)
+        ml = [x for x, l in zip(s, lb) if l > 0 and x is not None]
+        md = [x for x, l in zip(s, lb) if l < 0 and x is not None]
         lines.append(f"| {WORDS[k]} | {'n/a' if ag is None else f'{ag:.0%}'} | "
-                     + " | ".join(f"{np.mean(per[a]):.2f}" if a in per else "-" for a in sorted({r[1] for r in rows})) + " |")
-    lines += ["", "Per aesthetic: the mean over its acceptable clips (label 0 or +1). A low mean = "
-              "the aspect would push that kind of music out.", "", "| clip | aesthetic | label | "
-              + " | ".join(WORDS[k] for k in ORDER) + " |", "|---|---|---|" + "---|" * len(ORDER)]
-    for name, aesth, lb, A in rows:
-        lines.append(f"| {name} | {aesth} | {lb:+d} | " + " | ".join(
-            '-' if A.get(k, {}).get('score') is None else f"{A[k]['score']:.2f}" for k in ORDER) + " |")
+                     f"{np.mean(ml) if ml else float('nan'):.2f} | {np.mean(md) if md else float('nan'):.2f} |")
+    lines += ["", "(beat counts against: a high beat on a disliked clip is the critic agreeing.)", "",
+              "| clip | label | " + " | ".join(WORDS[k] for k in keys) + " |", "|---|---|" + "---|" * len(keys)]
+    for name, kind, lb, A in rows:
+        lines.append(f"| {name} | {lb:+d} | " + " | ".join(
+            '-' if A.get(k, {}).get('score') is None else f"{A[k]['score']:.2f}" for k in keys) + " |")
     text = "\n".join(lines) + "\n"
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "reference.md").write_text(text)
@@ -172,7 +177,7 @@ def reference() -> str:
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "votes":
-        print(votes(argv[1] if len(argv) > 1 else "evo"))
+        print(votes(argv[1] if len(argv) > 1 else "ambient"))
     elif argv and argv[0] == "reference":
         print(reference())
     else:

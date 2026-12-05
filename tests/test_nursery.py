@@ -21,7 +21,7 @@ from sonic_bin.evo.breeder import _handle
 from sonic_bin.evo.population import Population
 from sonic_bin.evo.review import INBOX, take_inbox, to_inbox
 
-FOUNDER = ROOT / "evo" / "founders" / "chip.toml"
+FOUNDER = ROOT / "evo" / "founders" / "moss.toml"
 HEALTHY = {"living": 16, "niches": {"a": 3, "b": 3, "c": 3, "d": 3, "e": 4}, "families": {"x": 2},
            "biggest_family": 2, "voice_mixes": 6, "distance": 0.8, "free_gb": 200.0}
 
@@ -155,7 +155,7 @@ class TestNurseryRun(unittest.TestCase):
         rc = self.run_it("--forever", "--notify", "--check-min", "0", health={**HEALTHY, "niches": {"a": 16}})
         self.assertEqual(rc, 0)                                             # the service won't restart it
         self.assertTrue(self.sent[0].startswith("started: 2 helpers at duty 0.5"), self.sent)   # [nursery]
-        self.assertEqual(self.sent[-1], "stopped: only 1 niches filled (minimum 4). It won't restart until someone looks.")
+        self.assertEqual(self.sent[-1], "stopped: only 1 niches filled (minimum 2). It won't restart until someone looks.")
         cfg = self.ctx.procs[0][2]
         self.assertEqual((cfg["workers"], cfg["duty"]), (2, 0.5))
 

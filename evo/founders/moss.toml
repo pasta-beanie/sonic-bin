@@ -1,0 +1,71 @@
+id = "moss"
+kind = "ambient"
+about = "warm organic: a forest bed, triangle pad, soft plucks"
+family = "warm organic"
+seed = 21
+
+[tuning]
+root_hz = 55.0
+mode = "ionian"
+
+[drone]
+level = 0.26
+fifth = 0.4
+octave = 0
+warmth = 0.5
+drift_cents = 5.0
+drift_s = 60.0
+attack_s = 8.0
+
+[pad]
+level = 0.3
+wave = "triangle"
+bright = 0.45
+detune_cents = 7.0
+copies = 3
+attack_s = 6.0
+release_s = 9.0
+lfo_s = 35.0
+lfo_depth = 0.5
+width = 0.6
+voicing = "close"
+octave = 0
+colour = "add9"
+
+[texture]
+level = 0.15
+grain_ms = 120.0
+density_hz = 24.0
+scan_jitter = 0.15
+reverse = false
+shimmer = 0.2
+pitch_ratios = [1.0, 1.0, 1.5, 2.0]
+cloud_s = 7.0
+gap = 1.2
+octave = 0
+field = "forest"
+field_level = 0.25
+field_band = [150.0, 6000.0]
+
+[accents]
+level = 0.22
+timbre = "pluck"
+per_min = 3.0
+decay_s = 1.5
+octave = 2
+delay_send = 0.4
+reverb_send = 0.5
+
+[space]
+reverb_s = 6.0
+delay_l_ms = 240.0
+delay_r_ms = 360.0
+feedback = 0.4
+delay_to_reverb = 0.4
+reverb_hpf_hz = 200.0
+wet = 0.5
+
+[weather]
+swell_s = [120.0, 260.0]
+depth = 0.5
+chord_s = [35.0, 70.0]

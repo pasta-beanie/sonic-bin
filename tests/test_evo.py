@@ -1,9 +1,8 @@
-"""Phase 6.5: genomes, variation, fitness, population, live evolution and its guardrails.
-All tests use temporary folders: the real evo/ population is never touched."""
+"""Ambient genomes, variation, fitness and the population (5 Dec; the chip-era tests are at git tag
+before-retire-chip). All tests use temporary folders: the real evo/ population is never touched."""
 import copy
 import shutil
 import tempfile
-import time
 import tomllib
 import unittest
 from pathlib import Path
@@ -11,7 +10,6 @@ from pathlib import Path
 import numpy as np
 
 from sonic_bin.config import ROOT, defaults
-from sonic_bin.cyber.effectors import GLOBAL_LIMITS
 from sonic_bin.engine.piece import PieceInstance
 from sonic_bin.evo import genome as G
 from sonic_bin.evo.breeder import DEFAULTS, breed_one, disk_over, seed_population
@@ -23,6 +21,7 @@ from sonic_bin.tools.offline import render
 
 SR = 48000
 FOUNDERS = sorted((ROOT / "evo" / "founders").glob("*.toml"))
+CEILING = 10 ** (-1 / 20) + 1e-6
 
 
 def founders():
@@ -39,16 +38,18 @@ class TestGenomes(unittest.TestCase):
         for g in founders():
             r = play(g, 6.0)
             self.assertTrue(np.isfinite(r.audio).all(), g["id"])
-            self.assertLessEqual(float(np.abs(r.audio).max()), 10 ** (-1 / 20) + 1e-6)
+            self.assertLessEqual(float(np.abs(r.audio).max()), CEILING)
             self.assertFalse(r.engine.bus.muted)
 
     def test_validation_rejects_broken_genomes(self):
         base = founders()[0]
-        for breakage in (lambda g: g["layer"][0].update(voice="laser"),
-                         lambda g: g["cyber"]["effectors"].update(warp=[1, 0, 2, 1]),
-                         lambda g: g["cyber"]["regulators"].append(["density", "nowhere", 1, 1, 0.1]),
-                         lambda g: g["cyber"]["targets"].update(happiness=[0.5, 0.1]),
-                         lambda g: g.update(layer=[])):
+        for breakage in (lambda g: g["pad"].update(wave="laser"),
+                         lambda g: g["tuning"].update(mode="locrian-ish"),
+                         lambda g: g["texture"].update(pitch_ratios=[]),
+                         lambda g: g.update(drone=[1, 2]),
+                         lambda g: g.update(layer=[{"voice": "kick"}]),          # a retired chip genome
+                         lambda g: [g[c].update(level=0.0, **({"field_level": 0.0} if c == "texture" else {}))
+                                    for c in G.COMPONENTS]):                     # silent
             g = copy.deepcopy(base)
             breakage(g)
             with self.assertRaises(G.GenomeError):
@@ -56,33 +57,33 @@ class TestGenomes(unittest.TestCase):
 
     def test_validation_clamps_into_the_permanent_limits(self):
         g = copy.deepcopy(founders()[1])
-        g["bpm"] = 999
-        g["layer"][0]["level"] = 5.0
-        g["cyber"]["effectors"]["delay_feedback"] = [0.99, 0.0, 3.0, 50.0]
-        g["cyber"]["effectors"]["bpm"] = [120, 1, 9999, 999]
+        g["tuning"]["root_hz"] = 999
+        g["pad"]["level"] = 5.0
+        g["space"]["feedback"] = 0.99
+        g["pad"]["copies"] = 40
         v, repairs = G.validate(g)
-        self.assertEqual(v["bpm"], 220.0)
-        self.assertEqual(v["layer"][0]["level"], 0.6)
-        self.assertLessEqual(v["cyber"]["effectors"]["delay_feedback"][2], GLOBAL_LIMITS["delay_feedback"][1])
-        self.assertLessEqual(v["cyber"]["effectors"]["bpm"][2], GLOBAL_LIMITS["bpm"][1])
+        self.assertEqual(v["tuning"]["root_hz"], 82.0)
+        self.assertEqual(v["pad"]["level"], 0.6)
+        self.assertEqual(v["space"]["feedback"], 0.8)
+        self.assertEqual(v["pad"]["copies"], 4)
         self.assertTrue(repairs)
 
     def test_same_genome_and_seed_same_sound(self):
         g = founders()[3]
         a, b = play(g), play(g)
         self.assertTrue(np.array_equal(a.audio, b.audio))
-        self.assertEqual(a.events, b.events)
 
     def test_any_genome_hot_swaps_on_a_bar_line(self):
         fs = founders()
         a = PieceInstance(build_module(fs[0]), None, SR, defaults()["safety"])
         b = PieceInstance(build_module(fs[2]), None, SR, defaults()["safety"])
-        r = render(a, 6.0, preroll=0.0, capture_pre=False, commands=[(1.0, ("swap", b))])
+        r = render(a, 10.0, preroll=0.0, capture_pre=False, commands=[(1.0, ("swap", b))])
         swaps = [e for e in r.events if e[1] == "piece"]
         self.assertEqual(swaps[1][2], fs[2]["id"])
-        bar = 48000 * 60 * 4 / fs[0]["bpm"]
+        bar = SR * 4                                         # the ambient clock: 60 bpm, 4 s bars
         x = swaps[1][0] / bar
-        self.assertLess(abs(x - round(x)) * bar, 1.0)       # within a sample of a bar line (bars are not whole samples)
+        self.assertLess(abs(x - round(x)) * bar, 1.0)
+        self.assertTrue(np.isfinite(r.audio).all())
 
 
 class TestVariation(unittest.TestCase):
@@ -96,76 +97,34 @@ class TestVariation(unittest.TestCase):
             else:
                 g, _ = mutate(fs[int(rng.integers(len(fs)))], rng)
             g["id"] = f"t{i}"
-            v, _ = G.validate(tomllib.loads(G.dumps(g)))
+            v, rep = G.validate(tomllib.loads(G.dumps(g)))
+            self.assertEqual(rep, [], f"offspring {i} needed repair: {rep}")
             build_module(v)
-            for name, (d, lo, hi, rate) in v["cyber"]["effectors"].items():
-                gl = GLOBAL_LIMITS.get(name)
-                if gl:
-                    self.assertTrue(gl[0] <= lo <= hi <= gl[1] and rate <= gl[2], name)
 
-    def test_harmony_evolves_by_small_steps(self):
-        from sonic_bin.evo.operators import SCALE_NOTES, op_harmony
+    def test_mutation_takes_small_steps(self):
         rng = np.random.default_rng(5)
-        sizes, chords = set(), set()
+        keys = set()
         for f in founders():
             g = copy.deepcopy(f)
-            for i in range(60):                          # sixty generations of harmonic mutation only
-                op_harmony(g, rng)
-                g, _ = G.validate(g)
-                if g["tuning"]["system"] in ("just", "equal"):
-                    rs = g["tuning"]["ratios"]
-                    self.assertEqual(rs, sorted(rs))
-                    self.assertEqual(rs[0], 1.0)
-                    self.assertTrue(SCALE_NOTES[0] <= len(rs) <= SCALE_NOTES[1] or i < 3, rs)
-                    sizes.add(len(rs))
-                chords |= {tuple(L["degrees"]) for L in g["layer"] if "degrees" in L}
+            for _ in range(40):
+                old = g
+                g, notes = mutate(g, rng, 1)
+                self.assertTrue(notes)
+                changed = [s for s in G.SCHEMA if g[s] != old[s]]
+                self.assertLessEqual(len(changed), 2, notes)          # one change (and its repair) at a time
+                keys.add(round(g["tuning"]["root_hz"], 1))
             build_module(g)
-        self.assertGreaterEqual(len(sizes), 4)          # scales grow and shrink, no longer only 4 or 5 notes
-        self.assertGreater(len(chords), 20)
+        self.assertGreater(len(keys), 5)                               # keys wander by fourths and fifths
 
-    def test_every_offspring_carries_a_beat_backbone_in_every_section(self):
+    def test_crossover_takes_whole_sections_from_each_parent(self):
         fs = founders()
         rng = np.random.default_rng(8)
-        for i in range(120):
-            if rng.random() < 0.4:
-                a, b = rng.choice(len(fs), 2, replace=False)
-                g, _ = crossover(fs[a], fs[b], rng)
-            else:
-                g, _ = mutate(fs[int(rng.integers(len(fs)))], rng)
-            kicks = [L["name"] for L in g["layer"] if L["voice"] == "kick"]
-            self.assertTrue(kicks, f"offspring {i} has no beat")
-            for sec in g["form"]["sections"]:
-                if sec["layers"]:
-                    self.assertTrue(set(kicks) & set(sec["layers"]), f"offspring {i}: section {sec['name']} drops the beat")
-
-    def test_groove_accents_the_metre_and_rolls_fill_the_step(self):
-        base = copy.deepcopy(founders()[0])
-        base["form"] = {"sections": []}
-        base["cyber"]["regulators"] = []                   # nothing moves activity: every step fires
-        base["cyber"]["targets"] = {}
-        base["layer"] = [{"name": "hat", "voice": "click", "level": 0.2, "pan": "alternate",
-                          "pattern": {"kind": "prob", "p": 1.0}}]
-        plain = G.validate(dict(base, id="plain"))[0]
-        grooved = copy.deepcopy(plain)
-        grooved["id"] = "grooved"
-        grooved["layer"][0]["groove"] = {"accent": 1.0, "roll": 0.6, "roll_n": 4}
-        grooved = G.validate(grooved)[0]
-
-        def onsets(g):
-            r = play(g, 6.0)
-            return [(e[0], e[3]) for e in r.events if len(e) > 3 and e[1] == "onset" and e[4] == "hat"], r
-
-        a, ra = onsets(plain)
-        b, rb = onsets(grooved)
-        self.assertGreater(len(b), len(a) * 1.5)          # rolls add repeats
-        step = rb.engine.transport.step_len
-        gaps = np.diff([t for t, _ in b])
-        self.assertTrue(np.any(gaps < step * 0.4))          # some hits sit inside one step (a roll of 4)
-        self.assertTrue(np.isfinite(rb.audio).all())
-        amps = {round(v, 4) for _, v in b}
-        self.assertGreater(max(amps), 0.2 * 1.4)            # downbeats louder ...
-        self.assertLess(min(amps), 0.2 * 0.6)              # ... weak steps and roll tails softer
-        self.assertEqual(len({round(v, 4) for _, v in a}), 1)   # without a groove every hit is the same
+        for _ in range(50):
+            a, b = rng.choice(len(fs), 2, replace=False)
+            g, notes = crossover(fs[a], fs[b], rng)
+            src = ["a" if g[s] == fs[a][s] else "b" if g[s] == fs[b][s] else "?" for s in G.SCHEMA]
+            self.assertNotIn("?", src, notes)                          # never half one, half the other
+            self.assertTrue(notes[0].startswith("crossover:"))
 
     def test_the_best_parents_take_small_steps_and_the_weakest_bold_ones(self):
         from unittest import mock
@@ -228,13 +187,14 @@ class TestFitness(unittest.TestCase):
     def test_fitness_has_its_six_parts_and_a_gate(self):
         from sonic_bin.evo.fitness import WEIGHTS
         F = evaluate(founders()[1], 25.0)
-        self.assertEqual(set(F["components"]), {"sound", "homeostasis", "novelty", "structure", "recovery", "form"})
+        self.assertEqual(set(F["components"]), {"warmth", "swell", "drift", "space", "calm", "cohesion"})
         self.assertEqual(set(WEIGHTS), set(F["components"]))
         self.assertAlmostEqual(sum(WEIGHTS.values()), 1.0)
         self.assertTrue(0 < F["total"] <= 1)
         silent = copy.deepcopy(founders()[0])
-        for L in silent["layer"]:
-            L["level"] = 0.0
+        for c in G.COMPONENTS:
+            silent[c]["level"] = 0.0
+        silent["texture"]["field_level"] = 0.0
         self.assertEqual(evaluate(silent, 12.0)["total"], 0.0)      # nothing to hear -> gated out
 
 

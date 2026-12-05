@@ -1,0 +1,71 @@
+id = "abyss"
+kind = "ambient"
+about = "dark drone: low aeolian drone forward, dark pad, rare bells"
+family = "dark drone"
+seed = 41
+
+[tuning]
+root_hz = 36.7
+mode = "aeolian"
+
+[drone]
+level = 0.4
+fifth = 0.6
+octave = 1
+warmth = 0.6
+drift_cents = 10.0
+drift_s = 100.0
+attack_s = 14.0
+
+[pad]
+level = 0.26
+wave = "saw"
+bright = 0.15
+detune_cents = 18.0
+copies = 4
+attack_s = 12.0
+release_s = 16.0
+lfo_s = 100.0
+lfo_depth = 0.9
+width = 0.6
+voicing = "close"
+octave = 0
+colour = "triad"
+
+[texture]
+level = 0.16
+grain_ms = 300.0
+density_hz = 10.0
+scan_jitter = 0.35
+reverse = true
+shimmer = 0.0
+pitch_ratios = [1.0, 1.0, 1.5, 2.0]
+cloud_s = 14.0
+gap = 1.0
+octave = 0
+field = ""
+field_level = 0.0
+field_band = [200.0, 5000.0]
+
+[accents]
+level = 0.08
+timbre = "bell"
+per_min = 0.8
+decay_s = 4.0
+octave = 1
+delay_send = 0.8
+reverb_send = 1.0
+
+[space]
+reverb_s = 13.0
+delay_l_ms = 700.0
+delay_r_ms = 1050.0
+feedback = 0.5
+delay_to_reverb = 0.7
+reverb_hpf_hz = 180.0
+wet = 0.7
+
+[weather]
+swell_s = [260.0, 460.0]
+depth = 0.8
+chord_s = [60.0, 90.0]

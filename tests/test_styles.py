@@ -1,96 +1,59 @@
-"""Styles as data (sonic_bin/styles/): the registry, the flat view config.toml uses, overrides,
-the pulse kinds, and a style's room. The sound of each style is pinned by test_style_regression."""
+"""The ambient worlds (sonic_bin/styles/, 5 Dec): the registry, config.toml overrides, and what a
+world changes (levels, room, mode, the pad's brightness, a field bed). Each world's sound is pinned
+by test_style_regression."""
 import unittest
 
-import numpy as np
+from sonic_bin.config import defaults
+from sonic_bin.engine.piece import PieceInstance
+from sonic_bin.nodes.group import ROLES, build_group, style_objects
+from sonic_bin.styles import ORDER, REGISTRY, Style, get, playable
+from sonic_bin.tools.offline import render
 
-from sonic_bin.nodes.group import STYLES, build_group, style_objects
-from sonic_bin.styles import PULSES, REGISTRY, Style, get
-from sonic_bin.styles.base import Arc
-
-FOUNDERS = {"pulse": "chip", "bass": "chip", "harmony": "breath", "melody": "automaton", "texture": "lattice"}
+FOUNDERS = {"drone": "nebula", "pad": "lumen", "texture": "frost", "accents": "prism"}   # no bed of their own
 
 
 class Registry(unittest.TestCase):
-    def test_every_style_file_is_registered_and_chip_is_there(self):
-        for name in ("chip", "idm", "ambient", "ambient_v0"):
+    def test_the_four_worlds_and_nothing_retired(self):
+        self.assertEqual(playable(), ORDER)
+        self.assertEqual(ORDER, ("ambient", "deep_space", "organic_rain", "dark_void"))
+        for name in ORDER:
             self.assertIsInstance(get(name), Style)
-            self.assertEqual(get(name).name, name)
-        with self.assertRaises(ValueError):
-            get("dnb")
+            self.assertEqual(set(get(name).gains_db) <= set(ROLES), True)
+        for gone in ("chip", "idm", "ambient_v0"):
+            self.assertNotIn(gone, REGISTRY)
+            with self.assertRaises(ValueError):
+                get(gone)
 
-    def test_every_pulse_kind_a_style_names_exists(self):
-        for st in REGISTRY.values():
-            self.assertIn(st.rhythm.pulse, PULSES)
-
-    def test_flat_view_round_trips(self):
-        for name, st in REGISTRY.items():
-            self.assertEqual(st.from_block(st.block()), st)
-            self.assertEqual(STYLES[name], st.block())
-
-
-class Overrides(unittest.TestCase):
     def test_config_tables_change_only_what_they_name(self):
-        out = style_objects({"chip": {"bpm": [100, 110], "gains_db": {"melody": 5.0}, "space": {"depth": {"reverb_seconds": 6.0}}}})
-        chip = out["chip"]
-        self.assertEqual(chip.rhythm.bpm, (100, 110))
-        self.assertEqual(chip.palette.gains_db, {"harmony": -4.0, "texture": -3.0, "melody": 5.0})   # merged
-        self.assertEqual(chip.space.depth, {"reverb_seconds": 6.0})
-        self.assertEqual(chip.harmony, REGISTRY["chip"].harmony)
-        self.assertEqual(out["idm"], REGISTRY["idm"])
-        self.assertEqual(REGISTRY["chip"].rhythm.bpm, (120.0, 160.0))         # the registry itself untouched
-
-    def test_registered_styles_cannot_be_changed_by_accident(self):
+        out = style_objects({"ambient": {"chord_s": [40, 80], "gains_db": {"accents": -3.0},
+                                         "space": {"reverb_seconds": 6.0, "reverb_send": {"pad": 0.1}}}})
+        a = out["ambient"]
+        self.assertEqual(a.weather.chord_s, (40, 80))
+        self.assertEqual(a.weather.swell_s, REGISTRY["ambient"].weather.swell_s)
+        self.assertEqual(a.gains_db["accents"], -3.0)
+        self.assertEqual(a.space.depth["reverb_seconds"], 6.0)
+        self.assertEqual(a.space.depth["reverb_send"]["pad"], 0.1)
+        self.assertEqual(a.space.depth["reverb_send"]["texture"], REGISTRY["ambient"].space.depth["reverb_send"]["texture"])
+        self.assertEqual(out["dark_void"], REGISTRY["dark_void"])
         with self.assertRaises(TypeError):
-            REGISTRY["chip"].palette.gains_db["melody"] = 9.0
-
-    def test_ambient_v0_is_kept_but_not_offered(self):
-        from sonic_bin.styles import playable
-        self.assertIn("ambient_v0", REGISTRY)
-        self.assertNotIn("ambient_v0", playable())
-        self.assertEqual(playable()[:3], ("idm", "ambient", "chip"))
-
-    def test_fit_rules_live_in_the_style(self):
-        from sonic_bin.nodes.styles import fits_measure
-        dense_short = {"density": 8.0, "sustain": 0.1, "brightness": 800.0}
-        sparse_held = {"density": 0.5, "sustain": 0.9, "brightness": 300.0}
-        self.assertFalse(fits_measure("ambient", "melody", dense_short))
-        self.assertTrue(fits_measure("chip", "melody", dense_short))
-        self.assertFalse(fits_measure("chip", "melody", sparse_held))
-        self.assertTrue(fits_measure("idm", "melody", sparse_held))
-
-    def test_unknown_keys_are_ignored(self):
-        self.assertEqual(REGISTRY["chip"].from_block({"nonsense": 1, "space": {"nonsense": 2}}), REGISTRY["chip"])
+            REGISTRY["ambient"].gains_db["pad"] = 9.0       # the registry cannot be changed by accident
 
 
-class Hooks(unittest.TestCase):
-    def test_pulse_four_adds_the_snare_heartbeat_halves(self):
-        kick = [{"name": "pulse", "voice": "kick", "pattern": {"kind": "prob", "p": 0.3}}]
-        four = PULSES["four"]([dict(kick[0])], 4, lambda x: x)
-        self.assertEqual([L["name"] for L in four], ["pulse", "pulse2"])
-        self.assertEqual(four[0]["pattern"]["n"], 4)
-        self.assertEqual(PULSES["heartbeat"]([dict(kick[0])], 4, lambda x: x)[0]["pattern"]["n"], 8)
-        self.assertEqual(PULSES["own"]([dict(kick[0])], 4, lambda x: x), kick)
+class Worlds(unittest.TestCase):
+    def play(self, style, seconds=12.0):
+        inst = PieceInstance(build_group(FOUNDERS, style=style, candidates={r: [] for r in ROLES}), 1, 48000,
+                             defaults()["safety"])
+        render(inst, seconds, sr=48000, capture_pre=False, depth=True)
+        return inst.ctx.state.group
 
-    def test_no_arc_is_none(self):
-        self.assertIsNone(Arc().at(10.0, 3))
-
-    def test_a_style_room_applies_and_goes_back(self):
-        from sonic_bin.engine.depth import Depth
-        d = Depth(48000, 512, {}, seed=1)
-        base_rev, base_send = d.reverb.t60, dict(d.sends["reverb_send"])
-        d.set_space({"reverb_seconds": 7.0, "reverb_send": {"events": 0.6}})
-        self.assertAlmostEqual(d.reverb.t60, 7.0)
-        self.assertEqual(d.sends["reverb_send"]["events"], 0.6)
-        d.set_space({})
-        self.assertAlmostEqual(d.reverb.t60, base_rev)
-        self.assertEqual(d.sends["reverb_send"], base_send)
-
-    def test_every_style_builds(self):
-        for name in REGISTRY:
-            with self.subTest(style=name):
-                m = build_group(FOUNDERS, style=name, candidates={r: [] for r in FOUNDERS})
-                self.assertEqual(m.STYLE, name)
+    def test_each_world_sets_its_mode_room_and_bed(self):
+        dv = self.play("dark_void")
+        self.assertEqual(dv.sc.mode, __import__("sonic_bin.evo.organism", fromlist=["MODES"]).MODES["aeolian"])
+        self.assertEqual(dv.nodes["pad"].part.bright_add, REGISTRY["dark_void"].bright)
+        rain = self.play("organic_rain")
+        self.assertIsNotNone(rain.bed)                       # frost brings no recording: the world's bed
+        self.assertEqual(rain.bed_spec["name"], REGISTRY["organic_rain"].bed["name"])
+        self.assertIsNone(self.play("ambient").bed)
 
 
 if __name__ == "__main__":

@@ -138,6 +138,45 @@ class TestKnownSignals(unittest.TestCase):
         self.assertTrue(any(abs(x - 6.0) <= 0.5 for x in b))
 
 
+class TestS4Measures(unittest.TestCase):
+    """The s4 measures in analyse()'s summary (docs/ears.md)."""
+    def test_low_correlation_reads_the_bass_alone(self):
+        from tests import s4_signals as S
+        t = S.t_(20)
+        low = 0.1 * np.sin(2 * np.pi * 80 * t)
+        wide = np.column_stack([0.3 * S.band_noise(20, 1500, 2500, 1), 0.3 * S.band_noise(20, 1500, 2500, 2)])
+        st = fx.analyse((wide + np.column_stack([low, low])).astype(np.float32), SR)["summary"]["stereo"]
+        self.assertGreater(st["low_correlation"], 0.9)                 # the bass is mono ...
+        self.assertGreater(st["width"], 0.4)                           # ... under a wide top
+        st = fx.analyse(np.column_stack([low, -low]).astype(np.float32), SR)["summary"]["stereo"]
+        self.assertLess(st["low_correlation"], -0.8)
+
+    def test_swell_and_loudness_range_and_jumps(self):
+        from tests import s4_signals as S
+        ld = fx.analyse(S.pad(60, swell_db=10.0), SR)["summary"]["loudness"]
+        self.assertGreater(ld["lra_lu"], 6.0)                          # a 10 dB swell, 10-90th percentile
+        self.assertGreater(ld["swell_lu"], 3.0)                        # the slow curve moves too
+        self.assertLess(ld["max_jump_db"], 2.0)                        # smoothly
+        c = S.clicks(30) + 0.01 * np.sin(2 * np.pi * 220 * S.t_(30))
+        self.assertGreater(fx.analyse(stereo(c), SR)["summary"]["loudness"]["max_jump_db"], 10.0)
+
+    def test_sub_and_air_shares(self):
+        from tests import s4_signals as S
+        sub = fx.analyse(stereo(sine(18, 10) + sine(220, 10, 0.1)), SR)["summary"]["spectrum"]
+        self.assertGreater(sub["sub25_share"], 0.5)
+        air = fx.analyse(stereo(S.band_noise(10, 11000, 20000, 3) * 0.2 + sine(220, 10, 0.05)), SR)["summary"]["spectrum"]
+        self.assertGreater(air["air10k_share"], 0.5)
+        self.assertLess(air["sub25_share"], 0.01)
+
+    def test_timbral_motion(self):
+        t = np.arange(int(30 * SR)) / SR
+        sweep = 0.2 * np.sin(2 * np.pi * np.cumsum(300 * 2 ** (2 * (0.5 + 0.5 * np.sin(2 * np.pi * t / 15)))) / SR)
+        moving = fx.analyse(stereo(sweep), SR)["summary"]["spectrum"]["timbral_motion_oct"]
+        still = fx.analyse(stereo(sine(440, 30)), SR)["summary"]["spectrum"]["timbral_motion_oct"]
+        self.assertGreater(moving, 1.0)
+        self.assertLess(still, 0.15)
+
+
 class TestPrune(unittest.TestCase):
     def test_old_audio_goes_everything_else_stays(self):
         from sonic_bin.ears.session import prune

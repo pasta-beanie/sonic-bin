@@ -19,7 +19,7 @@ from sonic_bin.evo.clip_server import serve
 from sonic_bin.evo.population import Population
 from sonic_bin.evo.review import take_inbox
 
-FOUNDER = ROOT / "evo" / "founders" / "chip.toml"
+FOUNDER = ROOT / "evo" / "founders" / "moss.toml"
 
 
 class TestServer(unittest.TestCase):

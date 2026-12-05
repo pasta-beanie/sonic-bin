@@ -159,7 +159,7 @@ class Session:
         self.engine.commands.push("play", self.inst)
         if self.piece_name == "nodes" and self.cfg.get("nodes", {}).get("evolve", True):
             from .nodes.evolution import NodesEvolution
-            style = getattr(getattr(self.inst, "module", None), "STYLE", "chip")
+            style = getattr(getattr(self.inst, "module", None), "STYLE", "ambient")
             nc = self.cfg.get("nodes", {})               # its own population; [nodes] breeder = "pi": bred there
             self.nodes_evo = NodesEvolution(self, self.cfg.get("evolution", {}), style=style,
                                             breeder=nc.get("breeder", "local"), pull_min=nc.get("pull_min", 10.0))
@@ -304,7 +304,7 @@ class Session:
         }
 
     def nodes_key(self, op: str, *args):
-        """The four-node mode's own keys (Y: the next style, on the next 4-bar line)."""
+        """The four-node mode's own keys (Y: the next world, on the next bar line)."""
         g = getattr(getattr(getattr(self.engine.piece, "ctx", None), "state", None), "group", None)
         if g is None:
             return
@@ -314,13 +314,14 @@ class Session:
                 self.load_combo(g, newest=True)         # the style starts from its newest favourite
         elif op == "save":
             from .nodes import combos
+            from .nodes.group import NODES
             path = combos.save(g)
             g.combo = f"{g.style_name}/{path.stem}"
             w = int(self.cfg.get("nodes", {}).get("combo_votes", combos.VOTES))
             if self.nodes_evo is not None and w > 0:
                 self.nodes_evo.vote_combo(g, w)
             log.info("nodes: saved %s (%d votes each for %s)", path, w if self.nodes_evo is not None else 0,
-                     ", ".join(g.nodes[r].gid for r in ("bass", "harmony", "melody", "texture")))
+                     ", ".join(g.nodes[r].gid for r in NODES))
         elif op == "load":
             self.load_combo(g)
         elif op == "vote" and self.nodes_evo is not None:      # the page's + / - on one node
@@ -357,14 +358,7 @@ class Session:
                 continue
             if self.nodes_evo is not None:
                 info[r] = self.nodes_evo.lineage_info(gid)
-        pulse = c["nodes"]["pulse"]
-        try:
-            for name in g.spec.styles:
-                g.spec.pulse_node(pulse, *g.spec.pulse_of(name))   # every style's variant, built here
-        except Exception as ex:
-            log.warning("nodes: pulse %s can't play (%s); the pulse plays on", pulse, ex)
-            pulse = None
-        g.pending = {"style": c["style"], "bpm": c["bpm"], "chord": c["chord"], "nodes": built, "pulse": pulse,
+        g.pending = {"style": c["style"], "chord": c["chord"], "nodes": built,
                      "info": info, "name": f"{style}/{paths[i].stem}"}
         log.info("nodes: %s from the next 4-bar line (%d of %d in %s)", paths[i].name, i + 1, len(paths), style)
 
@@ -526,7 +520,7 @@ class Session:
 
 def run(argv: list[str]) -> int:
     import argparse
-    ap = argparse.ArgumentParser(prog="run.py", description="sonic-bin: four nodes around a pulse")
+    ap = argparse.ArgumentParser(prog="run.py", description="sonic-bin: a generative ambient soundscape")
     ap.add_argument("piece", nargs="?", default="nodes", choices=["nodes"],
                     help="optional; 'nodes' is the only mode (kept so 'run.py nodes' still works)")
     ap.add_argument("--seed", type=int)

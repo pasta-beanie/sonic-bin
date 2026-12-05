@@ -21,23 +21,23 @@ from sonic_bin.nodes.group import NODES, build_group
 from sonic_bin.tools import pi_sync as PS
 
 SR = 48000
-FOUNDERS = {"pulse": "chip", "bass": "chip", "harmony": "breath", "melody": "automaton", "texture": "lattice"}   # as test_nodes
-SOLO = {r: [] for r in ("pulse", "bass", "harmony", "melody", "texture")}
+FOUNDERS = {"drone": "nebula", "pad": "lumen", "texture": "frost", "accents": "prism"}   # as test_nodes
+SOLO = {r: [] for r in NODES}
 
 
 class TestPlayFromThePi(unittest.TestCase):
     def setUp(self):
         self.main = Path(tempfile.mkdtemp())                   # evo/ (the donors' population)
-        self.root = self.main / "styles" / "idm"               # the style's population, bred on the "Pi"
+        self.root = self.main / "styles" / "ambient"           # the population, bred on the "Pi"
         (self.root / "genomes").mkdir(parents=True)
-        for gid in ("c00001", "c00002"):
-            g = dict(G.load_genome("lattice" if gid == "c00001" else "automaton"), id=gid)
+        for gid in ("a00001", "a00002"):
+            g = dict(G.load_genome("moss" if gid == "a00001" else "abyss"), id=gid)
             GN.save(g, self.root / "genomes" / f"{gid}.toml")
         (self.root / "state.json").write_text(json.dumps(
-            {"living": ["c00001", "c00002"], "unhealthy": [], "votes": {}, "prefix": "c", "style": "idm"}))
+            {"living": ["a00001", "a00002"], "unhealthy": [], "votes": {}, "prefix": "a", "style": "ambient"}))
         (self.root / "lineage.json").write_text(json.dumps(
             {g: {"parents": [], "generation": 1, "born": 1, "fitness": [{"kind": "prelisten", "value": 0.5}]}
-             for g in ("c00001", "c00002")}))
+             for g in ("a00001", "a00002")}))
         self.inst = PieceInstance(build_group(FOUNDERS, candidates=SOLO), 1, SR, defaults()["safety"])
         self.calls = []
         self.patches = [mock.patch.object(NE, "nursery_root", lambda: self.root),
@@ -46,7 +46,7 @@ class TestPlayFromThePi(unittest.TestCase):
         for p in self.patches:
             p.start()
         sess = types.SimpleNamespace(engine=types.SimpleNamespace(piece=self.inst), cfg={})
-        self.ev = NE.NodesEvolution(sess, {}, root=self.main, style="idm", breeder="pi", pull_min=10)
+        self.ev = NE.NodesEvolution(sess, {}, root=self.main, style="deep_space", breeder="pi", pull_min=10)
 
     def tearDown(self):
         if self.ev.sync is not None:
@@ -71,45 +71,48 @@ class TestPlayFromThePi(unittest.TestCase):
 
     def test_the_four_node_mode_s_messages_go_to_the_outbox(self):
         g = self.inst.ctx.state.group
-        for r, gid in (("melody", "c00002"), ("texture", "c00001")):
+        for r, gid in (("pad", "a00002"), ("texture", "a00001")):
             g.nodes[r].gid = gid                                            # two of the Pi's organisms play
-        self.ev.vote_node("c00001", -1, "- on the habitat page (texture)")
+        self.ev.vote_node("a00001", -1, "- on the habitat page (texture)")
         self.ev.vote_combo(g, 2)
         sent = self.outbox()
-        self.assertEqual(sent[0], ("vote", "c00001", -1, "user", "- on the habitat page (texture)"))
-        self.assertEqual(sorted(m[1] for m in sent[1:]), ["c00001", "c00002"])
+        self.assertEqual(sent[0], ("vote", "a00001", -1, "user", "- on the habitat page (texture)"))
+        self.assertEqual(sorted(m[1] for m in sent[1:]), ["a00001", "a00002"])
         self.assertEqual({m[2] for m in sent[1:]}, {2})
-        donors = sorted(g.nodes[r].gid for r in NODES if g.nodes[r].gid not in ("c00001", "c00002"))
+        donors = sorted(g.nodes[r].gid for r in NODES if g.nodes[r].gid not in ("a00001", "a00002"))
         self.assertEqual(sorted(m[1] for m in take_inbox(self.main)), donors)   # evo/'s own, as before
         self.assertTrue(self.ev.inq.empty())                                # nothing for a local breeder
 
     def test_a_newcomer_comes_from_the_pulled_copy(self):
         g = self.inst.ctx.state.group
-        self.assertIsNone(self.ev.newcomer(g, "harmony"))                   # nobody living plays harmony yet
-        newborn = dict(G.load_genome("beat"), id="c00003")                # the Pi bred one; a pull brings it
-        GN.save(newborn, self.root / "genomes" / "c00003.toml")
+        for r, gid in (("pad", "a00001"), ("texture", "a00002")):
+            g.nodes[r].gid = gid                                            # both living ones play already
+        self.assertIsNone(self.ev.newcomer(g, "accents"))                   # nobody free to come in
+        newborn = dict(G.load_genome("ember"), id="a00003")                 # the Pi bred one; a pull brings it
+        GN.save(newborn, self.root / "genomes" / "a00003.toml")
         st = json.loads((self.root / "state.json").read_text())
-        st["living"].append("c00003")
+        st["living"].append("a00003")
         (self.root / "state.json").write_text(json.dumps(st))
         lin = json.loads((self.root / "lineage.json").read_text())
-        lin["c00003"] = {"parents": ["c00001"], "generation": 2, "born": 2, "fitness": [{"kind": "prelisten", "value": 0.6}]}
+        lin["a00003"] = {"parents": ["a00001"], "generation": 2, "born": 2, "fitness": [{"kind": "prelisten", "value": 0.6}]}
         (self.root / "lineage.json").write_text(json.dumps(lin))
         self.ev.__dict__.pop("_cache", None)                               # as if a second had passed
-        gid, node, info = self.ev.newcomer(g, "harmony")
-        self.assertEqual((gid, info["parents"]), ("c00003", ["c00001"]))
+        gid, node, info = self.ev.newcomer(g, "accents")
+        self.assertEqual((gid, info["parents"]), ("a00003", ["a00001"]))
 
     def test_the_session_opens_with_the_pulled_copy(self):
-        for _ in range(10):                                  # c00001 and c00002 each play melody or texture
-            o = NE.opening("idm", FOUNDERS, main=self.main)
-            self.assertEqual({o["melody"], o["texture"]}, {"c00001", "c00002"})   # one organism per node
-            self.assertEqual((o["pulse"], o["bass"], o["harmony"]), ("chip", "chip", "breath"))   # nobody living plays these
+        for _ in range(10):                                  # two living: each plays somewhere, and both are used
+            o = NE.opening("organic_rain", FOUNDERS, main=self.main)
+            self.assertEqual(set(o.values()), {"a00001", "a00002"})
+            self.assertNotEqual(o["drone"], o["pad"])
         st = json.loads((self.root / "state.json").read_text())
-        st["unhealthy"] = ["c00002"]
+        st["unhealthy"] = ["a00002"]
         (self.root / "state.json").write_text(json.dumps(st))
-        o = NE.opening("idm", FOUNDERS, main=self.main)
-        self.assertNotIn("c00002", o.values())                # never an unhealthy one
-        self.assertEqual(sorted(o[r] == FOUNDERS[r] for r in ("melody", "texture")), [False, True])   # the other keeps its donor
-        self.assertEqual(NE.opening("ambient", FOUNDERS, main=self.main), FOUNDERS)   # no population yet: the donors
+        o = NE.opening("ambient", FOUNDERS, main=self.main)
+        self.assertEqual(set(o.values()), {"a00001"})        # never an unhealthy one
+        st["living"], st["unhealthy"] = [], []
+        (self.root / "state.json").write_text(json.dumps(st))
+        self.assertEqual(NE.opening("ambient", FOUNDERS, main=self.main), FOUNDERS)   # nobody living: the donors
 
     def test_the_page_says_where_the_breeder_is(self):
         s = self.ev.sync
@@ -129,8 +132,8 @@ class TestPlayFromThePi(unittest.TestCase):
     def test_the_page_counts_the_votes_the_pi_has_counted(self):
         s = self.ev.sync
         s.last_pull = time.time()
-        self.ev.vote_node("c00001", 1, "+ on the habitat page (melody)")
-        self.ev.vote_node("c00002", -1, "- on the habitat page (texture)")
+        self.ev.vote_node("a00001", 1, "+ on the habitat page (pad)")
+        self.ev.vote_node("a00002", -1, "- on the habitat page (texture)")
         self.assertTrue(s.note()[0].endswith(" · 0 votes counted, 2 waiting"))
         first = json.loads((self.root / PS.OUTBOX).read_text().splitlines()[0])["mid"]
         st = json.loads((self.root / "state.json").read_text())
@@ -141,7 +144,7 @@ class TestPlayFromThePi(unittest.TestCase):
 
     def test_a_vote_the_pi_has_not_confirmed_is_looked_for_again_soon(self):
         s = self.ev.sync
-        self.ev.vote_node("c00001", 1, "+ on the habitat page (melody)")
+        self.ev.vote_node("a00001", 1, "+ on the habitat page (pad)")
         with mock.patch.object(PS, "_where", lambda: ("pi", "", "", self.root)):
             s._soon.clear()
             s.once()                                                        # sent; the pull came before the count
@@ -153,10 +156,13 @@ class TestPlayFromThePi(unittest.TestCase):
             s.once()                                                        # now the Pi's record has it
             self.assertFalse(s._soon.is_set())                              # back to every pull_min
 
-    def test_another_style_keeps_its_own_breeder(self):
+    def test_every_world_plays_from_the_pi_s_population(self):
         sess = types.SimpleNamespace(engine=types.SimpleNamespace(piece=self.inst), cfg={})
-        ev = NE.NodesEvolution(sess, {}, root=self.main, style="ambient", breeder="pi")
-        self.assertIsNone(ev.sync)                                          # the Pi breeds only its own
+        for world in ("ambient", "dark_void"):
+            ev = NE.NodesEvolution(sess, {}, root=self.main, style=world, breeder="pi")
+            self.assertEqual(ev.root, self.root)
+            self.assertIsNotNone(ev.sync)                                   # one population, bred on the Pi
+            ev.sync = None
 
 
 class TestOneWriter(unittest.TestCase):

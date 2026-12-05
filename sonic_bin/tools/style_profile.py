@@ -24,7 +24,7 @@ SR = 48000
 
 # feature -> (path into Ears' summary or a computed name, unit, what it means)
 PROFILE = {
-    "loudness_range_lu": ("lu_range", "LU", "short-term loudness spread (10-90 %) inside a window"),
+    "loudness_range_lu": (("loudness", "lra_lu"), "LU", "short-term loudness spread (10-90 %) inside a window"),
     "crest_db": (("loudness", "crest_db"), "dB", "peak over RMS: spiky (high) or sustained (low)"),
     "brightness_hz": (("spectrum", "centroid_median_hz"), "Hz", "median spectral centroid"),
     "rolloff_hz": (("spectrum", "rolloff_median_hz"), "Hz", "85 % rolloff"),
@@ -39,7 +39,9 @@ PROFILE = {
     "silence": (("silence", "ratio"), "", "share of time below -60 dBFS"),
     "width": (("stereo", "width"), "", "stereo width"),
     "repetition": (("structure", "repetition"), "", "self-similarity"),
-    "timbral_motion_oct": ("motion", "oct", "brightness range over the window"),
+    "timbral_motion_oct": (("spectrum", "timbral_motion_oct"), "oct", "brightness range over the window"),
+    "low_correlation": (("stereo", "low_correlation"), "", "left-right correlation below 180 Hz"),
+    "max_jump_db": (("loudness", "max_jump_db"), "dB", "the biggest level jumps (99th percentile, 50 ms)"),
 }
 SWELL = ("swell_lu", "LU", "the whole track's slow loudness swing (30 s average, 10-90 %)")
 
@@ -51,23 +53,14 @@ def _get(d, path):
 
 
 def measure(x: np.ndarray, sr: int, seconds: float) -> dict:
+    """Every PROFILE feature, straight from Ears' summary (the s4 measures live in features.py)."""
     from ..ears.aspects import beat_strength
     from ..ears.features import analyse
-    from ..evo.fitness import sound_score
     F = analyse(np.asarray(x, np.float32), sr, None)
     S = F["summary"]
     out = {}
     for k, (path, _, _) in PROFILE.items():
-        if path == "lu_range":
-            v = np.asarray([np.nan if a is None else a for a in F["series"]["lufs_s"]], float)
-            v = v[np.isfinite(v) & (v > -70)]
-            out[k] = float(np.percentile(v, 90) - np.percentile(v, 10)) if len(v) > 10 else None
-        elif path == "beat":
-            out[k] = beat_strength([o["t"] for o in F["onsets"]], seconds)[0]
-        elif path == "motion":
-            out[k] = sound_score(F)[1]["brightness_range_oct"]
-        else:
-            out[k] = _get(S, path)
+        out[k] = beat_strength([o["t"] for o in F["onsets"]], seconds)[0] if path == "beat" else _get(S, path)
     return out
 
 

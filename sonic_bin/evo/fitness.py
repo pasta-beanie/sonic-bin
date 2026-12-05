@@ -1,18 +1,27 @@
-"""Fitness: how ALIVE an organism sounds, measured by Ears on an offline pre-listen.
+"""Fitness s4 (5 Dec): how good an ambient soundscape sounds, measured by Ears on an offline
+pre-listen in its own room. See docs/fitness.md. (s3, which judged chip organisms on homeostasis,
+novelty, structure, recovery, form and sound, is at git tag before-retire-chip.)
 
-See docs/fitness.md for the reasoning. Every component is 0-1:
-  homeostasis  in its target bands most of the time, but not all the time (best ~75 %)
-  novelty      repeats with variation: neither a frozen loop nor dissolving into noise
-  structure    self-similarity at several timescales (< 2 s, 2-8 s, > 8 s)
-  recovery     after a disturbance (one is forced at 15 s) it finds its way back, quickly
-  form         sections are audible, contrast, and return
-  sound        timbral motion: how far the brightness moves over the listen (s3, checked
-               against the reference set; see sound_score)
-s3 (2 December): recovery is timed from the tension peak; homeostasis is judged against
-the target the organism was pursuing (section retargets, drift); the sound scale no longer
-tops out at 5 octaves, so it still separates organisms (16/16 living scored 1.00 under s2).
-A gate sets fitness to 0 for anything unhealthy (non-finite, safety mute, too quiet,
-too loud, almost all silence). total = gate * weighted sum (WEIGHTS).
+The organism plays for PRELISTEN_S seconds with its room and echo (depth=True), and the first
+SKIP_S are not judged (the room fills, the parts fade in). Then:
+
+  gate      0 for anything unhealthy, with the reason in notes: non-finite output, the safety
+            mute, a peak over -1 dBFS, loudness outside -42..-12 LUFS, silence over 35 % (75 % for
+            accents alone), over 1.5 % of the energy under 25 Hz or 3.5 % over 10 kHz, or frozen
+            (loudness range under 0.5 LU and brightness moving under 0.15 octave)
+  warmth    0.25  the brightness in 150-900 Hz, the body (60 Hz-2 kHz) carrying the energy, not noise
+  swell     0.25  loudness breathes: short-term range 4-14 LU, slow swell 3.5-15 LU, and no jumps
+  drift     0.20  the timbre travels: brightness range 1.2-4 octaves, spectral change 0.04-0.14
+  space     0.15  wide above (width 0.18-0.55), mono-solid below 180 Hz (correlation 0.8 or more)
+  calm      0.10  few note starts (0.05-1.5 a second), no beat, soft peaks (crest 12-22 dB)
+  cohesion  0.05  it holds together: repetition 0.65-0.92
+
+Each is 0-1 from _band: 1 on a plateau, falling smoothly to 0 over a margin either side. The
+plateaus come from the ambient reference tracks (sonic_bin/styles/profiles/ambient.json; the
+"ref" in each comment is their median). total = gate x the weighted sum.
+
+role ("drone", "pad", "texture", "accents") judges one component on its own (only its layers
+sound) against that component's own targets, so the four don't all drift toward one mid-range pad.
 """
 from __future__ import annotations
 
@@ -20,236 +29,185 @@ import math
 
 import numpy as np
 
-PRELISTEN_S = 40.0
-FORCED_DISTURBANCE_S = 15.0
-SCORING_VERSION = "s3"          # bump on any change to the rules; recorded with every pre-listen
-WEIGHTS = {"sound": 0.25, "homeostasis": 0.15, "novelty": 0.15, "structure": 0.15, "recovery": 0.10, "form": 0.20}
-STRUCTURE_PROMINENCE = 0.2      # how much clearer than usual a repeat must be to count (journal exp. 1)
-SOUND_FULL_OCT = 8.5             # brightness range (octaves) that scores sound = 1 (s3; s2 used 5)
-SOUND_CURVE = 0.6                # < 1 lifts small ranges, so sustained tones are not pushed further behind than in s2
-SETTLED_HOLD_S = 2.0             # ... and must stay there this long (s3: a passing dip is not recovery)
-SETTLED = 0.2                   # tension at or below this counts as recovered (journal exp. 1)
+PRELISTEN_S = 70.0
+SKIP_S = 3.0                    # not judged: the room filling and the parts fading in
+SCORING_VERSION = "s4"          # bump on any change to the rules; recorded with every pre-listen
+WEIGHTS = {"warmth": 0.25, "swell": 0.25, "drift": 0.20, "space": 0.15, "calm": 0.10, "cohesion": 0.05}
+ORDER = tuple(WEIGHTS)
+
+# the gate
+PEAK_MAX_DB = -1.0
+LUFS_RANGE = (-42.0, -12.0)
+SILENCE_MAX = 0.35
+SUB25_MAX, AIR10K_MAX = 0.015, 0.035
+FROZEN_LRA, FROZEN_MOTION = 0.5, 0.15
+
+# measure -> (lo, hi, falloff below, falloff above, log2?): 1 inside [lo, hi], 0 a falloff away
+BANDS = {
+    "brightness_hz": (150.0, 900.0, 1.5, 1.5, True),          # ref 265 Hz (octaves of falloff)
+    "body": (0.45, 0.90, 0.30, 0.10, False),                   # 60 Hz-2 kHz share
+    "sub_share": (0.0, 0.55, 0.0, 0.25, False),                # under 60 Hz
+    "high_share": (0.0, 0.30, 0.0, 0.25, False),               # 2-14 kHz
+    "noisiness": (0.0, 0.15, 0.0, 0.25, False),                # flatness; 0 by 0.40
+    "lra_lu": (4.0, 14.0, 3.5, 6.0, False),                    # ref 7.6 LU
+    "swell_lu": (3.5, 15.0, 3.0, 8.0, False),
+    "max_jump_db": (0.0, 3.0, 0.0, 9.0, False),                # smoothness: 0 by a 12 dB jump
+    "motion_oct": (1.2, 4.0, 1.05, 2.5, False),                # ref 2.01; 0 at 0.15 and 6.5
+    "spectral_change": (0.04, 0.14, 0.03, 0.10, False),        # ref 0.082
+    "width": (0.18, 0.55, 0.13, 0.30, False),                  # ref 0.23; 0 at 0.05 and 0.85
+    "low_correlation": (0.80, 1.0, 0.40, 0.0, False),          # 0 at 0.4
+    "onsets_per_s": (0.05, 1.5, 1.0, 2.5, False),              # ref 0.61; 0 above 4; none is calm too
+    "beat": (0.0, 0.12, 0.0, 0.23, False),                     # ref 0.024; 0 by 0.35
+    "crest_db": (12.0, 22.0, 6.0, 6.0, False),                 # ref 17.3
+    "repetition": (0.65, 0.92, 0.20, 0.05, False),             # ref 0.786; 0 at 0.45 and 0.97
+}
+# one component alone: its own targets (only the bands named change)
+ROLE_BANDS = {
+    "drone": {"brightness_hz": (40.0, 250.0, 1.0, 1.5, True), "width": (0.0, 0.20, 0.0, 0.25, False),
+              "onsets_per_s": (0.0, 0.15, 0.0, 0.6, False), "motion_oct": (0.1, 1.5, 0.1, 2.0, False),
+              "sub_share": (0.0, 0.75, 0.0, 0.2, False), "body": (0.2, 1.0, 0.2, 0.0, False),
+              "lra_lu": (2.0, 12.0, 2.0, 6.0, False), "crest_db": (6.0, 18.0, 5.0, 6.0, False)},
+    "pad": {"brightness_hz": (150.0, 2000.0, 1.0, 1.5, True), "width": (0.25, 0.60, 0.2, 0.3, False),
+            "motion_oct": (1.0, 3.5, 0.9, 2.5, False), "crest_db": (12.0, 18.0, 5.0, 6.0, False)},
+    "texture": {"brightness_hz": (400.0, 8000.0, 1.0, 1.0, True), "width": (0.30, 0.75, 0.2, 0.2, False),
+                "spectral_change": (0.05, 0.16, 0.04, 0.10, False), "sub_share": (0.0, 0.05, 0.0, 0.15, False),
+                "high_share": (0.0, 0.6, 0.0, 0.3, False), "body": (0.2, 0.9, 0.2, 0.1, False)},
+    "accents": {"onsets_per_s": (0.08, 0.8, 0.08, 1.5, False), "beat": (0.0, 0.10, 0.0, 0.2, False),
+                "crest_db": (14.0, 30.0, 6.0, 8.0, False), "lra_lu": (4.0, 25.0, 3.5, 8.0, False),
+                "high_share": (0.0, 0.5, 0.0, 0.3, False)},
+}
+ROLE_SILENCE_MAX = {"accents": 0.75}
 
 
-def _tri(x, best, width):
-    """1 at `best`, falling linearly to 0 at best +/- width."""
-    return max(0.0, 1.0 - abs(x - best) / width)
+def _band(x, lo, hi, falloff, log: bool = False) -> float:
+    """1 for x in [lo, hi], falling along a raised cosine to 0 at `falloff` beyond either edge
+    (a pair: (below, above); in octaves if log). None (not measured) scores a neutral 0.5."""
+    if x is None or not np.isfinite(x):
+        return 0.5
+    below, above = falloff if isinstance(falloff, (tuple, list)) else (falloff, falloff)
+    if log:
+        if x <= 0:
+            return 0.0
+        x, lo, hi = math.log2(x), math.log2(max(lo, 1e-9)), math.log2(hi)
+    if x < lo:
+        d = (lo - x) / below if below > 0 else math.inf
+    elif x > hi:
+        d = (x - hi) / above if above > 0 else math.inf
+    else:
+        return 1.0
+    return 0.0 if d >= 1 else 0.5 + 0.5 * math.cos(math.pi * d)
 
 
-def evaluate(genome: dict, seconds: float = PRELISTEN_S) -> dict:
+def _b(M: dict, key: str, role: str | None = None, value=None) -> float:
+    lo, hi, fb, fa, log = (ROLE_BANDS.get(role) or {}).get(key) or BANDS[key]
+    return _band(M.get(key) if value is None else value, lo, hi, (fb, fa), log)
+
+
+def metrics(F: dict, seconds: float | None = None) -> dict:
+    """The flat measures s4 judges, from Ears' analysis (sonic_bin/ears/features.py)."""
+    from ..ears.aspects import beat_strength
+    S = F["summary"]
+    sp, ld, st, bands = S["spectrum"], S["loudness"], S["stereo"], S["spectrum"]["bands_share"]
+    dur = float(seconds or S["duration_s"])
+    return {
+        "peak_db": ld["peak_db"], "lufs": ld["lufs_integrated"], "crest_db": ld["crest_db"],
+        "lra_lu": ld.get("lra_lu"), "swell_lu": ld.get("swell_lu"), "max_jump_db": ld.get("max_jump_db"),
+        "brightness_hz": sp["centroid_median_hz"], "noisiness": sp["flatness_median"],
+        "spectral_change": sp["flux_mean"], "motion_oct": sp.get("timbral_motion_oct"),
+        "sub25_share": sp.get("sub25_share"), "air10k_share": sp.get("air10k_share"),
+        "sub_share": bands["sub"], "body": bands["low"] + bands["mid"], "high_share": bands["high"],
+        "width": st["width"], "low_correlation": st.get("low_correlation"),
+        "onsets_per_s": S["rhythm"]["per_second"], "beat": beat_strength([o["t"] for o in F["onsets"]], dur)[0],
+        "silence": S["silence"]["ratio"], "repetition": S["structure"]["repetition"],
+    }
+
+
+def gate(M: dict, role: str | None = None) -> list[str]:
+    """Why it is unhealthy ([] = healthy). Non-finite output and the safety mute are checked on
+    the render itself (evaluate)."""
+    bad = []
+    if M["peak_db"] is not None and M["peak_db"] > PEAK_MAX_DB:
+        bad.append(f"peak {M['peak_db']:.1f} dBFS (over {PEAK_MAX_DB:g})")
+    lufs = M["lufs"]
+    if lufs is None or not LUFS_RANGE[0] <= lufs <= LUFS_RANGE[1]:
+        bad.append(f"loudness out of range ({lufs if lufs is None else round(lufs, 1)} LUFS)")
+    smax = ROLE_SILENCE_MAX.get(role, SILENCE_MAX)
+    if (M["silence"] or 0) > smax:
+        bad.append(f"silence holes ({M['silence']:.0%} of the time, over {smax:.0%})")
+    if (M["sub25_share"] or 0) > SUB25_MAX:
+        bad.append(f"rumble: {M['sub25_share']:.1%} of the energy under 25 Hz")
+    if (M["air10k_share"] or 0) > AIR10K_MAX:
+        bad.append(f"hiss: {M['air10k_share']:.1%} of the energy over 10 kHz")
+    if (M["lra_lu"] or 0) < FROZEN_LRA and (M["motion_oct"] or 0) < FROZEN_MOTION:
+        bad.append("frozen: neither the loudness nor the brightness moves")
+    return bad
+
+
+def dimensions(M: dict, role: str | None = None) -> dict:
+    """The six dimensions, each 0-1."""
+    warmth = (_b(M, "brightness_hz", role)
+              + _b(M, "body", role) * _b(M, "sub_share", role) * _b(M, "high_share", role)
+              + _b(M, "noisiness", role)) / 3
+    slow = [_b(M, "lra_lu", role)] + ([_b(M, "swell_lu", role)] if M.get("swell_lu") is not None else [])
+    swell = float(np.mean(slow)) * _b(M, "max_jump_db", role)
+    drift = 0.6 * _b(M, "motion_oct", role) + 0.4 * _b(M, "spectral_change", role)
+    lc = M.get("low_correlation")
+    space = 0.5 * _b(M, "width", role) + 0.5 * (_b(M, "low_correlation", role) if lc is not None else 0.7)
+    calm = (_b(M, "onsets_per_s", role) + _b(M, "beat", role) + _b(M, "crest_db", role)) / 3
+    cohesion = _b(M, "repetition", role)
+    return {k: round(float(v), 4) for k, v in zip(ORDER, (warmth, swell, drift, space, calm, cohesion))}
+
+
+def descriptors(M: dict) -> dict:
+    """Where it sits in sound space (population niches and sharing read these)."""
+    return {"lufs": M["lufs"], "centroid": M["brightness_hz"], "brightness_hz": M["brightness_hz"],
+            "flatness": M["noisiness"], "noisiness": M["noisiness"], "spectral_change": M["spectral_change"],
+            "density": M["onsets_per_s"], "silence": M["silence"], "width": M["width"],
+            "low_correlation": M["low_correlation"], "swell_lu": M["swell_lu"], "lra_lu": M["lra_lu"],
+            "motion_oct": M["motion_oct"], "repetition": M["repetition"]}
+
+
+def score(F: dict, seconds: float | None = None, role: str | None = None) -> dict:
+    """Gate, dimensions and total from an Ears analysis (what evaluate and Ears' aspects share)."""
+    M = metrics(F, seconds)
+    bad = gate(M, role)
+    comp = dimensions(M, role)
+    g = 0.0 if bad else 1.0
+    return {"gate": g, "notes": [f"unhealthy: {b}" for b in bad], "components": comp, "metrics": M,
+            "descriptors": descriptors(M), "total": round(g * sum(WEIGHTS[k] * v for k, v in comp.items()), 4)}
+
+
+def evaluate(genome: dict, seconds: float = PRELISTEN_S, role: str | None = None) -> dict:
+    """Pre-listen to an organism in its room and judge it. Returns seconds, components, gate,
+    notes, version, descriptors, metrics, total (and role, if one was judged alone)."""
     from ..config import defaults
-    from ..ears.capture import _event_dict, split_cyber
     from ..ears.features import analyse
     from ..engine.piece import PieceInstance
     from ..tools.offline import render
-    from .organism import build_module
+    from .genome import GenomeError
+    from .organism import LAYERS, build_module
     sr = 48000
-    form = (genome.get("form") or {}).get("sections") or []
-    if len(form) >= 2 and seconds >= 20:             # the full listen hears the whole form once
-        bar_s = 60 * 4 / genome.get("bpm", 120)
-        seconds = min(90.0, max(seconds, sum(s_["bars"] for s_ in form) * bar_s + 4))
-    inst = PieceInstance(build_module(genome), None, sr, defaults()["safety"])
-    has_cyber = inst.cyber_spec is not None
-    cmds = [(0.1 + FORCED_DISTURBANCE_S, ("cyber", "disturb"))] if has_cyber else []
-    r = render(inst, seconds, capture_pre=False, preroll=0.1, commands=cmds)
-    start = int(0.1 * sr)
-    audio = r.audio[start:]
+    cfg = defaults()
     out = {"seconds": seconds, "components": {}, "gate": 1.0, "notes": [], "version": SCORING_VERSION}
-    # --- gate ---
+    if role:
+        out["role"] = role
+    try:
+        inst = PieceInstance(build_module(genome), None, sr, cfg["safety"])
+    except GenomeError as ex:                         # unplayable (silent, an old chip genome): rejected, not a crash
+        out.update(gate=0.0, total=0.0)
+        out["notes"].append(f"unhealthy: {ex}")
+        return out
+    r = render(inst, seconds, capture_pre=False, preroll=0.1, cfg=cfg, depth=True,
+               solo=list(LAYERS[role]) if role else None)
+    skip = int((0.1 + min(SKIP_S, seconds / 4)) * sr)
+    audio = np.asarray(r.audio[skip:], np.float64)
     if not np.isfinite(audio).all() or r.engine.bus.muted:
         out.update(gate=0.0, total=0.0)
         out["notes"].append("unhealthy: non-finite output or safety mute")
         return out
-    evs = [_event_dict(e, start, r.latency, sr) for e in r.events]
-    evs = [e for e in evs if 0 <= e["t"] < len(audio) / sr]
-    music, cyb = split_cyber(evs)
-    F = analyse(audio, sr, music)
-    S = F["summary"]
-    lufs = S["loudness"]["lufs_integrated"]
-    sil = S["silence"]["ratio"]
-    out["descriptors"] = {
-        "lufs": lufs, "centroid": S["spectrum"]["centroid_median_hz"], "flatness": S["spectrum"]["flatness_median"],
-        "density": S["rhythm"]["per_second"], "silence": sil, "width": S["stereo"]["width"],
-        "repetition": S["structure"]["repetition"],
-    }
-    if lufs is None or lufs < -48 or lufs > -12:
-        out["gate"] = 0.0
-        out["notes"].append(f"loudness out of range ({lufs})")
-    if sil > 0.9:
-        out["gate"] = 0.0
-        out["notes"].append(f"almost all silence ({sil:.0%})")
-    # --- homeostasis ---
-    targets = (inst.cyber_spec.targets if has_cyber else {})
-    if targets and cyb:
-        f = in_band(cyb, targets)
-        out["in_band"] = f
-        h = _tri(f, 0.75, 0.5)
-    else:
-        h = 0.25
-        out["notes"].append("no self-regulation")
-    # --- novelty ---
-    s_rep, noise_pen = repetition_score(S)
-    nov = cyb.get("sensor", {}).get("novelty", []) if cyb else []
-    nmean = float(np.mean([v for t, v in nov if t > 5])) if nov else 0.2
-    s_nov = 1.0 if 0.1 <= nmean <= 0.45 else max(0.0, 1 - min(abs(nmean - 0.1), abs(nmean - 0.45)) / 0.25)
-    n = (0.5 * s_rep + 0.5 * s_nov) * noise_pen
-    # --- structure: self-similarity at several timescales ---
-    st, hits = structure_score(F["structure_detail"], S, seconds)
-    # --- recovery ---
-    rec = 0.3
-    if has_cyber and cyb.get("tension"):
-        dist_t = [t for t, txt in r.engine.cyber.log if "disturbance" in txt]
-        rec, heard = recovery_score(np.array(cyb["tension"]), dist_t, seconds)
-        out["disturbances_heard"] = heard
-    fm, form_info = form_score(music, F, seconds)
-    out["form"] = form_info
-    snd, sound_info = sound_score(F)
-    out["sound"] = sound_info
-    comp = {"sound": round(snd, 4), "homeostasis": round(h, 4), "novelty": round(n, 4), "structure": round(st, 4), "recovery": round(rec, 4),
-            "form": round(fm, 4)}
-    out["components"] = comp
-    out["timescales"] = hits
-    if has_cyber and r.engine.cyber is not None and r.engine.cyber.memory is not None:
-        out["memory"] = dict(r.engine.cyber.memory)
-        out["step_changes"] = sum(x.step_changes for x in r.engine.cyber.regs)
-    out["total"] = round(out["gate"] * sum(WEIGHTS[k] * v for k, v in comp.items()), 4)
+    F = analyse(audio, sr, None)
+    sc = score(F, len(audio) / sr, role)
+    out.update(gate=sc["gate"], components=sc["components"], descriptors=sc["descriptors"], total=sc["total"],
+               metrics={k: (None if v is None else round(float(v), 5)) for k, v in sc["metrics"].items()})
+    out["notes"] += sc["notes"]
     return out
-
-
-def repetition_score(S: dict) -> tuple[float, float]:
-    """Novelty's audio half: (repetition score, best at 0.8; noise penalty, 1 = not noise)."""
-    rep = S["structure"]["repetition"] or 0.0
-    flat = S["spectrum"]["flatness_median"] or 0.0
-    return _tri(rep, 0.8, 0.35), 1.0 - max(0.0, min(1.0, (flat - 0.3) / 0.4))
-
-
-def structure_score(sd: dict, S: dict, seconds: float) -> tuple[float, int]:
-    """Self-similarity at three timescales (70 %) and 1-8 big changes a minute (30 %).
-    sd: Ears' structure detail (lag_profile, step_s). Returns (score, timescales heard)."""
-    lp = np.array(sd.get("lag_profile", []))
-    step = sd.get("step_s", 0.25)
-    hits = 0
-    if len(lp) > 8:
-        lags = (np.arange(len(lp)) + 1) * step
-        base = float(np.median(lp))
-        for lo, hi in ((0.25, 2.0), (2.0, 8.0), (8.0, seconds / 2)):
-            m = (lags >= lo) & (lags < hi)
-            if m.any() and float(lp[m].max()) - base > STRUCTURE_PROMINENCE:
-                hits += 1
-    bpm_ = len(S["structure"]["boundaries"]) / (seconds / 60)
-    s_bound = 1.0 if 1 <= bpm_ <= 8 else max(0.0, 1 - min(abs(bpm_ - 1), abs(bpm_ - 8)) / 6)
-    return 0.7 * hits / 3 + 0.3 * s_bound, hits
-
-
-def in_band(cyb: dict, targets: dict, settle_s: float = 8.0) -> float:
-    """Share of the time each regulated sensor sat within tolerance of the target the
-    organism was actually pursuing at that moment: its base target, moved by section
-    retargets and slow drift (the `target` events). Mean over sensors; the first
-    `settle_s` seconds are skipped."""
-    fr = []
-    for name, (tgt, tol) in targets.items():
-        d = np.array(cyb.get("sensor", {}).get(name, []), float)
-        if not len(d):
-            continue
-        d = d[d[:, 0] > settle_s]
-        if not len(d):
-            continue
-        ev = np.array(sorted(cyb.get("target", {}).get(name, [])), float).reshape(-1, 2)
-        goal = np.full(len(d), float(tgt))
-        if len(ev):
-            i = np.searchsorted(ev[:, 0], d[:, 0], side="right") - 1
-            goal = np.where(i >= 0, ev[np.maximum(i, 0), 1], goal)
-        fr.append(float(np.mean(np.abs(d[:, 1] - goal) <= tol)))
-    return float(np.mean(fr)) if fr else 0.0
-
-
-def _settled_at(ten: np.ndarray):
-    """Time at which tension first falls to SETTLED and stays there for SETTLED_HOLD_S, or None."""
-    start = None
-    for t, v in ten:
-        if v <= SETTLED:
-            start = t if start is None else start
-            if t - start >= SETTLED_HOLD_S:
-                return float(start)
-        else:
-            start = None
-    return None
-
-
-def recovery_score(ten: np.ndarray, dist_times: list, seconds: float) -> tuple[float, int]:
-    """How quickly tension settles after each disturbance, timed from the tension PEAK
-    (not from the disturbance: a disturbance that builds slowly is not yet recovered
-    from while it is still building), to the moment tension falls to SETTLED and stays
-    there for SETTLED_HOLD_S (a passing dip is not a recovery). 1.0 = settled at once, 0.4 = took 25 s, 0 = never.
-    A disturbance that barely raised tension scores a neutral 0.6. Returns (score, heard)."""
-    scores = []
-    for td in dist_times:
-        if td > seconds - 10:
-            continue
-        before = ten[(ten[:, 0] > td - 5) & (ten[:, 0] < td)]
-        pre = float(before[:, 1].mean()) if len(before) else 0.0
-        win = ten[(ten[:, 0] >= td) & (ten[:, 0] < td + 8)]
-        if not len(win) or float(win[:, 1].max()) < pre + 0.05:
-            scores.append(0.6)              # barely felt it: neither credit nor blame
-            continue
-        t_peak = float(win[int(np.argmax(win[:, 1])), 0])
-        after = ten[(ten[:, 0] > t_peak) & (ten[:, 0] < t_peak + 25 + SETTLED_HOLD_S)]
-        t_ok = _settled_at(after)
-        scores.append(0.0 if t_ok is None or t_ok - t_peak > 25 else 1.0 - 0.6 * min(1.0, (t_ok - t_peak) / 25.0))
-    return (float(np.mean(scores)) if scores else 0.3), len(scores)
-
-
-def sound_score(F: dict) -> tuple[float, dict]:
-    """Does it sound alive? Timbral motion, the range of brightness over the listen
-    (spectral centroid, 10th to 90th percentile, in octaves). s2 gave 1 at 5 octaves and
-    saturated; s3 rises to 1 only at SOUND_FULL_OCT, about the widest range the analysis can
-    report (silence counts as 50 Hz), along a gentle curve (SOUND_CURVE). Same order as s2,
-    so the same 86 % agreement with the reference labels, and no ceiling. Against the
-    reference set, sustained tones keep about half the score of the best-treated aesthetic,
-    as under s2 (a straight line would have dropped them to a third).
-    Silent moments count as dark, so moving between sound and silence is motion too.
-
-    Chosen against the reference set (evo/reference, JOURNAL experiment 8): it separates the
-    liked clips from the disliked ones (loops in place, a click wall) better than s1 did, and
-    it does not care which band the music lives in, so sparse clicks and sub-heavy pulses are
-    no longer penalised. Known weakness: sustained tones whose timbre is fixed on purpose
-    score low, which is why this opinion carries a modest weight."""
-    s = F["series"]
-    cen = np.log2(np.maximum(np.nan_to_num(np.asarray(s["centroid"], float), nan=100.0), 50.0))
-    rng = float(np.percentile(cen, 90) - np.percentile(cen, 10)) if len(cen) > 10 else 0.0
-    motion = min(1.0, (rng / SOUND_FULL_OCT) ** SOUND_CURVE)
-    return motion, {"timbral_motion": round(motion, 3), "brightness_range_oct": round(rng, 2)}
-
-
-def form_score(events: list, F: dict, seconds: float) -> tuple[float, dict]:
-    """Form: are the sections audible (Ears hears a change within 1 s of each section
-    change), do they contrast (loudness, brightness, density differ), and does
-    anything return (a later section that sounds like an earlier, non-adjacent one)?"""
-    secs = sorted(e["t"] for e in events if e["kind"] == "section")
-    starts = [t for t in secs if t > 0.5]
-    if len(starts) < 1:
-        return 0.2, {"sections_heard": 1}
-    heard = F["summary"]["structure"]["boundaries"]
-    audible = float(np.mean([any(abs(b - t) <= 1.0 for b in heard) for t in starts]))
-    s = F["series"]
-    t = np.asarray(s["t"], float)
-    cols = [np.asarray(s["rms_db"], float) / 30.0,
-            np.log2(np.maximum(np.nan_to_num(np.asarray(s["centroid"], float), nan=100.0), 100.0) / 100.0) / 7.0,
-            np.asarray(s["density"], float) / 8.0]
-    bounds = [0.0] + starts + [seconds]
-    vecs = []
-    for a, b in zip(bounds, bounds[1:]):
-        m = (t >= a + 0.3) & (t < b - 0.1)
-        if m.sum() >= 3:
-            vecs.append(np.array([float(np.nanmean(c[m])) for c in cols]))
-    if len(vecs) < 2:
-        return 0.2 + 0.3 * audible, {"audible": audible}
-    adj = [float(np.linalg.norm(vecs[i + 1] - vecs[i])) for i in range(len(vecs) - 1)]
-    contrast = min(1.0, float(np.mean(adj)) / 0.4)
-    ret = 0.0
-    for i in range(len(vecs)):
-        for j in range(i + 2, len(vecs)):
-            if float(np.linalg.norm(vecs[j] - vecs[i])) < 0.5 * float(np.mean(adj)):
-                ret = 1.0
-    score = 0.4 * audible + 0.4 * contrast + 0.2 * ret
-    return score, {"audible": round(audible, 3), "contrast": round(contrast, 3), "return": ret, "sections": len(vecs)}

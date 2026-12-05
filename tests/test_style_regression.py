@@ -1,6 +1,5 @@
-"""The style refactor (5 Dec) must not change a sample: chip, idm and the old ambient block render
-exactly as the fingerprints recorded from the code before it (tests/style_regression.py), and
-send TouchDesigner exactly the same events."""
+"""The four ambient worlds render exactly as their fingerprints (tests/style_regression.py) and
+send TouchDesigner exactly the same events: a change to the sound is a choice, re-recorded on purpose."""
 import json
 import unittest
 

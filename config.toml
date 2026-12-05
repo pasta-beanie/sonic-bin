@@ -45,37 +45,34 @@ port = 7001
 coupling = 0.5         # master coupling 0-1: how far the picture may move the music
 loop_on = false        # starts off (your choice, 2026-12-02): press C to let the picture in
 
-[nodes]                # python3 run.py: four nodes around a central pulse (docs/plan-four-nodes.md)
-style = "chip"
-styles_on = ["chip", "ambient"]   # the styles Y moves between (ambient added 5 Dec, your choice); idm is
-                       # kept and comes back by adding it here. Each style breeds its own population, evo/styles/<style>/
-chord_s = 300.0        # each chord holds this long (your choice: about 5 minutes; stage 2 lets the melody earn it)
+[nodes]                # python3 run.py: the ambient instrument, four components (drone, pad, texture, accents)
+style = "ambient"      # the world it opens in (5 Dec: chip, idm, ambient_v0 retired, git tag before-retire-chip)
+styles_on = ["ambient", "deep_space", "organic_rain", "dark_void"]   # the worlds Y moves between
 seed = 1
-# who plays where: one organism per role (candidates: python -m sonic_bin.nodes.group pools)
-donors = { pulse = "g02689", bass = "g00895", harmony = "g00945", melody = "g00870", texture = "g02316" }
-opening = "population" # the four open with the style's own living organisms (chip: the Pi's copy), so every vote
-                       # and save teaches it (your choice, 4 Dec); "donors": with the four above. The pulse keeps its donor
-gains_db = { pulse = 3.0, bass = 3.0, harmony = 0.0, melody = 2.0, texture = 3.0 }   # each node's level, dB
+# who plays where with opening = "donors" (and in render_styles): one organism per component
+donors = { drone = "nebula", pad = "lumen", texture = "moss", accents = "frost" }
+opening = "population" # the four open with the population's living organisms (the Pi's copy, evo/styles/ambient),
+                       # so every vote and save teaches it; "donors": with the four above
+gains_db = { drone = 0.0, pad = 0.0, texture = 0.0, accents = 0.0 }   # each component's level, dB (on top of the world's)
 evolution_rate = 0.5   # how long each organism lives: 0 = most of a set (~45 min), 1 = ~90 s; 0.5 = ~8 min (the page's slider moves it)
-evolve = true          # newcomers from the style's own population ([evolution] settings); false = everyone plays on
-breeder = "pi"         # the Raspberry Pi breeds chip ([nursery]); this Mac plays its copy and sends votes back. "local": breed here
+evolve = true          # newcomers from the population ([evolution] settings); false = everyone plays on
+breeder = "pi"         # the Raspberry Pi breeds ambient ([nursery]); this Mac plays its copy and sends votes back. "local": breed here
 pull_min = 10          # with breeder = "pi": fetch the Pi's copy (and send votes) this often, in minutes
-combo_votes = 2        # S (or the page's save button) saves the four to evo/combos/<style>/; each gets this many votes (IDEAS 45)
-favourite_with_style = false   # true: Y also starts the next style from its newest saved combination (L does it by hand)
-# styles (stage 4): idm, ambient, chip; Y (page or terminal) moves to the next in styles_on on a 4-bar line.
-# Each style is a file in sonic_bin/styles/ (five parts: palette, harmony, rhythm, arc, space); change any part here (IDEAS 41-43), e.g.
-# [nodes.styles.chip]
-# bpm = [120.0, 160.0]
-# start_bpm = 140.0
-# chord_s = 120.0
-# pulse = "four"          # "own" (the organism's kick), "four" (kick every beat, snare on 2 and 4), "heartbeat"
-# gains_db = { harmony = -4.0, texture = -3.0 }
+combo_votes = 2        # S (or the page's save button) saves the four to evo/combos/<world>/; each gets this many votes
+favourite_with_style = false   # true: Y also starts the next world from its newest saved combination (L does it by hand)
+# Each world is a file in sonic_bin/styles/ (levels, weather, room, mode, field bed, the opening build); change any of it here, e.g.
+# [nodes.styles.ambient]
+# gains_db = { accents = -3.0 }
+# chord_s = [40.0, 80.0]
+# swell_s = [200.0, 360.0]
+# [nodes.styles.ambient.space]
+# reverb_seconds = 12.0
 
-[evolution]            # the breeder (on the Pi for chip, see [nursery]; "local" in [nodes] breeds here)
+[evolution]            # the breeder (on the Pi for ambient, see [nursery]; "local" in [nodes] breeds here)
 population = 16        # living genomes (older ones are archived, never deleted)
 workers = 2            # helper processes that pre-listen offspring in parallel (low priority)
 duty = 0.5             # each helper works at most this share of the time
-quick_s = 8            # first, quick pre-listen: rejects only the unhealthy (music is judged on the full listen)
+quick_s = 10           # first, quick pre-listen: rejects only the unhealthy (music is judged on the full listen)
 max_disk_mb = 300      # breeding pauses (nothing is deleted) if evo/ grows past this
 min_fitness = 0.3      # offspring below this after their pre-listen are rejected
 interval_s = 2         # at least this long between starting offspring
@@ -83,10 +80,10 @@ crossover = 0.35       # share of offspring with two parents
 adaptive_mutation = true  # a top-third parent's child changes a little, a bottom-third parent's a lot (PyGAD)
 fresh_blood_every = 50 # every Nth offspring is a mutated founder from the smallest family (0 = off)
 seed = 1
-prelisten_s = 40       # length of each offspring's offline pre-listen
+prelisten_s = 70       # length of each offspring's offline pre-listen
 
-[nursery]              # the Pi breeds chip continuously (docs/plan-pi-nursery.md): python -m sonic_bin.evo.overnight --forever
-root = "evo/styles/chip"
+[nursery]              # the Pi breeds ambient continuously (chip until 5 Dec: evo/styles/chip, kept) (docs/plan-pi-nursery.md): python -m sonic_bin.evo.overnight --forever
+root = "evo/styles/ambient"
 workers = 2            # the Pi has no cooling (Ben, 4 December); benchmark: 61 offspring an hour, peak 55 °C (JOURNAL 16)
 duty = 0.5             # sustainable, not fast (Ben, 4 December)
 checkpoint_h = 24      # a copy of the population once a day (nothing is deleted)
@@ -99,12 +96,12 @@ ntfy_topic = ""        # --notify: an ntfy.sh topic; anyone who knows it reads t
 host = "bencpi@raspberrypi.local"   # the Mac's sync (block 5)
 path = "~/sonic-bin"
 
-[clips]                # the clip page on the Pi (docs/plan-pi-nursery.md, block 7): rate chip clips on the phone at home
+[clips]                # the clip page on the Pi (docs/plan-pi-nursery.md, block 7): rate ambient clips on the phone at home
 port = 8770            # http://raspberrypi.local:8770/ (home network only)
 target = 12            # unrated clips the page holds; every 2 hours the Pi tops it up
 grace_min = 2          # a rating goes to the nursery once it has stood this long; until then the page can change it
-page = "renders/clips-chip"            # the clips and their list (on the Pi)
-ratings = "renders/clips-chip-ratings" # one file per rating, as the page saves them
+page = "renders/clips-ambient"         # the clips and their list (on the Pi)
+ratings = "renders/clips-ambient-ratings" # one file per rating, as the page saves them
 
 [web]                  # the habitat page
 port = 8765            # http://127.0.0.1:8765/ (this Mac only; the next free port if it is taken)

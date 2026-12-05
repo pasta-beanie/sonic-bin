@@ -6,8 +6,8 @@ Claude can't hear, so Ears measures what sonic-bin sounds like and draws picture
 
 ```
 python -m sonic_bin.ears listen --seconds 20                      # the running sonic-bin, from now on
-python -m sonic_bin.ears listen --offline longform --seconds 78   # a render through the same engine
-python -m sonic_bin.ears listen --offline primes --skip 20 --seconds 10 --solo p2,p3
+python -m sonic_bin.ears listen --offline granulator_texture --depth --seconds 30   # a render, with the room
+python -m sonic_bin.ears listen --genome nebula --seconds 60      # one organism (with the room; --dry without)
 python -m sonic_bin.ears listen --wav some_file.wav
 python -m sonic_bin.ears compare previous latest                  # did the change do what it should?
 python -m sonic_bin.ears ls
@@ -36,29 +36,27 @@ Sessions and comparisons are not stored in git; they can be regenerated.
 
 | Area | Measurements |
 |---|---|
-| Loudness | RMS, LUFS (momentary, short-term, integrated; ITU-R BS.1770), peak, crest factor |
-| Spectrum | centroid (brightness), spread, flatness (tone 0 .. noise 1), 85% rolloff, flux; energy in sub < 60, low < 250, mid < 2k, high < 14k and ultra > 14k Hz. Timbre is judged only while something is audible |
+| Loudness | RMS, LUFS (momentary, short-term, integrated; ITU-R BS.1770), peak, crest factor; loudness range (10th–90th percentile of short-term LUFS), swell (10th–90th percentile of an 18 s moving-average loudness curve, drawn on `features.png`), largest jump (99th percentile of 50 ms RMS steps, after the first 3 s) |
+| Spectrum | centroid (brightness), spread, flatness (tone 0 .. noise 1), 85% rolloff, flux; energy in sub < 60, low < 250, mid < 2k, high < 14k and ultra > 14k Hz; the shares under 25 Hz (rumble) and over 10 kHz (hiss), from a Welch spectrum as safe_render measures them; timbral motion (how far the brightness moves, 10th–90th percentile, in octaves). Timbre is judged only while something is audible |
 | Rhythm | onset times, sample-exact for clicks, found even under loud sustained tones by subtracting the predictable part of the signal. Each onset gets a kind (click, click+tone, tone, noise, or train for click runs fast enough to buzz), a length, a pitch and a pan. Also density, the gaps between onsets, regularity, and periodicity (autocorrelation) |
 | Pitch | partial tracking of steady sines (grouped by frequency); beating rate and depth, measured only while a tone holds its pitch |
-| Stereo | width, L/R correlation and pan, judged above 120 Hz; flips are sustained changes of the stereo image |
+| Stereo | width, L/R correlation and pan; flips are sustained changes of the stereo image; low-end correlation (L/R correlation under 180 Hz while audible: a mono bass reads near 1, written on `stereo_rhythm.png`) |
 | Silence | share of time below −60 dBFS, hard cuts to digital silence (exact length), quiet gaps |
 | Structure | self-similarity of 0.25 s frames, novelty curve and big changes, repetition score, repeat lags |
 | Cause and effect | scheduled sounds against onsets heard, per layer; sections, pieces and cuts on the same clock |
 
 ## Aspects: a few judgements on top of the measurements
 
-`sonic_bin/ears/aspects.py` turns the measurements into six scores from 0 to 1, each with a one-line reason. They appear in every `summary.md`, and `ears compare` lists the ones that moved by 0.1 or more.
+`sonic_bin/ears/aspects.py` turns the measurements into scores from 0 to 1, each with a one-line reason. They appear in every `summary.md`, and `ears compare` lists the ones that moved by 0.1 or more.
 
-| Aspect | What it says | Source |
-|---|---|---|
-| signal health | inside the fitness gate (−48 to −12 LUFS, at most 90% silence) | fitness gate |
-| timbral motion | how far the brightness moves | fitness `sound_score` |
-| novelty (repetition) | repetition near 0.8, not noise (the audio half of fitness's novelty) | fitness `repetition_score` |
-| structure | repeats at three timescales, 1–8 big changes a minute | fitness `structure_score` |
-| beat | how well the notes sit on a steady grid, however busy (from the engine's notes when it has them, else from the onsets heard) | new, reported only |
-| lead parts audible | share of bass and melody notes the audio supports (per-layer stems, or the mix in the ear's critical band) | new, reported only |
+| Aspect | What it says |
+|---|---|
+| health | inside the fitness gate (level, peak, silence, rumble, hiss, not frozen) |
+| warmth, swell, drift, space, calm, cohesion | the six dimensions of the s4 critic (`docs/fitness.md`) |
+| beat | how well the notes sit on a steady grid (reported only; a soundscape wants it low) |
+| audibility | share of the notes the audio supports (reported only) |
 
-The first four call the fitness code itself, so they always match what the breeder scores. Beat and audibility are **not** in fitness. Whether they agree with listening is checked by `python -m sonic_bin.tools.aspect_check votes evo|chip` (your votes) and `... reference` (the reference clips). Results go to `renders/aspect-check/`.
+Health and the six dimensions call the fitness code itself, so they always match what the breeder scores. Whether they agree with listening is checked by `python -m sonic_bin.tools.aspect_check votes ambient` (your votes) and `... reference` (the reference clips). Results go to `renders/aspect-check/`.
 
 ## Verified on known signals
 
@@ -76,6 +74,9 @@ The first four call the fitness code itself, so they always match what the breed
 - click, noise and tone are told apart
 - a repeating pattern repeats, and a sudden change is found where it happens
 - events in live and offline captures line up with the onsets heard, within 2 samples
+- a mono 80 Hz bass under wide noise reads low-end correlation > 0.9 and width > 0.4; an inverted bass reads < −0.8 and loses space (`tests/test_aspects.py`)
+- a pad swelling 10 dB scores high on swell with small jumps; a static sine is gated as frozen
+- noise over 10 kHz reads as hiss and fails health; a 120 bpm click track is not calm, sparse bells are
 
 ## The rule
 

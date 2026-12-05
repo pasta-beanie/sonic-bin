@@ -48,6 +48,13 @@ def bullets(F: dict, cap) -> list[str]:
                f"(short-term {L['lufs_s_range'][0]:.1f} to {L['lufs_s_range'][1]:.1f}), peak {L['peak_db']:.1f} dBFS, "
                f"crest {L['crest_db']:.1f} dB "
                f"({'very spiky' if L['crest_db'] > 18 else 'punchy' if L['crest_db'] > 10 else 'sustained/dense'}).")
+    sw, lr, jp = L.get("swell_lu"), L.get("lra_lu"), L.get("max_jump_db")
+    if lr is not None:
+        out.append(f"**Swell**: the loudness ranges over {lr:.1f} LU moment to moment"
+                   + (f" and swells slowly over {sw:.1f} LU" if sw is not None else "")
+                   + (" (it barely breathes)" if lr < 2 else " (it breathes)" if lr <= 14 else " (very uneven)")
+                   + ("" if jp is None else f"; the biggest level jumps are {jp:.1f} dB"
+                      + (": a click, a gate or a jarring step" if jp > 12 else ", smooth" if jp <= 3 else "")) + ".")
     sp = s["spectrum"]
     bands = sp["bands_share"]
     top = max(bands, key=bands.get)
@@ -55,6 +62,11 @@ def bullets(F: dict, cap) -> list[str]:
                f"flatness {sp['flatness_median']:.3f}. Energy by band: "
                + ", ".join(f"{k} {_pct(v)}" for k, v in bands.items()) + f" (most in {top})."
                + (" Noticeable content above 14 kHz." if bands.get("ultra", 0) > 0.05 else ""))
+    if sp.get("timbral_motion_oct") is not None:
+        sub, air = sp.get("sub25_share") or 0, sp.get("air10k_share") or 0
+        out.append(f"**Timbre over time**: the brightness moves over {sp['timbral_motion_oct']:.2f} octaves"
+                   + (" (frozen)" if sp["timbral_motion_oct"] < 0.15 else "") + f"; {sub:.2%} of the energy under 25 Hz"
+                   + (" (rumble!)" if sub > 0.015 else "") + f", {air:.2%} over 10 kHz" + (" (hiss!)" if air > 0.035 else "") + ".")
     rh = s["rhythm"]
     kinds = {k: v for k, v in s["onset_kinds"].items() if v}
     per = rh.get("periods") or []
@@ -83,6 +95,11 @@ def bullets(F: dict, cap) -> list[str]:
                f"onsets left {op['left']} / centre {op['centre']} / right {op['right']}"
                + (f"; {len(st['flips'])} sudden stereo flips (at {', '.join(str(f) for f in st['flips'][:6])} s)" if st["flips"] else "")
                + ".")
+    lc = st.get("low_correlation")
+    if lc is not None:
+        out.append(f"**Low end**: below 180 Hz the left and right correlate {lc:.2f} "
+                   + ("(mono-solid)" if lc >= 0.8 else "(loose)" if lc >= 0.4 else "(out of phase: it will vanish in mono)" if lc < 0 else "(smeared)")
+                   + f", while the sound above 120 Hz is {wid:.2f} wide.")
     si = s["silence"]
     cuts = si["cuts"]
     out.append(f"**Silence**: {_pct(si['ratio'])} of the time below -60 dBFS; "

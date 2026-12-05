@@ -1,26 +1,20 @@
-"""The four-node mode's evolution (4 December): evolve mode's breeder, on the style's own
-population, feeding the group's newcomers.
+"""The four nodes' evolution (5 Dec: ambient; the chip version is at git tag before-retire-chip).
 
-Each style has its own population, evo/styles/<style>/ (your choice, 4 December; chip only for
-now). The first time a style plays, its population is seeded from evo/ (evolve mode's, which
-stays as it is): every living organism with a part that fits the style, copied with its fitness
-history and votes as one of the style's founders. From then on the same breeder process as
-`python3 run.py evolve` (sonic_bin/evo/live.py) breeds into it, keeping only offspring with a
-part that fits the style; their ids carry the style's letter (c00001 for chip). Breed one
-overnight with `python -m sonic_bin.evo.overnight --root evo/styles/chip`. When a node is due to leave (its lifespan
-is over or it is depleted: Group.want), this picks its newcomer the way evolve mode picks its next
-organism (Evolution.choose: the newest unheard offspring half the time, else fitter and liked ones
-likelier), among the living that have a part for that node, play it differently from the one
-playing, fit the group's style (sonic_bin/nodes/styles.py) and are not already playing (or
-offered) elsewhere in the group, builds its node here (never on the audio thread) and offers it to the group
-(Group.offers). The group takes it at the next bar line it may leave on; with nothing offered,
-the old organism plays on.
+Every world plays from one population, evo/styles/ambient/ (config.toml [nursery] root): ambient
+genomes, each with all four components. The first time it is used it is seeded from the hand-made
+founders in evo/founders/*.toml (the old chip founders stay in evo/founders/chip/, unused). Breed
+it overnight with `python -m sonic_bin.evo.overnight --root evo/styles/ambient`, or let the Pi.
 
-With [nodes] breeder = "pi" (docs/plan-pi-nursery.md, block 6) the Raspberry Pi breeds the
-nursery's population ([nursery] root, chip) and this Mac only plays: no breeder process starts
-here; a thread pulls the Pi's copy at start and every pull_min minutes (newcomers come from it:
-the files are re-read when they change) and pushes this side's votes, which wait in
-outbox.jsonl. Other styles keep their own local breeder.
+When a node is due to leave (its lifespan is over: Group.want), this picks its newcomer the way
+evolve mode picks its next organism (Evolution.choose: the newest unheard offspring half the time,
+else fitter and liked ones likelier), among the living whose component sounds different from the
+one playing and that are not already playing (or offered) elsewhere in the group, builds its node
+here (never on the audio thread) and offers it to the group (Group.offers). The group takes it at
+the next bar line; with nothing offered, the old organism plays on.
+
+With [nodes] breeder = "pi" the Raspberry Pi breeds the population and this Mac only plays: no
+breeder process starts here; a thread pulls the Pi's copy at start and every pull_min minutes and
+pushes this side's votes, which wait in outbox.jsonl.
 """
 from __future__ import annotations
 
@@ -39,12 +33,13 @@ from ..evo import genome as G
 from ..evo.live import Evolution, likelier
 from ..evo.population import EVO, Population, history, read_json
 from ..evo.review import INBOX
-from .group import NODES, load_genome, node_genome, role_layers
-from .styles import fits, fits_style, tags as style_tags
+from .group import NODES, load_genome
 
 log = logging.getLogger("sonic-bin")
 
 TRY_EVERY_S = 2.0          # a node that is due but has no one to offer looks again this often
+POPULATION = "ambient"     # every world plays from this one population
+FOUNDERS = EVO / "founders"
 
 
 def nursery_root() -> Path:
@@ -53,32 +48,26 @@ def nursery_root() -> Path:
     return ROOT / load()["nursery"]["root"]
 
 
+def _ambient(path: Path) -> dict | None:
+    try:
+        g = G.load(path)
+        return g if g.get("kind") == G.KIND else None
+    except (OSError, ValueError, G.GenomeError):
+        return None
+
+
 def opening(style: str, donors: dict, main=EVO, rng=None) -> dict:
-    """The four nodes' first organisms, from the style's own population (for chip, the Pi's copy).
-    Then every vote and save in the session teaches that population (Ben, 4 December). Before,
-    the session opened with [nodes] donors from evo/, and votes for them waited in evo/'s inbox.
-    They are chosen as evolve mode chooses its next organism: fitter and liked ones are likelier.
-    Each node gets its own organism, one with a part for that node that fits the style; the
-    scarcest node chooses first. The pulse keeps its donor. So does a node that no living
-    organism can play, and every node of a style that has no population yet."""
-    root = Path(main) / "styles" / style
+    """The four nodes' first organisms, from the population (for the Pi's: its pulled copy), chosen
+    as evolve mode chooses its next organism: fitter and liked ones likelier, a different one for
+    each node where there are enough. A node keeps its donor only if the population is empty."""
+    root = style_root(style, main)
     st, lin = read_json(root / "state.json", {}), read_json(root / "lineage.json", {})
     rng = rng or np.random.default_rng()
-    tagged = style_tags(Path(main) / "style_tags.toml")
-    can = {r: [] for r in NODES}
-    for gid in st.get("living", []):
-        if gid in st.get("unhealthy", []):
-            continue
-        try:
-            g = G.load(root / "genomes" / f"{gid}.toml")
-        except (OSError, ValueError, G.GenomeError):
-            continue
-        for r in NODES:
-            if role_layers(g, r) and fits(gid, g, r, style, tagged):
-                can[r].append(gid)
+    living = [gid for gid in st.get("living", []) if gid not in st.get("unhealthy", [])
+              and _ambient(root / "genomes" / f"{gid}.toml") is not None]
     out, taken = dict(donors), set()
-    for r in sorted(NODES, key=lambda r: len(can[r])):
-        among = [gid for gid in can[r] if gid not in taken]
+    for r in NODES:
+        among = [gid for gid in living if gid not in taken] or living
         if among:
             out[r] = among[int(rng.choice(len(among), p=likelier(among, lin, st)))]
             taken.add(out[r])
@@ -87,44 +76,36 @@ def opening(style: str, donors: dict, main=EVO, rng=None) -> dict:
 
 def part_key(g: dict, role: str) -> str:
     """What a node of this role would play, as text: two organisms with the same key sound the same
-    in that role (whatever else differs between them)."""
-    n = node_genome(g, role, 0.0, 0, 0.0)
-    n.pop("id", None)
-    return json.dumps(n, sort_keys=True, default=str)
+    in that role (the drone's also carries the tuning)."""
+    part = {role: g.get(role, {})}
+    if role == "drone":
+        part["tuning"] = g.get("tuning", {})
+    return json.dumps(part, sort_keys=True, default=str)
 
 
-def style_root(style: str, main=EVO) -> Path:
-    """The style's own population folder, main/styles/<style>/, seeded from main's living the
-    first time (see above). Returns the folder."""
+def style_root(style: str = POPULATION, main=EVO) -> Path:
+    """The population folder, main/styles/ambient/ (whatever world plays), seeded from the founders
+    (main/founders/*.toml, ambient genomes only) the first time. Returns the folder."""
     main = Path(main)
-    root = main / "styles" / style
+    root = main / "styles" / POPULATION
     if (root / "state.json").exists():
         return root
-    st, lin = read_json(main / "state.json", {}), read_json(main / "lineage.json", {})
-    tagged = style_tags(main / "style_tags.toml")
     pop = Population(root)
     (root / "founders").mkdir(exist_ok=True)
-    for gid in st.get("living", []):
-        path = main / "genomes" / f"{gid}.toml"
-        try:
-            g = G.load(path)
-        except (OSError, ValueError, G.GenomeError):
+    for path in sorted((main / "founders").glob("*.toml")):
+        g = _ambient(path)
+        if g is None:
             continue
-        if not fits_style(g, style, tagged):
-            continue
+        gid = path.stem
         for d in ("founders", "genomes"):
             shutil.copy2(path, root / d / path.name)
-        L = {"generation": int(g.get("generation", 0)), "born": time.time(), "describe": "", "fitness": [],
-             **copy.deepcopy(lin.get(gid, {}))}
-        L.update(parents=[], status="living", mutations=[f"from evo/: a founder of the {style} population"])
-        pop.lineage[gid] = L
+        pop.lineage[gid] = {"generation": 0, "born": time.time(), "describe": G.describe(g), "fitness": [],
+                            "parents": [], "status": "living", "mutations": ["a hand-made founder"],
+                            "family": g.get("family", "")}
         pop.state["living"].append(gid)
-        if st.get("votes", {}).get(gid):
-            pop.state["votes"][gid] = st["votes"][gid]
-    pop.state.update(prefix=style[0], style=style)
+    pop.state.update(prefix="a", style=POPULATION)
     pop.save()
-    log.info("evolution: the %s population starts with %d of evo/'s living (%s)", style,
-             len(pop.state["living"]), root)
+    log.info("evolution: the ambient population starts with %d founders (%s)", len(pop.state["living"]), root)
     return root
 
 
@@ -132,7 +113,7 @@ class NodesEvolution(Evolution):
     """The breeder (started and stopped as in evolve mode) on the style's own population, plus
     the four nodes' newcomers. root: the main population it is seeded from (default evo/)."""
 
-    def __init__(self, session, cfg: dict, root=None, style: str = "chip", breeder: str = "local",
+    def __init__(self, session, cfg: dict, root=None, style: str = POPULATION, breeder: str = "local",
                  pull_min: float = 10.0):
         self.main_root = Path(root or EVO)
         super().__init__(session, cfg, style_root(style, self.main_root))
@@ -186,7 +167,7 @@ class NodesEvolution(Evolution):
                     g = load_genome(gid)
                 except FileNotFoundError:
                     g = None
-            self._parts[gid] = {r: part_key(g, r) for r in NODES if g is not None and role_layers(g, r)}
+            self._parts[gid] = {r: part_key(g, r) for r in NODES} if g is not None and g.get("kind") == G.KIND else {}
         return self._parts[gid]
 
     def poll(self):
@@ -254,10 +235,8 @@ class NodesEvolution(Evolution):
         st = self._state()
         playing = self.parts(g.nodes[r].gid).get(r)
         here = {n.gid for n in g.nodes.values()} | {o[0] for o in g.offers.values() if o is not None}
-        tagged = style_tags(self.main_root / "style_tags.toml")
         among = {gid for gid in st.get("living", []) if gid not in here      # one organism, one place
-                 and r in self.parts(gid) and self.parts(gid)[r] != playing
-                 and fits(gid, self._load(gid), r, g.style_name, tagged)}     # ... that fits the style
+                 and r in self.parts(gid) and self.parts(gid)[r] != playing}
         gid = self.choose(exclude=g.nodes[r].gid, among=among, played=self.heard[r])
         if gid is None:
             return None
@@ -270,3 +249,27 @@ class NodesEvolution(Evolution):
         info = self.lineage_info(gid)
         log.info("evolution: %s ready for %s (child of %s)", gid, r, " x ".join(info["parents"]) or "a founder")
         return gid, node, info
+
+
+def seed(main=EVO, seconds: float | None = None, out=print) -> Path:
+    """Seed the population (evo/styles/ambient) from the founders and pre-listen each one:
+    `python -m sonic_bin.nodes.evolution seed`. Run once where the population is bred (the Pi), with
+    no breeder running; already seeded and listened: nothing to do."""
+    from ..config import load
+    from ..evo.breeder import seed_population
+    root = style_root(POPULATION, main)
+    cfg = load().get("evolution", {})
+    pop = Population(root, int(cfg.get("population", 16)))
+    seed_population(pop, root / "founders", lambda m: out(" ".join(str(x) for x in m)),
+                    float(seconds or cfg.get("prelisten_s", 70.0)))
+    pop.save()
+    out(f"{root}: {len(pop.state['living'])} living, each listened to")
+    return root
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:2] == ["seed"]:
+        seed()
+    else:
+        print("python -m sonic_bin.nodes.evolution seed     seed evo/styles/ambient from the founders and pre-listen them")

@@ -1,39 +1,36 @@
-# TouchDesigner quickstart: four bands around a central beat
+# TouchDesigner quickstart: four layers of a soundscape
 
-sonic-bin sends a small, fixed set of OSC messages to **port 7000** (`config.toml` → `[osc]`): values 0–1, smoothed, timed to arrive with the sound, never more than 30 a second per address. Add an **OSC In CHOP** on port 7000; the channels appear as `sb/node/bass` and so on.
+sonic-bin sends a small, fixed set of OSC messages to **port 7000** (`config.toml` → `[osc]`): values 0–1, never more than 30 a second per address. Add an **OSC In CHOP** on port 7000; the channels appear as `sb/node/drone` and so on.
 
 | Address | What it is |
 |---|---|
-| `/sb/node/bass`, `/sb/node/harmony`, `/sb/node/melody`, `/sb/node/texture` | each node's level, on every step (0 while it rests) |
-| `/sb/node/<role>/energy` | each node's energy reserve, once a bar (it falls as the node plays, refills as it rests) |
-| `/sb/pulse/beat` | int 1 on every beat |
-| `/sb/pulse/bar` | int 1 on every bar |
-| `/sb/chord/change` | int 1 when the melody earns a new chord |
-| `/sb/score` | the melodic score, once a bar |
-| `/sb/style` | the style as a string: `idm`, `ambient` or `chip` (when it changes, and every 2 s) |
+| `/sb/node/drone`, `/sb/node/pad`, `/sb/node/texture`, `/sb/node/accents` | each component's level, continuously (0 while it waits to come in) |
+| `/sb/node/<role>/swell` | where each component's slow swell is, once a bar (every 4 s) |
+| `/sb/swell` | the four swells together, once a bar: the "weather" |
+| `/sb/accent` | the velocity (0–1) of every accent note: the bells and plucks in the foreground |
+| `/sb/chord/change` | int 1 when the chord moves (every 25–90 s) |
+| `/sb/style` | the world as a string: `ambient`, `deep_space`, `organic_rain` or `dark_void` (when it changes, and every 2 s) |
 
-Node levels rise at once and fall over 0.3 s (−60 dBFS → 0, 0 dBFS → 1). Measured on your group (1 minute per style), a playing node sits around 0.5–0.75 (melody, harmony), 0.4–0.6 (bass) and 0.2–0.4 (texture); ambient runs lower. They arrive once per step: about 8.5 a second in idm, 4.8 in ambient, 9.3 in chip.
+Levels rise at once and fall over 0.3 s (−60 dBFS → 0, 0 dBFS → 1), about 22 a second. Measured over 45 s in each world (5 December): a playing drone sits at 0.53–0.64, the pad at 0.48–0.57, the texture at 0.44–0.60; the accents read 0 between notes and 0.4–0.55 on one, and come only a few times a minute (the accent velocity is 0.1–0.2). The swells change slowly: in 45 s each moved by 0.05–0.25, so lag and scale them up in TouchDesigner rather than expect big swings. Before a component comes in (the opening build: the accents after about 24 s) its level is 0.
 
-One chain per address:
+There is no beat: everything here moves slowly, so long Lag CHOPs suit it. One chain per address:
 
 | Address | Chain |
 |---|---|
-| `/sb/node/<role>` (x4) | **OSC In CHOP** → **Select CHOP** (`sb/node/bass` ...) → **Lag CHOP** (up 0.05 s, down 0.3 s) → **Null CHOP** → one band of a ring (**Circle SOP** arc, or a **Rectangle TOP** strip): level → its width or brightness |
-| `/sb/node/<role>/energy` (x4) | **Select CHOP** (`sb/node/*/energy`) → **Lag CHOP** (2 s) → **Null CHOP** → each band's colour saturation: a tired node fades to grey |
-| `/sb/pulse/beat` | **OSC In DAT** callback → **Trigger CHOP** `trig_beat` (attack 0, release 0.2 s) → the centre circle's scale: `1 + 0.2 * op('trig_beat')[0]` |
-| `/sb/pulse/bar` | **OSC In DAT** callback → **Trigger CHOP** `trig_bar` → a slow rotation step of the whole ring |
-| `/sb/chord/change` | **OSC In DAT** callback → **Trigger CHOP** `trig_chord` → a scene change or a hue jump |
-| `/sb/score` | **Select CHOP** → **Lag CHOP** (4 s) → **Null CHOP** → the centre's glow |
-| `/sb/style` | **OSC In DAT** → **Select DAT** of the last `/sb/style` row → a **Switch TOP** index (idm 0, ambient 1, chip 2) |
+| `/sb/node/<role>` (x4) | **OSC In CHOP** → **Select CHOP** (`sb/node/drone` ...) → **Lag CHOP** (up 0.5 s, down 2 s) → **Null CHOP** → one layer of the picture: the drone a low, wide glow at the bottom; the pad a soft field in the middle; the texture grain or particles; level → brightness or opacity |
+| `/sb/node/<role>/swell` (x4) | **Select CHOP** (`sb/node/*/swell`) → **Lag CHOP** (4 s) → **Null CHOP** → each layer's size or how far it spreads |
+| `/sb/swell` | **Select CHOP** → **Lag CHOP** (4 s) → **Null CHOP** → the whole picture's scale or the camera's slow dolly |
+| `/sb/accent` | **OSC In DAT** callback → **Trigger CHOP** `trig_accent` (attack 0, release 3 s) → a spark, a ripple or a star appearing, its size from the velocity |
+| `/sb/chord/change` | **OSC In DAT** callback → **Trigger CHOP** `trig_chord` (release 8 s) → a slow hue shift |
+| `/sb/style` | **OSC In DAT** → **Select DAT** of the last `/sb/style` row → a **Switch TOP** index (ambient 0, deep_space 1, organic_rain 2, dark_void 3) |
 
 The DAT callback for the triggers:
 
 ```python
 def onReceiveOSC(dat, rowIndex, message, bytes, timeStamp, address, args, peer):
-    if address == '/sb/pulse/beat':
-        op('trig_beat').par.triggerpulse.pulse()
-    elif address == '/sb/pulse/bar':
-        op('trig_bar').par.triggerpulse.pulse()
+    if address == '/sb/accent':
+        op('accent_vel').par.value0 = args[0]
+        op('trig_accent').par.triggerpulse.pulse()
     elif address == '/sb/chord/change':
         op('trig_chord').par.triggerpulse.pulse()
     return
@@ -43,7 +40,7 @@ To see the messages without TouchDesigner: `python tools/fake_td.py --count --se
 
 ## Sending the picture back
 
-Send `/td/motion` (0–1) to port 7001 (`docs/touchdesigner_loop.md` builds it step by step); press **C** to turn the loop on. A busy picture makes the four nodes busier, a still one calmer; `[ ]` set how far it counts. See `docs/touchdesigner_loop.md` for analysing the picture.
+Send `/td/motion` (0–1) to port 7001 (`docs/touchdesigner_loop.md` builds it step by step); press **C** to turn the loop on. A busy picture brings the accents up to twice as often, a still one half as often (at full coupling; it glides over ~5 s); `[ ]` set how far it counts. The drone, pad and texture are not moved by it. See `docs/touchdesigner_loop.md` for analysing the picture.
 
 ## Everything else
 

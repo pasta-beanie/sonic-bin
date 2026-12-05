@@ -1,43 +1,64 @@
-# Reference labels: +1 like, -1 dislike, 0 valid but neither.
-# Judged by listening (Ears summaries and images), before any critic scores were seen.
+# Reference labels (s4, 5 Dec: ambient): +1 like, -1 dislike, 0 valid but neither.
+# The chip-era labels (g00095 ...) are at git tag before-retire-chip.
+# Positives: music Ben likes and the instrument's own good sound; negatives: one failure each.
 # To overrule one, add a `user` table under it, e.g.
-#   [g00095.user]
-#   label = 1
-#   why = "the stillness is the point"
+#   [moss.user]
+#   label = 0
+#   why = "too busy"
 # A user label always outranks Claude's.
 
-[g00122.claude]
-label = 0
-why = "four-part form of click bursts with bell tones: lively but scattered"
-
-[g00216.claude]
-label = 0
-why = "strong dense/near-silent contrast, but very bright and harsh, much energy above 14 kHz"
-
-[g00095.claude]
-label = -1
-why = "an 18 s loop in place of two-note midrange chords"
-
-[g00229.claude]
-label = -1
-why = "the same 18 s loop as g00095: midrange chords cycling without going anywhere"
-
-[g00209.claude]
+[ambient1_a.claude]
 label = 1
-why = "full-range bursts against sustained chords that climb each pass"
+why = "liked track (media/liked-songs): slow pad swells"
 
-[g00225.claude]
+[ambient1_b.claude]
+label = 1
+why = "liked track, later window"
+
+[ambient2_a.claude]
+label = 1
+why = "liked track (media/liked-songs)"
+
+[ambient2_b.claude]
+label = 1
+why = "liked track, middle"
+
+[ambient2_c.claude]
+label = 1
+why = "liked track, late"
+
+[granulator.claude]
+label = 1
+why = "the granular texture piece: reversed clouds in a long room"
+
+[nebula.claude]
+label = 1
+why = "deep space founder: lydian saw wash, far bells"
+
+[moss.claude]
+label = 1
+why = "warm organic founder: forest bed, triangle pad, plucks"
+
+[abyss.claude]
+label = 1
+why = "dark drone founder: low aeolian pedal, dark pad"
+
+[frozen_sine.claude]
 label = -1
-why = "relentless buzzing click wall, one tone stepping between two notes, no space"
+why = "a single 110 Hz sine that never moves"
 
-[g00217.claude]
-label = 1
-why = "four-part arc: dense clicks and sweeps thin to near-silence, then return"
+[hiss.claude]
+label = -1
+why = "piercing granular hiss, all over 10 kHz"
 
-[g00205.claude]
-label = 0
-why = "dense rattle of thumps and noise: energetic but undifferentiated"
+[outphase_sub.claude]
+label = -1
+why = "muddy sub rumble, left and right out of phase"
 
-[homeostat.claude]
-label = 1
-why = "breathing chord pulses whose voicing slowly shifts, airy grains above"
+[clicks140.claude]
+label = -1
+why = "a choppy 140 bpm click pulse: a beat, not a soundscape"
+
+[silence_gaps.claude]
+label = -1
+why = "a pad that drops to silence every 3 s"

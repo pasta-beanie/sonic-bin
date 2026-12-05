@@ -1,7 +1,7 @@
 """Training clips: rate organisms away from a live session (the clip page, 2 December).
 
-  python -m sonic_bin.evo.clips make OUT [N]     render the N newest unrated organisms with the beat
-                                                 backbone as 20 s MP3s + OUT/clips.json (needs ffmpeg)
+  python -m sonic_bin.evo.clips make OUT [N]     render the N newest unrated organisms in their room as
+                                                 25 s MP3s + OUT/clips.json (needs ffmpeg)
   python -m sonic_bin.evo.clips make OUT [N] --only ID,ID,...   just these organisms
   python -m sonic_bin.evo.clips ingest DIR       ratings saved by the page (one JSON file per organism,
                                                  {"v": 1 | -1 | 0}) -> evo/inbox.jsonl as the user's votes
@@ -15,9 +15,10 @@
                                                  once each has stood [clips] grace_min (pass_on)
 
 The page leads with the organisms the taste model is least sure about: a rating where it was
-50/50 teaches it the most. Each clip climbs into the organism's fullest section (LEAD_S before it starts, then the arrival),
-so an organism that builds is heard building. The first batch used the first 20 s, and the
-ratings showed the cost: organisms that build sounded thin there and were disliked for it.
+50/50 teaches it the most. Each clip (5 Dec, ambient) is the organism in its own room (depth),
+CLIP_S long, from its fullest moment: the loudest CLIP_S window after the opening fade-in
+(SKIP_S), so the parts are all in. It is finished as every render (sonic_bin/tools/safe_render:
+-15 LUFS, a limiter at -1 dBFS), so the clips sit at one level on the phone.
 
 Likes and dislikes count exactly like the + and - keys; skips (0) count for nothing. The breeder
 picks the inbox up within a second, or at its next start.
@@ -32,29 +33,28 @@ import tempfile
 import time
 from pathlib import Path
 
-from .population import EVO, Population
+from ..config import ROOT
+from .population import Population
 from .review import drop_in
 
-CLIP_S = 20.0
-LEAD_S = 8.0           # seconds of the climb before the fullest section arrives
-SEARCH_S = 60.0        # how far into a turn to look for it
+EVO = ROOT / "evo" / "styles" / "ambient"     # the population the clips come from (config.toml [nursery] root)
+CLIP_S = 25.0          # a clip (20-30 s)
+SKIP_S = 10.0          # the opening fade-in: never in a clip
+SEARCH_S = 55.0        # how far into a turn to look for its fullest moment
 
 
-def window(r, g) -> float:
-    """Where the clip starts (s): LEAD_S before the first entry of the section with the most
-    layers sounding, kept inside the render. 0 for organisms without a form."""
-    secs = (g.get("form") or {}).get("sections") or []
-    if len(secs) < 2:
-        return 0.0
-    n_layers = len(g["layer"])
-    best_t, best_n = 0.0, -1
-    for ev in r.events:
-        if len(ev) >= 3 and ev[1] == "section":
-            n = len(secs[int(ev[2]) % len(secs)].get("layers") or []) or n_layers
-            if n > best_n:
-                best_t, best_n = ev[0] / r.sr, n
-    total = len(r.audio) / r.sr
-    return max(0.0, min(best_t - LEAD_S, total - CLIP_S))
+def window(audio, sr: int) -> float:
+    """Where the clip starts (s): the loudest CLIP_S window after SKIP_S (1 s steps)."""
+    import numpy as np
+    x = np.asarray(audio, np.float64)
+    e = (x ** 2).mean(axis=1) if x.ndim == 2 else x ** 2
+    sec = np.add.reduceat(e, np.arange(0, len(e), sr)) if len(e) else np.zeros(0)
+    w = int(CLIP_S)
+    first, last = int(SKIP_S), len(sec) - w
+    if last <= first:
+        return max(0.0, len(e) / sr - CLIP_S)
+    sums = [sec[i:i + w].sum() for i in range(first, last + 1)]
+    return float(first + int(np.argmax(sums)))
 
 
 TARGET = 60           # unrated clips the page should hold
@@ -72,7 +72,7 @@ def candidates(pop: Population, n: int, exclude=()) -> list:
             g = pop.genome(gid)
         except KeyError:
             continue
-        if any(layer["voice"] == "kick" for layer in g["layer"]):
+        if g.get("kind") == "ambient":                # the old chip genomes no longer play
             out.append((L.get("born", 0), gid, g))
     out.sort(key=lambda t: t[0], reverse=True)
     return out[:n]
@@ -81,26 +81,33 @@ def candidates(pop: Population, n: int, exclude=()) -> list:
 def make(out: Path, n: int = 60, only: list | None = None, exclude=(), write_list: bool = True, root: Path = EVO) -> list:
     from ..config import defaults
     from ..engine.piece import PieceInstance
-    from ..tools.offline import render, write_wav
+    from ..tools.offline import render
+    from ..tools.safe_render import write as safe_write
     from . import genome as G
     from .organism import build_module
     pop = Population(root)
     (out / "clips").mkdir(parents=True, exist_ok=True)
     items = []
     chosen = [(0, gid, pop.genome(gid)) for gid in only] if only else candidates(pop, n, exclude)
+    cfg = defaults()
     for _, gid, g in chosen:
         v = G.validate(g)[0]
-        r = render(PieceInstance(build_module(v), None, 48000, defaults()["safety"]), SEARCH_S, capture_pre=False)
-        t0 = window(r, v)
+        r = render(PieceInstance(build_module(v), None, 48000, cfg["safety"]), SEARCH_S, capture_pre=False,
+                   cfg=cfg, depth=True)
+        t0 = window(r.audio, r.sr)
         a, b = int(t0 * r.sr), int((t0 + CLIP_S) * r.sr)
-        r.audio = r.audio[a:b]
         wav = Path(tempfile.gettempdir()) / f"{gid}.wav"
-        write_wav(wav, r)
+        try:
+            safe_write(wav, r.audio[a:b], r.sr)             # -15 LUFS, limiter, checked (raises if it fails)
+        except Exception as ex:
+            print(f"{gid}: not clipped ({ex})", file=sys.stderr, flush=True)
+            continue
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(wav), "-b:a", "128k",
                         str(out / "clips" / f"{gid}.mp3")], check=True)
         wav.unlink()
-        items.append({"id": gid, "gen": pop.lineage.get(gid, {}).get("generation", 0), "bpm": round(v["bpm"]),
-                      "layers": len(v["layer"]), "from_s": round(t0, 1)})
+        t = v["tuning"]
+        items.append({"id": gid, "gen": pop.lineage.get(gid, {}).get("generation", 0),
+                      "key": f"{t['mode']} on {t['root_hz']:.0f} Hz", "from_s": round(t0, 1)})
         print(len(items), gid, f"from {t0:.1f} s", file=sys.stderr, flush=True)
     if write_list:
         (out / "clips.json").write_text(json.dumps(items))
@@ -211,7 +218,7 @@ def breed(n: int, limit_s: float = 600.0) -> int:
     cfg.update(FAST)
     ctx = mp.get_context("spawn")
     inq, outq = ctx.Queue(), ctx.Queue()
-    p = ctx.Process(target=main, args=(inq, outq, cfg, None), daemon=False)
+    p = ctx.Process(target=main, args=(inq, outq, cfg, str(EVO)), daemon=False)
     p.start()
     got, t0 = 0, time.time()
     while got < n and time.time() - t0 < limit_s:
@@ -277,9 +284,9 @@ def nursery() -> dict:
     from ..config import ROOT, load
     conf = load()
     C, N = conf.get("clips", {}), conf.get("nursery", {})
-    page, ratings = ROOT / C.get("page", "renders/clips-chip"), ROOT / C.get("ratings", "renders/clips-chip-ratings")
+    page, ratings = ROOT / C.get("page", "renders/clips-ambient"), ROOT / C.get("ratings", "renders/clips-ambient-ratings")
     ratings.mkdir(parents=True, exist_ok=True)
-    out = refill(page, ratings, ROOT / N.get("root", "evo/styles/chip"), breeds=False, target=int(C.get("target", 12)),
+    out = refill(page, ratings, ROOT / N.get("root", "evo/styles/ambient"), breeds=False, target=int(C.get("target", 12)),
                  grace_s=60.0 * float(C.get("grace_min", 2)))
     out.pop("publish_files", None)
     out.pop("overwrite_unread", None)

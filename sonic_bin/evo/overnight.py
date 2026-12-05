@@ -46,9 +46,9 @@ from .population import EVO, Population
 
 CHECK_S = 600.0
 CHECKPOINT_S = 3600.0
-MIN_NICHES = 4
+MIN_NICHES = 2            # of the four ambient niches (dark/bright x still/moving; the founders fill 3)
 MAX_FAMILY = 12
-MIN_DISTANCE = 0.5
+MIN_DISTANCE = 0.25       # mean pairwise distance on the s4 descriptor axes (the founders: 0.43)
 MIN_FREE_GB = 2.0          # the Mac itself needs room: never breed into a nearly full disk
 TEMP_S = 30.0              # how often the temperature is read (the nursery's pause)
 POLL_S = 5.0               # the longest wait for the breeder's news
@@ -61,15 +61,16 @@ def diversity(pop: Population) -> dict:
     liv = pop.state["living"]
     D = [np.array(d) for d in (pop.descriptor(g) for g in liv) if d is not None]
     dist = [float(np.linalg.norm(a - b)) for a, b in itertools.combinations(D, 2)]
-    voices = set()
+    keys = set()                              # how many different keys (mode on root) the living play in
     for g in liv:
         try:
-            voices.add(tuple(sorted({L.get("voice") for L in pop.genome(g).get("layer", [])})))
+            t = pop.genome(g).get("tuning", {})
+            keys.add((t.get("mode"), round(float(t.get("root_hz", 0)), 1)))
         except KeyError:
             pass
     fam = pop.family_counts()
     return {"living": len(liv), "niches": pop.niche_counts(), "families": fam,
-            "biggest_family": max(fam.values()) if fam else 0, "voice_mixes": len(voices),
+            "biggest_family": max(fam.values()) if fam else 0, "keys": len(keys),
             "distance": round(float(np.mean(dist)), 3) if dist else 0.0, "free_gb": round(free_gb(pop.root), 1)}
 
 
@@ -83,7 +84,7 @@ def second_writer(root, conf: dict) -> str | None:
     N = conf.get("nursery", {})
     if conf.get("nodes", {}).get("breeder", "local") != "pi":
         return None
-    if Path(root).expanduser().resolve() != (ROOT / N.get("root", "evo/styles/chip")).resolve():
+    if Path(root).expanduser().resolve() != (ROOT / N.get("root", "evo/styles/ambient")).resolve():
         return None
     pi = str(N.get("host", "")).split("@")[-1].split(".")[0]
     if socket.gethostname().split(".")[0] == pi:
@@ -178,7 +179,7 @@ def main(argv=None):
     ap.add_argument("--notify", action="store_true", help="ntfy on start, stop rule and crash ([nursery] ntfy_topic)")
     ap.add_argument("--workers", type=int, default=None, help="helpers (default 6, or [nursery] with --forever)")
     ap.add_argument("--duty", type=float, default=None, help="each helper's share of time (default 1, or [nursery])")
-    ap.add_argument("--root", default=None, help="population folder (default evo/, or [nursery]); a copy for trials")
+    ap.add_argument("--root", default=None, help="population folder (default [nursery] root, evo/styles/ambient); a copy for trials")
     ap.add_argument("--check-min", type=float, default=CHECK_S / 60, help="minutes between diversity checks")
     args = ap.parse_args(argv)
     conf = load()
@@ -186,7 +187,7 @@ def main(argv=None):
     workers = args.workers if args.workers is not None else int(N.get("workers", 2)) if forever else 6
     duty = args.duty if args.duty is not None else float(N.get("duty", 0.5)) if forever else 1.0
     root = (Path(args.root).expanduser() if args.root else
-            ROOT / Path(N.get("root", "evo/styles/chip")).expanduser() if forever else EVO)
+            ROOT / Path(N.get("root", "evo/styles/ambient")).expanduser())
     min_free = float(N.get("min_free_gb", 4.0)) if forever else MIN_FREE_GB
     cp_s = float(N.get("checkpoint_h", 24.0)) * 3600 if forever else CHECKPOINT_S
     topic = str(N.get("ntfy_topic", "")) if args.notify else ""

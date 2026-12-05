@@ -28,7 +28,7 @@ def render(style: str, seed: int, seconds: float):
     from sonic_bin.tools.offline import render as offline
     cfg = load()
     c = cfg.get("nodes", {})
-    m = build_group(dict(c["donors"]), style=style, chord_s=float(c.get("chord_s", 300.0)), seed=seed,
+    m = build_group(dict(c["donors"]), style=style, seed=seed, gains_db=c.get("gains_db"), styles=c.get("styles"),
                     candidates={r: [] for r in ROLES}, rate=0.0)
     inst = PieceInstance(m, seed, cfg["audio"]["samplerate"], cfg["safety"])
     t = time.perf_counter()

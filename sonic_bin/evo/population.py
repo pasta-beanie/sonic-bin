@@ -20,10 +20,8 @@ from pathlib import Path
 from ..config import ROOT
 from . import genome as G
 
-# which part of the four-node mode (sonic_bin/nodes) each voice plays; the kick is the pulse,
-# which every organism carries
-PART_OF_VOICE = {"bass": "bass", "drone": "harmony", "blip": "melody", "arp": "melody",
-                 "click": "texture", "noise": "texture", "train": "texture"}
+# the four components every ambient genome plays (sonic_bin/evo/genome.py)
+from .genome import COMPONENTS
 
 EVO = ROOT / "evo"
 FOUNDERS = EVO / "founders"
@@ -96,7 +94,6 @@ def disk_mb(root: Path = EVO) -> float:
 class Population:
     def __init__(self, root: Path = EVO, pop_max: int = 16):
         self.root = Path(root)
-        self._pulse: dict = {}       # gid -> has a kick/bass/arp layer (genomes never change under an id)
         self._parts: dict = {}       # gid -> the four-node parts it can play
         self.living_dir = self.root / "genomes"
         self.archive_dir = self.root / "archive"
@@ -248,16 +245,17 @@ class Population:
         return pre[-1] if pre else {}
 
     def descriptor(self, gid: str):
-        """Where an organism sits in 'sound space', from its latest Ears pre-listen (each axis ~0-1)."""
-        import math
+        """Where an organism sits in ambient sound space, from its latest s4 pre-listen (each axis
+        ~0-1): brightness, width, loudness range, noisiness, spectral change, loudness."""
         d = self.latest_prelisten(gid).get("descriptors")
         if not d:
             return None
-        lufs = d.get("lufs") or -60
-        cen = d.get("centroid") or 100
-        return [(lufs + 48) / 36, math.log2(max(cen, 50) / 50) / 8, min(1.0, (d.get("density") or 0) / 12),
-                d.get("silence") or 0, min(1.0, (d.get("flatness") or 0) * 3), min(1.0, (d.get("width") or 0) * 2),
-                d.get("repetition") or 0]
+        import math
+        cen = d.get("brightness_hz") or d.get("centroid") or 100
+        lra = d.get("lra_lu")
+        return [math.log2(max(cen, 50) / 50) / 7, min(1.0, (d.get("width") or 0) * 1.6),
+                min(1.0, (lra if lra is not None else 0) / 15), min(1.0, (d.get("noisiness", d.get("flatness")) or 0) * 3),
+                min(1.0, (d.get("spectral_change") or 0) / 0.15), ((d.get("lufs") or -60) + 42) / 30]
 
     def shared_fitness(self, gid: str, among=None) -> float:
         """Fitness divided by how crowded its niche is, so distinct-sounding organisms survive."""
@@ -336,31 +334,20 @@ class Population:
         if gid in self.lineage or self.revive(gid):
             self.lineage[gid]["bookmarked"] = True
 
-    # --- niches (light quality-diversity, plan 2 December step 4) --------------------------------
-    NICHE_SILENCE = 0.4         # silence ratio below this = sustained, above = percussive
-    NICHE_DENSITY = 5.0         # onsets per second below this = sparse, above = dense
-    NICHES = ("sustained sparse", "sustained dense", "percussive sparse", "percussive dense", "pulse")
-    PULSE_VOICES = ("bass", "arp")      # the melodic chip style; a kick alone is every organism's backbone
+    # --- niches (light quality-diversity; s4, 5 Dec: ambient axes) --------------------------------
+    NICHE_BRIGHT_HZ = 400.0     # median brightness under this = dark, over = bright
+    NICHE_MOVING_LU = 5.0       # short-term loudness range under this = still, over = moving (it swells)
+    NICHES = ("dark still", "dark moving", "bright still", "bright moving")
 
     def niche(self, gid: str, genome: dict | None = None) -> str | None:
-        """Which aesthetic niche an organism lives in: 'pulse' if it has a bass or arp (the
-        chip style, a niche of its own), otherwise one of four from its latest Ears pre-listen."""
-        if gid not in self._pulse:
-            try:
-                g = genome or self.genome(gid)
-                self._pulse[gid] = any(L.get("voice") in self.PULSE_VOICES for L in g.get("layer", []))
-            except KeyError:
-                return self._listened_niche(gid)            # no genome on disk (yet): not cached
-        if self._pulse[gid]:
-            return "pulse"
-        return self._listened_niche(gid)
-
-    def _listened_niche(self, gid: str) -> str | None:
+        """Which of four ambient niches an organism lives in, from its latest pre-listen: dark or
+        bright (where its brightness sits), still or moving (how far its loudness swells)."""
         d = self.latest_prelisten(gid).get("descriptors")
         if not d:
             return None
-        texture = "sustained" if (d.get("silence") or 0) < self.NICHE_SILENCE else "percussive"
-        return f"{texture} {'sparse' if (d.get('density') or 0) < self.NICHE_DENSITY else 'dense'}"
+        cen = d.get("brightness_hz") or d.get("centroid") or 0
+        lra = d.get("lra_lu") or 0
+        return f"{'dark' if cen < self.NICHE_BRIGHT_HZ else 'bright'} {'moving' if lra >= self.NICHE_MOVING_LU else 'still'}"
 
     def niche_counts(self) -> dict:
         out = {}
@@ -383,14 +370,13 @@ class Population:
     PART_KEEP = 3               # the living keep at least this many players of each part (4 December)
 
     def parts(self, gid: str) -> set:
-        """The four-node parts (bass, harmony, melody, texture) this organism has layers for."""
+        """The four-node parts this organism can play: all four for an ambient genome."""
         if gid not in self._parts:
             try:
                 g = self.genome(gid)
             except KeyError:
                 return set()                                # no genome on disk (yet): not cached
-            self._parts[gid] = {PART_OF_VOICE[L.get("voice")] for L in g.get("layer", [])
-                                if L.get("voice") in PART_OF_VOICE}
+            self._parts[gid] = set(COMPONENTS) if g.get("kind") == G.KIND else set()
         return self._parts[gid]
 
     def last_of_a_part(self) -> set:

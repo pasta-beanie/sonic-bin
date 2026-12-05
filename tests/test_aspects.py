@@ -6,6 +6,9 @@ import numpy as np
 
 from sonic_bin.ears import aspects as A
 from sonic_bin.ears.features import analyse
+from sonic_bin.evo import fitness as Fi
+
+from tests import s4_signals as S
 
 SR = 48000
 
@@ -73,7 +76,7 @@ class Beat(unittest.TestCase):
 
 class Report(unittest.TestCase):
     def test_all_aspects_and_lines(self):
-        x = clicks(np.arange(0.2, 12, 0.4), 12) + 0.05 * np.random.default_rng(3).standard_normal((12 * SR, 2)).astype(np.float32)
+        x = clicks(np.arange(0.2, 12, 0.4), 12) * 0.3 + S.pad(12, period=6.0)
         R = A.aspects(analyse(x, SR), 12, [], x, SR)
         self.assertEqual(set(R), set(A.ORDER))
         self.assertEqual(R["health"]["score"], 1.0)
@@ -100,6 +103,51 @@ class Audibility(unittest.TestCase):
             got[clip] = A.audibility(cap.events, cap.audio, cap.sr, st)[0]
         self.assertGreater(got["B"], 0.9)
         self.assertLess(got["D"], 0.5)
+
+
+class S4(unittest.TestCase):
+    """The s4 critic (sonic_bin/evo/fitness.py) on known signals: what Ears' aspects report."""
+    @staticmethod
+    def judge(x):
+        return Fi.score(analyse(x.astype(np.float32), SR))
+
+    def test_mono_low_end_under_a_wide_top_has_space_and_inverted_bass_loses_it(self):
+        t, n = S.t_(20), int(20 * SR)
+        low = 0.1 * np.sin(2 * np.pi * 80 * t)
+        wide = np.column_stack([0.3 * S.band_noise(20, 1500, 2500, 1), 0.3 * S.band_noise(20, 1500, 2500, 2)])
+        good = self.judge(wide + np.column_stack([low, low]))
+        bad = self.judge(wide + np.column_stack([low, -low]))
+        self.assertGreater(good["metrics"]["low_correlation"], 0.9)
+        self.assertGreater(good["metrics"]["width"], 0.4)
+        self.assertLess(bad["metrics"]["low_correlation"], -0.8)
+        self.assertLess(bad["components"]["space"], good["components"]["space"] - 0.3)
+        self.assertEqual(n, len(t))
+
+    def test_a_swelling_pad_swells_and_a_static_sine_is_frozen(self):
+        p = self.judge(S.pad(60, swell_db=10.0))
+        self.assertEqual(p["gate"], 1.0, p["notes"])
+        self.assertGreater(p["components"]["swell"], 0.8)
+        self.assertLess(p["metrics"]["max_jump_db"], 2.0)
+        s = 0.2 * np.sin(2 * np.pi * 220 * S.t_(60))
+        q = self.judge(np.column_stack([s, s]))
+        self.assertEqual(q["gate"], 0.0)
+        self.assertTrue(any("frozen" in n for n in q["notes"]), q["notes"])
+
+    def test_air_over_10k_fails_health(self):
+        x = S.pad(60) + 0.05 * S.band_noise(60, 11000, 20000, 9)[:, None]
+        r = self.judge(x)
+        self.assertGreater(r["metrics"]["air10k_share"], 0.035)
+        self.assertEqual(r["gate"], 0.0)
+        R = A.aspects(analyse(x.astype(np.float32), SR), 60, [], x, SR)
+        self.assertEqual(R["health"]["score"], 0.0)
+
+    def test_a_click_track_is_not_calm_and_sparse_bells_are(self):
+        c = S.clicks(60, 120)
+        b = S.bells(60) + 0.02 * np.sin(2 * np.pi * 110 * S.t_(60))
+        clicks_ = self.judge(np.column_stack([c, c]))["components"]["calm"]
+        bells = self.judge(np.column_stack([b, 0.9 * b]))["components"]["calm"]
+        self.assertLess(clicks_, 0.45)
+        self.assertGreater(bells, 0.85)
 
 
 if __name__ == "__main__":

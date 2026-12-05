@@ -34,6 +34,14 @@ METRICS = [
     (("stereo", "correlation"), "L/R correlation", "", "abs", 0.15, "more mono-like", "less mono-like"),
     (("silence", "ratio"), "silence", "", "abs", 0.05, "more silence", "less silence"),
     (("structure", "repetition"), "repetition", "", "abs", 0.05, "more repetitive", "more varied"),
+    (("loudness", "lra_lu"), "loudness range", "LU", "abs", 1.5, "breathes more", "steadier"),
+    (("loudness", "swell_lu"), "slow swell", "LU", "abs", 1.5, "swells more", "swells less"),
+    (("loudness", "max_jump_db"), "biggest level jumps", "dB", "abs", 3.0, "jumpier", "smoother"),
+    (("spectrum", "timbral_motion_oct"), "timbral motion", "oct", "abs", 0.3, "travels further", "stays put more"),
+    (("stereo", "low_correlation"), "low-end correlation", "", "abs", 0.15, "more mono-solid below 180 Hz",
+     "looser below 180 Hz"),
+    (("spectrum", "sub25_share"), "energy under 25 Hz", "", "abs", 0.005, "more rumble", "less rumble"),
+    (("spectrum", "air10k_share"), "energy over 10 kHz", "", "abs", 0.01, "more air/hiss", "less air/hiss"),
 ]
 BANDS = ("sub", "low", "mid", "high", "ultra")
 

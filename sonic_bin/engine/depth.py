@@ -30,12 +30,16 @@ DEFAULTS = {
                                 #   or (left, right) beats: an asymmetric echo
     "delay_pingpong": True,     # the echoes cross sides on each repeat
     "delay_to_reverb": 0.0,     # > 0: the echoes also go on into the reverb (echo then room, in series)
-    "reverb_hpf_hz": 0.0,       # > 0: the reverb's input is high-passed here (no sub mud in the tail)
+    "reverb_hpf_hz": 0.0,       # > 0: the reverb's and the echo's inputs are high-passed here (no mud in the
+                                # tail; and the low end stays the dry, mono one: Ears s4, 5 Dec)
     "delay_feedback": 0.4,
     "reverb_seconds": 3.0,      # decay time (T60)
     "delay_db": 0.0,            # return levels
     "reverb_db": 0.0,
 }
+
+
+MONO_BELOW_HZ = 150.0       # with reverb_hpf_hz set: the wet return is mono below this
 
 
 def signal_sosfilt(sos, x, zi):
@@ -66,16 +70,23 @@ class Depth:
         self._base = (dict(c), {k: dict(v) for k, v in self.sends.items()})
         self._space_over = {}                     # a style's space (set_space): none
         self.hpf = None                           # the reverb input's high-pass (reverb_hpf_hz), and its state
+        self.dhpf = None                          # ... and the echo input's
+        self.mono_lo = None                       # with them: the wet return folded to mono below MONO_BELOW_HZ
         self._hpf_set(float(c.get("reverb_hpf_hz", 0.0)))
 
     def _hpf_set(self, hz: float) -> None:
         from scipy import signal
         if hz <= 0:
-            self.hpf = None
+            self.hpf = self.dhpf = None
         elif self.hpf is None or self.hpf[0] != hz:
             sos = signal.butter(2, hz, btype="high", fs=self.sr, output="sos")
             zi = self.hpf[2] if self.hpf is not None else np.zeros((sos.shape[0], 2, 2))
-            self.hpf = (hz, sos, zi)
+            dzi = self.dhpf[2] if self.dhpf is not None else np.zeros((sos.shape[0], 2, 2))
+            self.hpf, self.dhpf = (hz, sos, zi), (hz, sos, dzi)
+        if hz > 0 and self.mono_lo is None:
+            hp = signal.butter(2, MONO_BELOW_HZ, btype="high", fs=self.sr, output="sos")
+            sos = np.vstack([hp, hp])               # Linkwitz-Riley: never above unity, unlike x - lowpass(x)
+            self.mono_lo = (sos, np.zeros((sos.shape[0], 2, 1)))
 
     def set_space(self, over: dict) -> None:
         """A style's room (sonic_bin/styles/base.py Space): these DEFAULTS keys over the configured
@@ -144,6 +155,11 @@ class Depth:
         if r:
             rs += r * dry
         dw, rw = self.dwet[:n], self.rwet[:n]
+        if self.dhpf is not None:
+            hz, sos, zi = self.dhpf
+            y, zi = signal_sosfilt(sos, ds, zi)
+            self.dhpf = (hz, sos, zi)
+            ds[:] = y
         dw[:] = ds
         self.delay.process(dw)                     # adds the echoes to its input in place
         dw -= ds                                   # ... so this leaves the echoes alone
@@ -158,6 +174,14 @@ class Depth:
         self.reverb.process(rs, rw)
         dw *= db(self.cfg["delay_db"])
         dw += rw * db(self.cfg["reverb_db"])
+        if self.mono_lo is not None and self.hpf is not None:   # the room's low end: mono, as the dry low end
+            sos, zi = self.mono_lo
+            side = 0.5 * (dw[:, 0] - dw[:, 1])     # the side only, high-passed: the mid is untouched
+            hi, zi = signal_sosfilt(sos, side[:, None], zi)
+            self.mono_lo = (sos, zi)
+            d = hi[:, 0] - side
+            dw[:, 0] += d
+            dw[:, 1] -= d
         if cut is not None:
             dw *= cut[:, None]
         return dw

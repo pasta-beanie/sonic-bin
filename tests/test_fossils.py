@@ -17,7 +17,7 @@ from sonic_bin.evo.breeder import _handle, accept_child, make_child
 from sonic_bin.evo.population import Population, history
 
 REAL = ROOT / "evo"                                   # evolve mode's record: 4,470 entries on 4 December
-FOUNDER = ROOT / "evo" / "founders" / "chip.toml"
+FOUNDER = ROOT / "evo" / "founders" / "moss.toml"
 
 
 def old_walk(lineage: dict, gid: str) -> set:

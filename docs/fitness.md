@@ -1,55 +1,55 @@
-# Fitness: what "alive" means here
+# Fitness: what a good soundscape is here (scoring version s4, 5 December 2026)
 
-Every offspring is pre-listened offline for 40 s through the same engine and analysed with Ears before it may play live. A disturbance is forced at 15 s. Organisms with a form are listened to for one whole pass of it (up to 90 s). Scoring version **s3** (2 December 2026). The score is between 0 and 1:
+Every offspring is pre-listened offline for **70 s** through the same engine, with the room (depth) on, and analysed with Ears. The first 3 s (the fade-in) are skipped. The critic is `sonic_bin/evo/fitness.py`. Its earlier versions (s1–s3), which judged the chip instrument's homeostasis, recovery and form, are at git tag `before-retire-chip`. The score is between 0 and 1:
 
 ```
-total = gate × (0.25·sound + 0.20·form + 0.15·homeostasis + 0.15·novelty + 0.15·structure + 0.10·recovery)
+total = gate × (0.25·warmth + 0.25·swell + 0.20·drift + 0.15·space + 0.10·calm + 0.05·cohesion)
 ```
+
+Each dimension is built from "bands": 1 inside a range, falling along a raised cosine to 0 at a set distance outside it (`_band`). The ranges come from the liked ambient tracks in `media/liked-songs` (the "ref" values below).
 
 ## The gate (health)
 
 The score is 0, and the organism is rejected, if the output:
-- contains invalid numbers, or triggers a safety mute
-- is louder than −12 LUFS or quieter than −48 LUFS
-- is more than 90% silence
+- contains invalid numbers, triggers the safety mute, or peaks above −1 dBFS
+- is quieter than −42 LUFS or louder than −12 LUFS
+- is more than 35% silence (75% for an accents part judged alone)
+- has more than 1.5% of its energy under 25 Hz (rumble) or more than 3.5% over 10 kHz (hiss)
+- is frozen: loudness range under 0.5 LU **and** timbral motion under 0.15 octaves
 
-Offspring scoring below `min_fitness` (0.3) are also rejected. Rejected genomes are archived with the reason, never deleted.
+Offspring scoring below `min_fitness` are also rejected. Rejected genomes are archived with the reason, never deleted.
 
-## Homeostasis: "within bounds most of the time, but not all the time"
+## The six dimensions
 
-This is the share of time (after 8 s) that each regulated sensor spends inside its target band, measured against the target the organism was pursuing at that moment: its own target moved by section retargets and slow drift (s3; s2 compared against the base target, so following its own form counted as failure). The best score is 75%, falling to 0 at 25% and to 0.5 at 100%. Never leaving its bands means the organism is effectively frozen. Never reaching them means the self-regulation has failed.
+| dimension | weight | what it rewards | measured from |
+|---|---|---|---|
+| warmth | 0.25 | a warm, round middle | brightness 150–900 Hz (ref 265); 45–90% of the energy in 60 Hz–2 kHz, with penalties if more than 55% is under 60 Hz or more than 30% over 2 kHz; tone rather than noise (flatness ≤ 0.15, 0 by 0.40) |
+| swell | 0.25 | slow breathing in loudness, without jolts | loudness range 4–14 LU (ref 7.6); the slow (18 s) loudness curve moving 3.5–15 LU; × smoothness from the largest frame-to-frame jump |
+| drift | 0.20 | the colour keeps slowly changing | timbral motion 1.2–4.0 octaves (ref 2.0; 0 at 0.15 and 6.5); spectral flux 0.04–0.14 (ref 0.08) |
+| space | 0.15 | wide on top, mono underneath | width 0.18–0.55 (ref 0.23); the bass under 180 Hz correlated L–R ≥ 0.80 (penalised under 0.40) |
+| calm | 0.10 | no beat, few hard starts | 0.05–1.5 onsets/s (ref 0.6; 0 above 4); beat strength ≤ 0.12; crest factor 12–22 dB |
+| cohesion | 0.05 | it holds together | repetition 0.65–0.92 (ref 0.79) |
 
-## Novelty: "without collapsing into noise or freezing into repetition"
+**Parts judged alone** (`evaluate(genome, role=...)`) use their own ranges: the drone mostly under 250 Hz, narrow (width ≤ 0.20) and with almost no onsets; the pad 150 Hz–2 kHz, width 0.25–0.60; the texture 400 Hz–8 kHz, wide (0.30–0.75) and with almost nothing under 100 Hz; accents 0.08–0.8 onsets/s, no beat, long tails.
 
-This is half Ears' *repetition* score, best at 0.8, and half the mean of the *novelty* sensor, best between 0.1 and 0.45. The result is scaled down when the sound becomes noise (spectral flatness above 0.3).
+## Checked against listening
 
-## Structure: "self-similarity at several timescales"
+`python -m sonic_bin.evo.reference score` scores 14 reference clips: windows of the two liked tracks, the granulator piece, three founders (all labelled liked), and five synthetic negatives (a frozen sine, hiss, an out-of-phase sub, a 140 bpm click pulse, a pad that drops to silence). The check passes when every negative is gated out or scores under 0.35, liked clips outscore disliked ones in at least 90% of pairs, and no dimension is 1.00 for every liked clip.
 
-Ears' self-similarity is checked at three timescales, under 2 s, 2–8 s, and from 8 s up to half the capture. A timescale counts if repetition there stands clearly above the background (by 0.2). That part is worth 70%. The other 30% is for having between 1 and 8 big changes per minute.
+**s4: PASS** (`evo/reference/reports/s4.md`). All five negatives are gated out. Liked clips outscore disliked ones in 94% of 45 pairs. No dimension saturates. One known disagreement: the first window of the second liked track is gated for hiss (4.4% of its energy over 10 kHz, over the 3.5% limit). The limit was kept: safe_render applies an even stricter one (3%) to every clip.
 
-## Recovery: "recovery from disturbances"
+Known leniency: the ten founders score 0.66–1.00, and calm and cohesion are 1.00 for most of them. So selection mostly works through warmth, swell, drift and space.
 
-For each disturbance (one forced, plus the genome's own): after the tension **peak**, did tension fall to settled (≤ 0.2) and **stay there for 2 s** within 25 s, and how fast? (s3. s2 timed from the disturbance itself and accepted any passing dip, so a slowly building disturbance or a flickering organism looked instantly recovered.) A disturbance that barely moves the organism scores a neutral 0.6. Pieces without self-regulation get 0.3.
+Every pre-listen records its scoring version. After a rule change, `rescore_living` in `evo/breeder.py` pre-listens the living population again; selection always reads each organism's latest pre-listen.
 
-## Sound: "does it sound alive?" (weight 0.25, scoring version s3)
-
-A fitness rule is a compositional opinion, so it is checked against listening before it counts. The reference set in `evo/reference/` holds 14 clips across five aesthetics (sparse clicks, sustained tones, dense noise, clear pulse, slow transformation), labelled like / dislike / neither by listening. `python -m sonic_bin.evo.reference score` reports how often liked clips outscore disliked ones, and whether any aesthetic is penalised as a whole.
-
-- **s1** (spectral spread, loudness range, first-vs-last development): 67 % agreement. It penalised sparse and sub-heavy music, scoring the liked *primes* lowest of all.
-- **s2**: **timbral motion**, how far the brightness moves over the listen (spectral centroid, 10th–90th percentile, in octaves; silence counts as dark). 86 % agreement, no penalty on sparse clicks. Known weakness: sustained tones with a deliberately fixed timbre score low, so this opinion carries only a modest weight.
-- **s3** (now): the same measure without the ceiling. s2 gave 1.0 from 5 octaves, and by 2 December all 16 living organisms scored 1.00, so it no longer selected. s3 reaches 1.0 only at 8.5 octaves, along a gentle curve (exponent 0.6). Same order as s2, so the same 86 % agreement. Sustained tones keep about half the score of the best-treated aesthetic, as under s2 (`evo/reference/reports/s3.md`).
-
-Weights: form 0.20, sound 0.25, novelty 0.15, structure 0.15, homeostasis 0.15, recovery 0.10. Every pre-listen records its scoring version. After a rule change, `rescore_living` in `evo/breeder.py` pre-listens the living population again; selection always reads each organism's latest pre-listen.
-
-**The quick listen** (6–8 s) only rejects unhealthy output. Music is judged on the full listen, so slow openings get a fair hearing.
+**The quick listen** (10 s) only rejects unhealthy output. Music is judged on the full listen, so slow openings get a fair hearing.
 
 ## Selection
 
 These shape which organisms breed, which survive, and which you hear:
 - **Votes:** `+` adds 0.15 and `−` subtracts 0.25. A dislike weighs more than a like.
-- **Live reports:** after each live turn, the organism's tension and health are blended in at 40%.
 - **Health:** an unhealthy organism (dropouts, safety mute or a crash live) scores 0.
-- **Breeding:** parents are picked by tournaments on *shared* fitness, which is fitness divided by how crowded the organism's region of "sound space" is (see `JOURNAL.md`, experiment 2). This keeps several lineages alive.
+- **Breeding:** parents are picked by tournaments on *shared* fitness, which is fitness divided by how crowded the organism's region of "sound space" is (population niches: dark/bright at 400 Hz × still/moving at 5 LU loudness range). This keeps several lineages alive.
 - **The elite:** the best living genome, the one playing and every bookmark are never retired.
 - **Live playback:** organisms are chosen in proportion to fitness squared, and new offspring get a turn.
 

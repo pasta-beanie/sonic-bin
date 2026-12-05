@@ -38,7 +38,7 @@ from .tree import nursery_node, nursery_tree
 PAGE_HTML = ROOT / "deploy" / "clip_page.html"
 NURSERY_HTML = ROOT / "deploy" / "nursery_page.html"
 CHUNK = 256 * 1024                             # the most of the log one answer reads at a time
-ID = re.compile(r"[a-z]\d{5}")                 # g00001 (evolve mode), c00001 (chip)
+ID = re.compile(r"[a-z][a-z0-9_]{1,23}")      # a00001 (ambient offspring), nebula (a founder); g/c ids of old
 
 
 def lan_address() -> str:
@@ -306,8 +306,8 @@ def main() -> int:
         print("no home network address yet: trying again later")
         return 1
     port, grace = int(C.get("port", 8770)), float(C.get("grace_min", 2))
-    ratings, root = ROOT / C.get("ratings", "renders/clips-chip-ratings"), ROOT / load()["nursery"]["root"]
-    srv = serve(ROOT / C.get("page", "renders/clips-chip"), ratings, host, port, root=root, grace_min=grace)
+    ratings, root = ROOT / C.get("ratings", "renders/clips-ambient-ratings"), ROOT / load()["nursery"]["root"]
+    srv = serve(ROOT / C.get("page", "renders/clips-ambient"), ratings, host, port, root=root, grace_min=grace)
     threading.Thread(target=hand_over, args=(ratings, root, 60.0 * grace, threading.Event()), daemon=True).start()
     print(f"the clip page: http://{host}:{port}/", flush=True)
     srv.serve_forever()

@@ -1,13 +1,14 @@
 """OSC out, latency-compensated.
 
 The default is a small fixed contract for TouchDesigner, all on osc.port (7000), at most 30
-messages a second per address (docs/td_quickstart.md, "four bands around a central beat"):
-  /sb/node/bass /sb/node/harmony /sb/node/melody /sb/node/texture   each node's level (0 while it rests),
-                                read from the layer meter as the step is heard
-  /sb/node/<role>/energy        its energy reserve, once a bar
-  /sb/pulse/beat  1  on every beat              /sb/pulse/bar  1  on every bar
-  /sb/chord/change  1  when the chord moves     /sb/score  the melodic score, once a bar
-  /sb/style  "idm" | "ambient" | "chip"  (a string: when it changes, and every few seconds)
+messages a second per address (docs/td_quickstart.md, "four layers of a soundscape"):
+  /sb/node/drone /sb/node/pad /sb/node/texture /sb/node/accents   each component's level, 0-1
+                                (-60 dBFS -> 0, 0 dBFS -> 1; 0 while it waits to come in), from the layer meter
+  /sb/node/<role>/swell         where its slow swell is, 0-1, once a bar (4 s)
+  /sb/swell                     the four swells together, 0-1, once a bar
+  /sb/accent  velocity 0-1      on every accent note (the foreground: bells, plucks)
+  /sb/chord/change  1  when the chord moves
+  /sb/style  "ambient" | "deep_space" | "organic_rain" | "dark_void"  (when it changes, and every few seconds)
 Everything below is sent only with --osc-verbose (config osc.verbose); in-process listeners
 (the habitat page, Ears) always get it.
 
@@ -102,6 +103,7 @@ class EventPump(threading.Thread):
         self.raw_listeners: list = []      # callables(event) for every drained engine event (Ears)
         self._sb_last: dict = {}           # /sb/ address -> when it was last sent (30/s cap)
         self.nodes_mode = False            # the four-node group is playing (it sends its style)
+        self.node_slots: dict = {}         # component -> its layer indices (from the group's "nodestep")
         self.style = None                  # its style, repeated for a TD patch opened later
 
     # --- timing ---------------------------------------------------------------------
@@ -146,6 +148,8 @@ class EventPump(threading.Thread):
                         self._push(t, ("raw", "/sonicbin/chop/rmsL", [rl]))
                         self._push(t, ("raw", "/sonicbin/chop/rmsR", [rr]))
                         self._push(t, ("raw", "/sonicbin/chop/peak", [pk]))
+                if self.nodes_mode and self.node_slots:
+                    self._node_levels()
                 next_level += self.level_period
                 if next_level < now:
                     next_level = now + self.level_period
@@ -196,24 +200,14 @@ class EventPump(threading.Thread):
         ev = item[1]
         kind = ev[1]
         mirror = self.osc is not None and self.osc.mirror
-        if kind == "nodestep":                          # each node's layers (none while it rests)
-            self.nodes_mode = True
-            m = getattr(self.engine, "layer_meter", None)
-            for r, idx in ev[2].items():
-                e = sum(float(m.level[i]) for i in idx) if m is not None and idx else 0.0
-                v = (10.0 * math.log10(e) + 60.0) / 60.0 if e > 0 else 0.0     # -60 dBFS -> 0, 0 dBFS -> 1
-                self._sb(f"/sb/node/{r}", round(min(1.0, max(0.0, v)), 3))
-            if ev[3]:
-                self._sb("/sb/pulse/beat", 1)
-            if ev[4]:
-                self._sb("/sb/pulse/bar", 1)
+        if kind == "nodestep":                          # each node's layers (none while it waits)
+            self.nodes_mode, self.node_slots = True, dict(ev[2])
             return
-        if kind == "nodes":                             # once a bar: (share, energy, state, id) per node
+        if kind == "nodes":                             # once a bar: (level_db, swell, state, id) per node
             for r, row in ev[2].items():
-                self._sb(f"/sb/node/{r}/energy", float(row[1]))
-            return
-        if kind == "score":
-            self._sb("/sb/score", min(1.0, max(0.0, float(ev[2]))))
+                self._sb(f"/sb/node/{r}/swell", min(1.0, max(0.0, float(row[1]))))
+            if len(ev) > 3:
+                self._sb("/sb/swell", min(1.0, max(0.0, float(ev[3]))))
             return
         if kind == "style":                             # only the group sends these
             self.nodes_mode, self.style = True, str(ev[2])
@@ -224,6 +218,8 @@ class EventPump(threading.Thread):
             return
         if kind == "onset":
             layer, vel = int(ev[2]), float(ev[3])
+            if self.nodes_mode and layer in self.node_slots.get("accents", ()):
+                self._sb("/sb/accent", round(min(1.0, max(0.0, vel)), 3))
             self._send("/sonicbin/onset", [layer, vel])
             if mirror:
                 self._send(f"/sonicbin/chop/onset{layer}", [vel])
@@ -283,6 +279,16 @@ class EventPump(threading.Thread):
             self._last_freq.clear()
             self._last_bits = None
             self._send("/sonicbin/piece", self.state["piece"])
+
+    def _node_levels(self):
+        """Each component's level from the layer meter (live: as the audio is made, ~a block ahead of the speakers)."""
+        m = getattr(self.engine, "layer_meter", None)
+        if m is None:
+            return
+        for r, idx in self.node_slots.items():
+            e = sum(float(m.level[i]) for i in idx) if idx else 0.0
+            v = (10.0 * math.log10(e) + 60.0) / 60.0 if e > 0 else 0.0     # -60 dBFS -> 0, 0 dBFS -> 1
+            self._sb(f"/sb/node/{r}", round(min(1.0, max(0.0, v)), 3))
 
     def _resend_state(self, now):
         """Repeat piece / section / bits every few seconds so a TouchDesigner

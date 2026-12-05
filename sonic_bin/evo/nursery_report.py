@@ -20,7 +20,6 @@ from .population import Population, history
 
 DAY_S = 24 * 3600
 DIGEST = ROOT / "logs" / "nursery-digest.log"
-PARTS = ("bass", "harmony", "melody", "texture")
 
 
 def _log_day(log: Path, since: float) -> dict:
@@ -55,7 +54,7 @@ def _log_day(log: Path, since: float) -> dict:
 
 def _clips(conf: dict) -> tuple:
     C = conf.get("clips", {})
-    page, ratings = ROOT / C.get("page", "renders/clips-chip"), ROOT / C.get("ratings", "renders/clips-chip-ratings")
+    page, ratings = ROOT / C.get("page", "renders/clips-ambient"), ROOT / C.get("ratings", "renders/clips-ambient-ratings")
     try:
         ids = [c["id"] for c in json.loads((page / "clips.json").read_text())]
     except (OSError, ValueError, KeyError, TypeError):
@@ -67,7 +66,7 @@ def _clips(conf: dict) -> tuple:
 
 def report(root: Path | None = None, log: Path | None = None, now: float | None = None) -> str:
     conf = load()
-    root = root or ROOT / conf.get("nursery", {}).get("root", "evo/styles/chip")
+    root = root or ROOT / conf.get("nursery", {}).get("root", "evo/styles/ambient")
     log = log or ROOT / "logs" / "overnight.log"
     now = time.time() if now is None else now
     since = now - DAY_S
@@ -81,7 +80,6 @@ def report(root: Path | None = None, log: Path | None = None, now: float | None 
     voted = {gid for gid, _ in votes}                       # once per organism, as the taste model counts:
     yours = len({gid for gid, f in votes if f.get("by") in (None, "user")})   # five + presses are one vote
     d = diversity(pop)
-    parts = {p: sum(1 for g in pop.state["living"] if p in pop.parts(g)) for p in PARTS}
     taste = pop.state.get("taste") or {}
     acc = taste.get("loo_accuracy")
     waiting, link = _clips(conf)
@@ -90,7 +88,7 @@ def report(root: Path | None = None, log: Path | None = None, now: float | None 
            (f", {day['pauses']} heat pause{'s' if day['pauses'] != 1 else ''}" if day["pauses"] else ", no pauses")
     lines = [
         f"{len(born)} born, {rejected} rejected (last 24 h)",
-        f"living {d['living']}: " + " · ".join(f"{p} {parts[p]}" for p in PARTS),
+        f"living {d['living']}: {d['keys']} keys · biggest family {d['biggest_family']}",
         f"niches {len(d['niches'])} of {len(Population.NICHES)} · sound distance {d['distance']:.2f}",
         f"taste: {len(voted)} voted on ({yours} by you)"
         + (f" · model right {acc:.0%}" if acc is not None else "") + f" · {taste.get('votes', 0)} in all",

@@ -1,16 +1,17 @@
-"""The styles the four-node group can play (sonic_bin/styles/base.py says what a style is).
+"""The ambient worlds the four components can play in (sonic_bin/styles/base.py says what one is).
 
-Every module in this package that defines STYLE is registered under STYLE.name. Order: ORDER
-first (the habitat's Y key moves through config.toml [nodes] styles_on in that order), then the rest.
+Every module in this package that defines STYLE is registered under STYLE.name. Order: ORDER first
+(the habitat's Y key moves through config.toml [nodes] styles_on in that order), then the rest.
+(chip, idm and ambient_v0 retired 5 Dec: git tag before-retire-chip.)
 """
 from __future__ import annotations
 
 import importlib
 import pkgutil
 
-from .base import PULSES, Arc, Harmony, Palette, Rhythm, Space, Style
+from .base import COMPONENTS, Space, Style, Weather, room
 
-ORDER = ("idm", "ambient", "chip")
+ORDER = ("ambient", "deep_space", "organic_rain", "dark_void")
 
 
 def _discover() -> dict:
@@ -29,7 +30,7 @@ REGISTRY: dict = _discover()
 
 
 def playable() -> tuple:
-    """The styles you can choose (--style, styles_on): every registered one but the hidden."""
+    """The worlds you can choose (--style, styles_on): every registered one but the hidden."""
     return tuple(n for n, st in REGISTRY.items() if not st.hidden)
 
 

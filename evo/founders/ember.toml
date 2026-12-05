@@ -1,0 +1,71 @@
+id = "ember"
+kind = "ambient"
+about = "warm organic: saw pad with slow breath, close clouds, distant suburb"
+family = "warm organic"
+seed = 22
+
+[tuning]
+root_hz = 61.7
+mode = "dorian"
+
+[drone]
+level = 0.3
+fifth = 0.5
+octave = 0
+warmth = 0.6
+drift_cents = 7.0
+drift_s = 45.0
+attack_s = 6.0
+
+[pad]
+level = 0.34
+wave = "saw"
+bright = 0.35
+detune_cents = 12.0
+copies = 3
+attack_s = 5.0
+release_s = 8.0
+lfo_s = 25.0
+lfo_depth = 0.8
+width = 0.6
+voicing = "open"
+octave = 0
+colour = "seventh"
+
+[texture]
+level = 0.18
+grain_ms = 100.0
+density_hz = 30.0
+scan_jitter = 0.1
+reverse = true
+shimmer = 0.3
+pitch_ratios = [1.0, 1.0, 1.5, 2.0]
+cloud_s = 6.0
+gap = 1.0
+octave = 0
+field = "suburban"
+field_level = 0.12
+field_band = [300.0, 4000.0]
+
+[accents]
+level = 0.12
+timbre = "bell"
+per_min = 1.0
+decay_s = 2.0
+octave = 2
+delay_send = 0.5
+reverb_send = 0.6
+
+[space]
+reverb_s = 7.0
+delay_l_ms = 320.0
+delay_r_ms = 480.0
+feedback = 0.45
+delay_to_reverb = 0.5
+reverb_hpf_hz = 220.0
+wet = 0.55
+
+[weather]
+swell_s = [150.0, 300.0]
+depth = 0.55
+chord_s = [30.0, 60.0]

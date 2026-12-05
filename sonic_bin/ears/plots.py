@@ -146,9 +146,16 @@ def features_plot(cap, F, path):
     ax = axes[4]
     for i, name in enumerate(("sub", "low", "mid", "high", "ultra")):
         ax.plot(t, s["band_" + name], color=LAYER_COLOURS[i * 2 % 9], label=name)
+    macro = np.asarray(F.get("macro_lu", []), float)
+    if len(macro):                                  # the slow swell (s4): an 18 s moving average of the loudness
+        k10 = int(round(F["summary"]["duration_s"] / 0.1))
+        tm = (np.arange(len(macro)) + (k10 - len(macro) + 1) / 2) * 0.1
+        sw = F["summary"]["loudness"].get("swell_lu")
+        ax.plot(tm, macro, color="#ffffff", lw=2.2, alpha=0.85,
+                label="slow loudness LU" + ("" if sw is None else f" (swell {sw:.1f} LU)"))
     ax.set_ylim(-120, 0)
     ax.set_ylabel("band dB")
-    ax.legend(loc="upper right", fontsize=7, frameon=False, ncol=5)
+    ax.legend(loc="upper right", fontsize=7, frameon=False, ncol=6)
     ax = axes[5]
     ax.plot(t, s["novelty"], color="#da77f2")
     for b in F["summary"]["structure"]["boundaries"]:
@@ -203,8 +210,11 @@ def goniometer(cap, F, path):
     ax.set_ylabel("mid (L+R)")
     ax.set_title("goniometer (vertical = mono)", loc="left")
     st = F["summary"]["stereo"]
+    lc = st.get("low_correlation")
     ax.text(0.02, 0.02, f"correlation {st['correlation'] if st['correlation'] is None else round(st['correlation'], 2)}\n"
-                        f"width {st['width'] if st['width'] is None else round(st['width'], 2)}",
+                        f"width {st['width'] if st['width'] is None else round(st['width'], 2)}\n"
+                        f"low end (<180 Hz) correlation {'n/a' if lc is None else round(lc, 2)}"
+                        + ("" if lc is None else " solid" if lc >= 0.8 else " LOOSE" if lc >= 0.4 else " OUT OF PHASE"),
             transform=ax.transAxes, fontsize=8)
     pans = [o["pan"] for o in F["onsets"]]
     ax2.hist(pans, bins=21, range=(-1, 1), color=FG)

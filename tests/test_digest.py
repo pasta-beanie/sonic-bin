@@ -13,7 +13,7 @@ from sonic_bin.evo import genome as G
 from sonic_bin.evo import nursery_report as R
 from sonic_bin.evo.population import Population
 
-FOUNDER = ROOT / "evo" / "founders" / "chip.toml"
+FOUNDER = ROOT / "evo" / "founders" / "moss.toml"
 NOW = time.mktime(time.strptime("2026-12-05 08:40:00", "%Y-%m-%d %H:%M:%S"))
 
 
@@ -74,7 +74,7 @@ class TestMorningSummary(unittest.TestCase):
     def test_the_last_24_hours_in_a_few_lines(self):
         lines = self.text().splitlines()
         self.assertEqual(lines[0], "15 born, 2 rejected (last 24 h)")             # c00016-c00030; c00020, c00030
-        self.assertTrue(lines[1].startswith("living 14: bass 14 · harmony 0 · melody 14 · texture"), lines[1])
+        self.assertTrue(lines[1].startswith("living 14: 1 keys · biggest family"), lines[1])
         self.assertTrue(lines[2].startswith("niches "), lines[2])
         self.assertEqual(lines[3], "taste: 2 voted on (1 by you) · model right 63% · 17 in all")
         self.assertEqual(lines[4], "  from 17 votes: the votes favour a steady pulse")

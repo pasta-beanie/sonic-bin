@@ -134,6 +134,10 @@ class Pluck:
     render = Bell.render
 
 
+LOW_MONO_HZ, WIDE_HZ = 120.0, 400.0     # a wash tone's spread: none at 120 Hz, all of `width` from 400 Hz up
+                                        # (the low end stays mono: Ears s4, 5 Dec)
+
+
 class Wash(Held):
     """The evolving pad (5 Dec, ambient): one held chord tone, wide and slowly alive.
 
@@ -167,6 +171,8 @@ class Wash(Held):
         self.pamp = pa / max(1e-9, float(np.abs(pa).sum())) * min(1.0, float(a.sum()))
         rng = rng or np.random.default_rng(0)
         self.phase = rng.uniform(0, 2 * math.pi, len(self.mult))
+        narrow = min(1.0, max(0.0, (hz - LOW_MONO_HZ) / (WIDE_HZ - LOW_MONO_HZ)))   # low tones stay near the centre
+        width = float(width) * narrow
         self.pan0 = np.linspace(-width, width, copies) if copies > 1 else np.zeros(1)
         self.pw = 2 * math.pi / (sr * rng.uniform(25.0, 60.0, copies))      # each copy's own slow drift
         self.pph = rng.uniform(0, 2 * math.pi, copies)

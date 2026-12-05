@@ -24,9 +24,11 @@ def main(argv=None):
     li.add_argument("--solo", help="offline: comma-separated layers to solo")
     li.add_argument("--mute", help="offline: comma-separated layers to mute")
     li.add_argument("--wav", help="analyse a WAV file instead")
-    li.add_argument("--genome", help="render an evolved genome (by id) instead of a piece")
+    li.add_argument("--genome", help="render an organism (by id: evo/styles/ambient first, then evo/ and the archives), "
+                                     "in its room unless --dry")
     li.add_argument("--name", help="label for the session folder")
-    li.add_argument("--depth", action="store_true", help="offline/genome: with the room and echo, as live")
+    li.add_argument("--depth", action="store_true", help="offline: with the room and echo, as live (a genome always is)")
+    li.add_argument("--dry", action="store_true", help="genome: without its room and echo")
     li.add_argument("--no-images", action="store_true")
     co = sub.add_parser("compare", help="compare two sessions")
     co.add_argument("a")
@@ -44,14 +46,16 @@ def main(argv=None):
         elif args.genome:
             from ..config import defaults
             from ..engine.piece import PieceInstance
-            from ..evo.live import Evolution
+            from ..evo.genome import GenomeError, validate
             from ..evo.organism import build_module
-            g = Evolution._load(type("E", (), {"root": __import__("sonic_bin.evo.population", fromlist=["EVO"]).EVO})(), args.genome)
-            if g is None:
-                print(f"ears: no genome {args.genome!r}")
+            from ..nodes.group import load_genome
+            try:
+                g = validate(load_genome(args.genome))[0]
+            except (FileNotFoundError, GenomeError) as ex:
+                print(f"ears: no ambient genome {args.genome!r} ({ex})")
                 return 1
             inst = PieceInstance(build_module(g), args.seed, 48000, defaults()["safety"])
-            cap = capture.from_offline(inst, args.seconds, skip=args.skip, depth=args.depth)
+            cap = capture.from_offline(inst, args.seconds, skip=args.skip, depth=not args.dry)
         elif args.offline:
             solo = args.solo.split(",") if args.solo else None
             mutes = args.mute.split(",") if args.mute else ()

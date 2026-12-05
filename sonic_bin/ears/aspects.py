@@ -1,26 +1,27 @@
-"""A few judgements on top of Ears' measurements, each 0-1 with one plain reason.
+"""A few judgements on top of Ears' measurements, each 0-1 with one plain reason (s4, 5 Dec:
+the ambient critic; s3's sound, novelty and structure are at git tag before-retire-chip).
 
-    health      the fitness gate: not too quiet or loud, not almost all silence
-    sound       timbral motion, as fitness scores it (evo/fitness.py sound_score)
-    novelty     the audio half of fitness's novelty: repetition near 0.8, not noise
-    structure   self-similarity at three timescales and 1-8 big changes a minute, as fitness
-    beat        NEW: how much of a steady beat (75-200/min) the notes mark, above chance; from
-                the engine's notes that are heard to start, else from the onsets heard
-    audibility  NEW: the share of the bass and melody notes that can be heard. With each layer's
-                own sound (stems) it uses the stem margin; with the mix alone, the tone in the
-                ear's critical band (sonic_bin/ears/motifs.py). None without note events.
+    health      the s4 gate: peak, loudness, silence holes, rumble under 25 Hz, hiss over 10 kHz, frozen
+    warmth      the brightness, the body carrying the energy, tone rather than noise
+    swell       the loudness breathes (short-term range, the slow swell) without jumps
+    drift       the timbre travels (brightness range, spectral change)
+    space       wide above, mono-solid below 180 Hz
+    calm        few note starts, no beat, soft peaks
+    cohesion    it holds together (repetition)
+    beat        how much of a steady beat (75-200/min) the notes mark, above chance: for ambient,
+                unwanted pulsing (it also counts against calm)
+    audibility  the share of bass and melody notes that can be heard (None without note events)
 
-Health, sound, novelty and structure reuse the fitness code, so they always agree with what the
-breeder scores. Beat and audibility are not part of fitness: they are reported only, until
-they are shown to agree with listening (tools/aspect_check.py).
+Health and the six dimensions call sonic_bin/evo/fitness.py's own helpers, so Ears' report and the
+breeder always agree. Beat and audibility are reported only.
 """
 from __future__ import annotations
 
 import numpy as np
 
-ORDER = ["health", "sound", "novelty", "structure", "beat", "audibility"]
-WORDS = {"health": "signal health", "sound": "timbral motion", "novelty": "novelty (repetition)",
-         "structure": "structure", "beat": "beat", "audibility": "lead parts audible"}
+ORDER = ["health", "warmth", "swell", "drift", "space", "calm", "cohesion", "beat", "audibility"]
+WORDS = {"health": "signal health", "warmth": "warmth", "swell": "swell", "drift": "drift", "space": "space",
+         "calm": "calm", "cohesion": "cohesion", "beat": "beat (unwanted pulsing)", "audibility": "lead parts audible"}
 BEAT_PERIODS = (0.3, 0.8)     # a beat every 0.3-0.8 s (75-200 per minute)
 BEAT_WINDOW = 8.0             # judged in 8 s windows (half overlapping), so tempo changes are fair
 BEAT_TOL = 0.02               # a beat counts as marked by a note within 20 ms of it
@@ -123,27 +124,35 @@ def aspects(F: dict, seconds: float, events: list | None = None, mix=None, sr: i
             stems: dict | None = None) -> dict:
     """{aspect: {"score": 0-1 or None, "why": text}} from an Ears analysis (in memory, or the
     features.json a session saved)."""
-    from ..evo.fitness import repetition_score, sound_score, structure_score
-    S = F["summary"]
-    sd = F.get("structure_detail") or F.get("structure") or {}
+    from ..evo.fitness import dimensions, gate, metrics
+    M = metrics(F, seconds)
     out = {}
-    lufs, sil = S["loudness"]["lufs_integrated"], S["silence"]["ratio"]
-    bad = ([f"loudness {lufs if lufs is None else round(lufs, 1)} LUFS outside -48..-12"]
-           if lufs is None or not -48 <= lufs <= -12 else []) + ([f"{sil:.0%} silence"] if sil > 0.9 else [])
+    bad = gate(M)
+    lufs = M["lufs"]
     out["health"] = {"score": 0.0 if bad else 1.0,
-                     "why": "; ".join(bad) or f"{lufs:.1f} LUFS, {sil:.0%} silence: within the gate"}
-    snd, info = sound_score(F)
-    out["sound"] = {"score": snd, "why": f"brightness moves over {info['brightness_range_oct']:.1f} octaves"}
-    rep, pen = repetition_score(S)
-    r = S["structure"]["repetition"]
-    out["novelty"] = {"score": rep * pen, "why": f"repetition {0 if r is None else r:.2f} (best 0.8)"
-                      + ("" if pen >= 1 else f", noise penalty x{pen:.2f}")}
-    st, hits = structure_score(sd, S, seconds)
-    nb = len(S["structure"]["boundaries"])
-    out["structure"] = {"score": st, "why": f"repeats at {hits} of 3 timescales, {nb} big change(s)"}
+                     "why": "; ".join(bad) or f"{lufs:.1f} LUFS, peak {M['peak_db']:.1f} dBFS, {M['silence']:.0%} silence, "
+                                             f"{M['sub25_share']:.1%} under 25 Hz, {M['air10k_share']:.1%} over 10 kHz: healthy"}
+    D = dimensions(M)
+
+    def f(v, fmt):
+        return "?" if v is None else format(v, fmt)
+    why = {
+        "warmth": f"brightness {f(M['brightness_hz'], '.0f')} Hz, body {f(M['body'], '.0%')} of the energy, "
+                  f"noisiness {f(M['noisiness'], '.3f')}",
+        "swell": f"loudness range {f(M['lra_lu'], '.1f')} LU, slow swell {f(M['swell_lu'], '.1f')} LU, "
+                 f"biggest jumps {f(M['max_jump_db'], '.1f')} dB",
+        "drift": f"brightness moves over {f(M['motion_oct'], '.2f')} octaves, spectral change {f(M['spectral_change'], '.3f')}",
+        "space": f"width {f(M['width'], '.2f')} above 120 Hz, "
+                 + (f"low end correlation {M['low_correlation']:.2f}" if M["low_correlation"] is not None else "no bass to judge"),
+        "calm": f"{f(M['onsets_per_s'], '.2f')} note starts a second, beat {f(M['beat'], '.2f')}, crest {f(M['crest_db'], '.1f')} dB",
+        "cohesion": f"repetition {f(M['repetition'], '.2f')}",
+    }
+    for k, v in D.items():
+        out[k] = {"score": v, "why": why[k]}
     b, per, src = beat(F, seconds, events)
-    out["beat"] = {"score": b, "why": (f"{b:.0%} of the beats marked by {src}, one every {1000 * per:.0f} ms ({60 / per:.0f}/min)"
-                                       if per and b >= 0.3 else f"few beats marked by {src}" if per else "too few onsets for a beat")}
+    out["beat"] = {"score": b, "why": (f"pulsing heard: {b:.0%} of the beats marked by {src}, one every {1000 * per:.0f} ms "
+                                       f"({60 / per:.0f}/min)" if per and b >= 0.3 else
+                                       f"no unwanted pulsing (few beats marked by {src})" if per else "no pulsing: too few onsets for a beat")}
     if mix is not None and sr:
         a, ai = audibility(events or [], mix, sr, stems)
         out["audibility"] = {"score": a, "why": ai.get("why") or

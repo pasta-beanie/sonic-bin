@@ -1,0 +1,71 @@
+id = "basalt"
+kind = "ambient"
+about = "dark drone: dorian, heavy fifths, granular rumble from the office hum"
+family = "dark drone"
+seed = 42
+
+[tuning]
+root_hz = 43.7
+mode = "dorian"
+
+[drone]
+level = 0.36
+fifth = 0.8
+octave = 1
+warmth = 0.8
+drift_cents = 12.0
+drift_s = 70.0
+attack_s = 10.0
+
+[pad]
+level = 0.24
+wave = "triangle"
+bright = 0.2
+detune_cents = 20.0
+copies = 3
+attack_s = 10.0
+release_s = 14.0
+lfo_s = 80.0
+lfo_depth = 1.0
+width = 0.5
+voicing = "open"
+octave = 0
+colour = "sus4"
+
+[texture]
+level = 0.14
+grain_ms = 200.0
+density_hz = 16.0
+scan_jitter = 0.4
+reverse = false
+shimmer = 0.1
+pitch_ratios = [1.0, 1.0, 1.5, 2.0]
+cloud_s = 12.0
+gap = 1.2
+octave = 0
+field = "office"
+field_level = 0.1
+field_band = [120.0, 1500.0]
+
+[accents]
+level = 0.1
+timbre = "swell"
+per_min = 1.0
+decay_s = 3.0
+octave = 1
+delay_send = 0.7
+reverb_send = 0.9
+
+[space]
+reverb_s = 12.0
+delay_l_ms = 550.0
+delay_r_ms = 800.0
+feedback = 0.5
+delay_to_reverb = 0.6
+reverb_hpf_hz = 180.0
+wet = 0.65
+
+[weather]
+swell_s = [220.0, 420.0]
+depth = 0.75
+chord_s = [50.0, 90.0]

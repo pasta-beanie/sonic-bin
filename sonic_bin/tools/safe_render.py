@@ -47,7 +47,7 @@ def _limit(x: np.ndarray, sr: int, ceiling: float) -> np.ndarray:
 
 
 def finish(x: np.ndarray, sr: int, lufs: float = TARGET_LUFS) -> np.ndarray:
-    from ..ears.features import loudness
+    from ..ears.features import edge_shares, loudness
     x = np.asarray(x, np.float64)
     sos = signal.butter(4, 25.0, "highpass", fs=sr, output="sos")
     x = signal.sosfiltfilt(sos, x, axis=0)
@@ -64,14 +64,12 @@ def finish(x: np.ndarray, sr: int, lufs: float = TARGET_LUFS) -> np.ndarray:
 
 
 def check(x: np.ndarray, sr: int) -> dict:
-    from ..ears.features import loudness
+    from ..ears.features import edge_shares, loudness
     x = np.asarray(x, np.float64)
     peak_db = 20 * np.log10(max(np.abs(x).max(), 1e-12))
     dc = float(np.abs(x.mean(axis=0)).max())
     lufs = loudness(x, sr, sr // 10)["integrated"]
-    f, P = signal.welch(x.mean(axis=1), sr, nperseg=1 << 15)
-    tot = P.sum() + 1e-30
-    sub, air = float(P[f < 25].sum() / tot), float(P[f > 10000].sum() / tot)
+    sub, air = edge_shares(x, sr)                    # the same measure Ears and the s4 critic use
     ok = {"peak": bool(peak_db <= CEILING_DB + 1e-3), "dc": bool(dc < 1e-4),
           "loudness": bool(lufs is not None and LUFS_RANGE[0] <= lufs <= LUFS_RANGE[1]),
           "sub": bool(sub <= MAX_SUB_SHARE), "air": bool(air <= MAX_AIR_SHARE)}

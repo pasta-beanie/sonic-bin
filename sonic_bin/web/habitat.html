@@ -41,7 +41,7 @@
   #panic:hover { border-color: var(--red); }
   #warn { display: none; color: var(--red); padding: 0 18px 8px; }
   #warn.on { display: block; }
-  #bpm { color: var(--text2); }
+  #chord { color: var(--text2); }
   body:not(.diag) .diag { display: none !important; }        /* the instrument in front; the rest with D */
 
   /* the three columns */
@@ -62,9 +62,8 @@
 
   /* colony */
   .node.playing { border-color: #1C3330; }
-  .node.resting { border-color: #142022; }
+  .node.waiting { border-color: #142022; }
   .node.new { border-color: #5A4220; }
-  .node.depleted { border-color: #3A1E20; }
   .node .code { font-weight: 700; font-size: 10px; letter-spacing: 0.14em; transition: color 1.4s var(--ease); }
   .node .gid { color: var(--bright); }
   .node .state { margin-left: auto; font-size: 9px; letter-spacing: 0.16em; transition: color 1.4s var(--ease); }
@@ -74,9 +73,8 @@
   .node .vote { min-height: 22px; height: 22px; width: 24px; padding: 0; font-size: 12px; }
   .node .votes { min-width: 22px; text-align: center; color: var(--text2); }
   .playing .code, .playing .state { color: var(--accent); }
-  .resting .code, .resting .state { color: var(--grey); }
+  .waiting .code, .waiting .state { color: var(--grey); }
   .new .code, .new .state { color: var(--amber); }
-  .depleted .code, .depleted .state { color: var(--red); }
 
   /* field and scope */
   #fieldBox { position: relative; width: 100%; max-width: 540px; }
@@ -109,7 +107,7 @@
 <body>
 <header>
   <span id="brand">sonic-bin</span><span id="sub">// HABITAT</span><span id="dot"></span>
-  <span id="chip">CHIP</span><span id="bpm"></span><span id="clock"></span>
+  <span id="chip">AMBIENT</span><span id="chord"></span><span id="clock"></span>
   <span class="grow"></span>
   <button id="td" class="diag" title="the TouchDesigner loop (C)">TD OFF</button>
   <button id="play" title="play / stop (space)">▶ PLAY</button>
@@ -135,28 +133,29 @@
       <span id="life"></span>
       <span id="pi" title="the Raspberry Pi breeds; this Mac plays its copy (config.toml [nodes] breeder)"></span>
     </span>
-    <span id="hint" class="diag">last 60 s · space play · S save the four · L load · C TouchDesigner · [ ] · P panic · D</span>
+    <span id="hint" class="diag">last 60 s · space play · Y next world · S save the four · L load · C TouchDesigner · [ ] · P panic · D</span>
   </div>
 </footer>
 <div id="details"></div>
 <script>
 "use strict";
-// The four-node mode as a living colony, drawn from what sonic-bin streams: the group's state
-// ("snap", a few times a second, rebuilt once a bar) and every onset ("o") and step ("s") at the
-// moment it is heard. Every per-step change follows the engine's steps; between steps, positions
-// move on by time. Nothing here changes the sound: the page only shows and sends commands.
+// The ambient soundscape's four components as a living colony, drawn from what sonic-bin streams:
+// the group's state ("snap", a few times a second, rebuilt once a bar of 4 s) and every onset ("o")
+// and step ("s", one a second) at the moment it is heard. At the centre is the weather: the four
+// slow swells together, and the chord. Nothing here changes the sound: the page only shows and
+// sends commands.
 
 const CHAOS_BASE = 0.4;       // the chaos the colony has with no motion and no replacement
-const ROLES = ["melody", "harmony", "texture", "bass"];
-const CODE = { melody: "MEL", harmony: "HAR", texture: "TEX", bass: "BAS" };
-const PLACE = { melody: [0.5, 0.15], harmony: [0.85, 0.5], texture: [0.5, 0.85], bass: [0.15, 0.5] };
-const NEW_BARS = 16;          // an organism counts as new this many bars after it arrives
-const DEPLETED = 0.3;         // the engine's line: a 32-bar energy average below this is depleted
+const ROLES = ["accents", "texture", "drone", "pad"];
+const CODE = { drone: "DRN", pad: "PAD", texture: "TEX", accents: "ACC" };
+const PLACE = { accents: [0.5, 0.15], texture: [0.85, 0.5], drone: [0.5, 0.85], pad: [0.15, 0.5] };   // the drone below, the accents above
+const NEW_BARS = 8;           // an organism counts as new this many bars (of 4 s) after it arrives
+const STEP_S = 1;             // the engine's clock: one step a second, never heard
 const STRIP_S = 60;           // the strip shows the last minute
 const COL = { ground: "#05080A", track: "#142022", text: "#D6E2E0", text2: "#8A9A97", bright: "#E8FFF6",
               accent: "#6CFFC0", amber: "#FFB347", red: "#FF6B6B", grey: "#6E7F7C",
               linePlay: "#24443F", lineRest: "#16262A" };
-const STATE_COL = { playing: COL.accent, resting: COL.grey, new: COL.amber, depleted: COL.red };
+const STATE_COL = { playing: COL.accent, waiting: COL.grey, new: COL.amber };
 const FONT = '"JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace';
 const $ = id => document.getElementById(id);
 const now = () => performance.now() / 1000;
@@ -192,12 +191,9 @@ es.addEventListener("o", e => {
   const r = roleOf[+e.data];
   if (!r) return;
   const t = now();
-  if (r === "pulse") pulseOn = stepPos(t);
-  else {
-    onsetN[r] = stepPos(t); onsetT[r] = t;
-    hits.push([t, r, view ? stateOf(view.nodes[r]) === "new" : false]);
-    noteOn(r, t);
-  }
+  onsetN[r] = stepPos(t); onsetT[r] = t;
+  hits.push([t, r, view ? stateOf(view.nodes[r]) === "new" : false]);
+  noteOn(r, t);
   if (hits.length > 5000) prune(t);
   heard(t);
 });
@@ -205,17 +201,15 @@ es.addEventListener("s", e => {
   const t = now();
   step = +e.data.split(" ")[0];
   stepN++; stepAt = t;
-  if (step % perBeat() === 0) { beatN = stepN; downbeat = step === 0; }
   onStep(t);
   heard(t);
 });
 
 // --- the engine's clock, as heard: every per-step change follows the steps that arrive -------
-let stepN = 0, stepAt = -9, beatN = -99, downbeat = false, pulseOn = -99;
-const onsetN = { melody: -99, harmony: -99, texture: -99, bass: -99 };    // the step position of each node's last note
-const onsetT = { melody: -9, harmony: -9, texture: -9, bass: -9 };         // ... and its page time
-function perBeat() { return view ? Math.max(1, Math.round(view.steps / view.beats)) : 4; }
-function stepDur() { return 60 / ((snap && snap.bpm) || 120) / perBeat(); }
+let stepN = 0, stepAt = -9, swellNow = 0.5;
+const onsetN = { drone: -99, pad: -99, texture: -99, accents: -99 };    // the step position of each node's last note
+const onsetT = { drone: -9, pad: -9, texture: -9, accents: -9 };         // ... and its page time
+function stepDur() { return STEP_S; }
 function stepPos(t) { return stepN + Math.min(1, (t - stepAt) / stepDur()); }   // stops when the engine stops
 function flashOf(n, t, k) {                    // x k per step since the note; between steps by time,
   const d = stepN + (t - stepAt) / stepDur() - n;  // and on by time when stopped, so a flash never hangs
@@ -281,9 +275,8 @@ function post(cmd, extra = {}) {
 
 // --- what a node is now ----------------------------------------------------------------------
 function stateOf(n) {
-  if (n.average !== null && n.average !== undefined && n.average < DEPLETED) return "depleted";
-  if (n.age < NEW_BARS) return "new";
-  return n.state === "playing" ? "playing" : "resting";
+  if (n.state !== "playing") return "waiting";
+  return n.age < NEW_BARS ? "new" : "playing";
 }
 function lastSwap(role, id) {     // [t, role, old, new, why, parents] that brought this one in
   const s = (view.swaps || []).filter(w => w[1] === role && w[3] === id);
@@ -300,7 +293,7 @@ function pct(x) { return (100 * Math.max(0, Math.min(1, x || 0))).toFixed(1) + "
 const cards = {};
 for (const r of ROLES) {
   const el = document.createElement("div");
-  el.className = "card node resting";
+  el.className = "card node waiting";
   el.innerHTML = `<div class="row"><b class="code">${CODE[r]}</b><span class="gid">–</span><span class="state">–</span></div>
     <div class="row diag"><div class="bar"><div class="fill"></div><div class="tick"></div></div><span class="pct"></span></div>
     <div class="row"><span class="line"></span><button class="vote" title="dislike: one vote against this organism">−</button><span class="votes">0</span><button class="vote" title="like: one vote for this organism">+</button></div>`;
@@ -334,19 +327,17 @@ function panels() {
   setText($("msg"), !connected ? "waiting for sonic-bin …" : !view ? "this page shows the four-node mode:  python3 run.py nodes" : "");
   if (!view) { setText($("clock"), ""); return; }
   setText($("clock"), `bar ${view.bar} · ${mmss(view.t)}`);
-  setText($("bpm"), snap.bpm ? Math.round(snap.bpm) + " BPM" : "");
+  setText($("chip"), (view.style || "").replace("_", " ").toUpperCase() + (view.next_style ? " → " + view.next_style.replace("_", " ").toUpperCase() : ""));
+  setText($("chord"), `${view.chord[1]} · ${view.chord[2]} on ${Math.round(view.root_hz)} Hz`);
 
   for (const r of ROLES) {
     const n = view.nodes[r], c = cards[r], st = stateOf(n);
     setClass(c.el, "card node " + st);
     setText(c.gid, n.id);
     setText(c.state, st.toUpperCase());
-    setStyle(c.fill, "width", pct(n.energy));
+    setStyle(c.fill, "width", pct(n.energy));                          // where its slow swell is
     setStyle(c.fill, "backgroundColor", STATE_COL[st]);
-    const avg = n.average !== null && n.average !== undefined;
-    setStyle(c.tick, "display", avg ? "block" : "none");
-    if (avg) setStyle(c.tick, "left", pct(n.average));
-    setText(c.pct, Math.round(100 * n.energy) + "%");
+    setText(c.pct, n.state === "playing" ? Math.round(n.level_db) + " dB" : "");
     const came = n.age < NEW_BARS ? lastSwap(r, n.id) : null;
     setText(c.line, came ? `← ${came[2]} · ${came[4]}` : "");          // a newcomer: who it replaced
     setClass(c.line, came ? "line came" : "line");
@@ -371,7 +362,7 @@ rateEl.onchange = () => { rateTouched = now(); post("evo_rate", { value: +rateEl
 function lifeBars(rt) { const [slow, fast] = view.life_range; return slow * Math.pow(fast / slow, rt); }
 function showLife(rt) {
   if (!view || !view.life_range) return;
-  const min = lifeBars(rt) * (view.beats || 4) / ((snap && snap.bpm) || 120);
+  const min = lifeBars(rt) * (view.steps || 4) * STEP_S / 60;
   setText(lifeEl, "life ~" + (min < 2.5 ? Math.round(min * 6) * 10 + " s" : Math.round(min) + " min"));
 }
 let savedAt = -9;
@@ -450,9 +441,9 @@ window.habitatCost = () => {
 };
 
 // --- the field --------------------------------------------------------------------------------
-const TPHASE = { melody: 0, harmony: 1.7, texture: 3.1, bass: 4.6 };       // the tendrils' sway
-const DRIFT = { melody: [13, 0.0], harmony: [17, 2.1], texture: [15, 4.2], bass: [19, 1.0] };   // period s, phase
-const RING = ["melody", "harmony", "texture", "bass"];                       // neighbours, round the pulse
+const TPHASE = { accents: 0, texture: 1.7, drone: 3.1, pad: 4.6 };         // the tendrils' sway
+const DRIFT = { accents: [13, 0.0], texture: [17, 2.1], drone: [23, 4.2], pad: [19, 1.0] };     // period s, phase
+const RING = ["accents", "texture", "drone", "pad"];                         // neighbours, round the weather
 const HARM = [[2, 0.022], [3, 0.016], [4, 0.011], [5, 0.008], [6, 0.005]];   // the membrane's wobble
 const look = {};                               // per node: eased opacity and size, and who it is
 for (const r of ROLES) look[r] = { id: null, alpha: 1, grow: 1 };
@@ -483,7 +474,7 @@ function drawField(t) {
   const dt = Math.max(0, Math.min(0.5, t - lastT)); lastT = t;
   ctx.clearRect(0, 0, S, S);
   if (!view) return;
-  const sp = stepPos(t), pf = flashOf(pulseOn, t, 0.55), mo = motionOK(), tm = mo ? t : 0;
+  const sp = stepPos(t), mo = motionOK(), tm = mo ? t : 0;
 
   // where each organism is, how it looks now
   const at = {}, fl = {}, st = {};
@@ -522,7 +513,7 @@ function drawField(t) {
   });
   ctx.setLineDash([]);
 
-  // 3. tendrils, organism to pulse; 4. packets along them
+  // 3. tendrils, organism to the weather; 4. packets along them
   const tend = {};
   for (const r of ROLES) {
     const p0 = at[r], dx = C0[0] - p0[0], dy = C0[1] - p0[1], d = Math.hypot(dx, dy) || 1;
@@ -544,7 +535,7 @@ function drawField(t) {
     if (view.nodes[r].state !== "playing" || !mo) continue;
     const T = tend[r], col = STATE_COL[st[r]];
     for (let k = 0; k < 3; k++) {
-      const ph = ((sp / 12 + k / 3) % 1 + 1) % 1, q = ph * ph * (3 - 2 * ph);
+      const ph = ((sp / 8 + k / 3) % 1 + 1) % 1, q = ph * ph * (3 - 2 * ph);
       const [x, y] = bez(T.p0, T.c, C0, T.qa + (T.qb - T.qa) * q);
       const a = (0.25 + 0.75 * Math.sin(Math.PI * q)) * (0.6 + 0.4 * fl[r]);
       const z = (k === 0 && fl[r] > 0.5 ? 5 : 4) * u;
@@ -555,8 +546,9 @@ function drawField(t) {
 
   drawEffects(ctx, t, u, at, C0);              // spores, tears and shockwaves (step 3)
 
-  // 8. the pulse
-  const blend = (view.motion || {}).blend || 0, R = 95 * u;
+  // 8. the weather: the four swells together, breathing slowly; the chord at its heart
+  swellNow = ease(swellNow, +view.swell || 0.5, dt, 3.0);
+  const R = 95 * u, blend = (view.motion || {}).blend || 0;
   ctx.globalAlpha = 0.8; circle(ctx, C0[0], C0[1], R); ctx.strokeStyle = "#102022"; ctx.lineWidth = 2 * u; ctx.stroke();
   ctx.globalAlpha = 1;
   if (blend > 0) {
@@ -564,28 +556,22 @@ function drawField(t) {
     ctx.beginPath(); ctx.arc(C0[0], C0[1], R, a0, a0 + 2 * Math.PI * Math.min(1, blend));
     ctx.strokeStyle = COL.accent; ctx.lineWidth = 2 * u; ctx.stroke();
   }
-  const per = perBeat(), sb = sp - beatN;      // the beat ripple: steps since the beat
-  if (mo && sb >= 0 && sb < per) {
-    const fade = (1 - sb / per) * (1 - sb / per);
-    circle(ctx, C0[0], C0[1], 56 * u * (1 + 0.18 * sb));
-    ctx.strokeStyle = rgba(COL.accent, (downbeat ? 0.6 : 0.3) * fade); ctx.lineWidth = (downbeat ? 2 : 1) * u; ctx.stroke();
+  const breath = mo ? 0.5 + 0.5 * Math.sin(2 * Math.PI * t / 12) : 0.5;     // a slow, steady breath on top
+  for (let k = 0; k < 3; k++) {                 // the room: rings that open outward with the swell
+    const q = mo ? ((t / 9 + k / 3) % 1) : k / 3, rr = (58 + 34 * q) * u * (0.9 + 0.2 * swellNow);
+    circle(ctx, C0[0], C0[1], rr);
+    ctx.strokeStyle = rgba(COL.accent, 0.22 * (1 - q) * (0.4 + 0.6 * swellNow)); ctx.lineWidth = 1; ctx.stroke();
   }
-  const steps = view.steps || 16;
-  for (let i = 0; i < steps; i++) {
-    const a = -Math.PI / 2 + 2 * Math.PI * i / steps;
-    circle(ctx, C0[0] + Math.cos(a) * 72 * u, C0[1] + Math.sin(a) * 72 * u, (i === step ? 3 : i % per === 0 ? 2 : 1.25) * u);
-    ctx.fillStyle = i === step ? COL.bright : i % per === 0 ? "#3E5D5A" : "#22302F"; ctx.fill();
-  }
-  const core = 52 * u * (mo ? (0.99 + 0.06 * Math.sin(2 * Math.PI * sp / steps)) * (1 + 0.07 * pf) : 1);
-  glow(ctx, C0[0], C0[1], core, core + 34 * u * pf, COL.accent, 0.35 * pf);
+  const core = 52 * u * (0.82 + 0.24 * swellNow) * (mo ? 0.98 + 0.04 * breath : 1);
+  glow(ctx, C0[0], C0[1], core, core + 30 * u, COL.accent, 0.08 + 0.22 * swellNow);
   circle(ctx, C0[0], C0[1], core); ctx.fillStyle = "#05080A"; ctx.fill();
-  ctx.fillStyle = rgba(COL.accent, 0.04 + 0.5 * pf); ctx.fill();
+  ctx.fillStyle = rgba(COL.accent, 0.04 + 0.16 * swellNow); ctx.fill();
   ctx.strokeStyle = "#2E4744"; ctx.lineWidth = 1; ctx.stroke();
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.font = `700 ${Math.round(26 * u)}px ${FONT}`; ctx.fillStyle = COL.bright;
-  ctx.fillText(String(Math.round((snap && snap.bpm) || 0)), C0[0], C0[1] - 5 * u);
+  ctx.font = `700 ${Math.round(18 * u)}px ${FONT}`; ctx.fillStyle = COL.bright;
+  ctx.fillText(view.chord[1] || "", C0[0], C0[1] - 6 * u);
   ctx.font = `${Math.round(9 * u)}px ${FONT}`; ctx.fillStyle = COL.text2;
-  ctx.fillText("BPM", C0[0], C0[1] + 16 * u);
+  ctx.fillText(`SWELL ${Math.round(100 * swellNow)}%`, C0[0], C0[1] + 14 * u);
 
   // 9. the organisms
   RING.forEach((r, idx) => {
@@ -679,26 +665,25 @@ function drawEffects(ctx, t, u, at, C0) {
   }
 }
 
-// --- the scope: four chip voices summed, rebuilt from the onsets (not the real audio) -------------
+// --- the scope: the four components summed, sketched from the state (not the real audio) --------
 const SCOPE_N = 180;
 let trace = new Float32Array(SCOPE_N), traces = [], scopePhase = 0;
 function buildTrace(t) {                        // once a step
   if (!view) return;
   traces = [trace, ...traces].slice(0, 2);      // the afterglow: the two before
   const on = r => view.nodes[r].state === "playing";
-  const F = r => on(r) ? flashOf(onsetN[r], t, 0.62) : 0, E = r => +view.nodes[r].energy || 0;
-  const amp = (r, k) => on(r) ? (0.25 + 0.75 * F(r)) * (0.4 + 0.6 * E(r)) * k : 0;
-  const ab = amp("bass", 0.34), am = amp("melody", 0.24);
-  const ah = on("harmony") ? 0.18 * (0.5 + 0.5 * E("harmony")) : 0, an = 0.3 * F("texture");
-  const cyc = [2, 2.5, 3][view.chord[0] % 3];
-  scopePhase += 0.7;
+  const E = r => +view.nodes[r].energy || 0, lvl = r => on(r) ? Math.pow(10, (+view.nodes[r].level_db || -60) / 40) : 0;
+  const ad = 0.4 * lvl("drone") * (0.5 + 0.5 * E("drone")), ap = 0.3 * lvl("pad") * (0.5 + 0.5 * E("pad"));
+  const an = 0.12 * lvl("texture") * (0.4 + 0.6 * E("texture"));
+  const fa = on("accents") ? flashOf(onsetN.accents, t, 0.7) : 0;
+  scopePhase += 0.35;
   const next = new Float32Array(SCOPE_N);
   for (let i = 0; i < SCOPE_N; i++) {
-    const th = 2 * Math.PI * cyc * i / (SCOPE_N - 1) + scopePhase;
-    const sq = Math.sin(th) >= 0 ? 1 : -1;                              // bass: square
-    const pw = (((4 * th) / (2 * Math.PI)) % 1 + 1) % 1 < 0.25 ? 1 : -1;  // melody: 25 % pulse at 4x
-    const tri = 2 / Math.PI * Math.asin(Math.sin(3 * th));               // harmony: triangle at 3x
-    next[i] = ab * sq + am * pw + ah * tri + an * (Math.random() * 2 - 1);
+    const th = 2 * Math.PI * i / (SCOPE_N - 1) + scopePhase;
+    const drone = Math.sin(th);                                            // drone: one slow sine
+    const pad = (Math.sin(2 * th) + Math.sin(2.5 * th + 0.4) + Math.sin(3 * th + 1.1)) / 3;   // pad: a soft chord
+    const bell = Math.sin(12 * th) * Math.exp(-3 * i / SCOPE_N);           // an accent: a bright decaying tone
+    next[i] = ad * drone + ap * pad + an * (Math.random() * 2 - 1) + 0.35 * fa * bell;
   }
   trace = next;
 }
@@ -712,7 +697,7 @@ function drawScope(t) {
   ctx.strokeStyle = "#0F1A1B"; ctx.stroke();
   let n = 0;
   for (let i = hits.length - 1; i >= 0 && t - hits[i][0] < 4; i--) n++;
-  setText($("scopeRate"), `${(n / 4).toFixed(1)} notes/s · sum of 4`);
+  setText($("scopeRate"), `${(n / 4).toFixed(1)} notes/s · sum of 4 (a sketch)`);
   if (!view) return;
   let cur = trace;
   if (motionOK() && Math.random() < 0.15 * chaos) {         // bitcrush
@@ -793,36 +778,28 @@ function showDetails() {
   if (!view) { details.textContent = "not the four-node mode"; return; }
   const L = [];
   L.push("<b>organisms</b>");
-  L.push(pad("", 9) + pad("id", 8) + pad("state", 9) + pad("bars", 6) + pad("energy", 8) + pad("avg", 6) + pad("urge", 6) + "wiring");
+  L.push(pad("", 9) + pad("id", 8) + pad("state", 9) + pad("level", 8) + pad("swell", 7) + pad("busy", 6) + pad("age", 5) + pad("life", 6) + pad("gen", 5) + "parents");
   for (const r of ROLES) {
     const n = view.nodes[r];
-    L.push(pad(r, 9) + pad(n.id, 8) + pad(n.state, 9) + pad(n.since, 6) + pad(f(n.energy), 8) + pad(f(n.average), 6) + pad(f(n.urge), 6) + sg(n.wiring));
-  }
-  L.push(pad("", 9) + pad("knob", 8) + pad("share", 9) + pad("age", 6) + pad("life", 6) + pad("gen", 5) + "parents");
-  for (const r of ROLES) {
-    const n = view.nodes[r];
-    L.push(pad(r, 9) + pad(sg(n.knob), 8) + pad(f(n.share), 9) + pad(n.age, 6) + pad(n.life, 6) + pad(n.gen ?? "–", 5)
-           + ((n.parents || []).join(" × ") || "–") + (n.ready ? "   newcomer ready" : ""));
+    L.push(pad(r, 9) + pad(n.id, 8) + pad(n.state, 9) + pad(f(n.level_db, 1), 8) + pad(f(n.energy), 7) + pad(f(n.busy), 6)
+           + pad(n.age, 5) + pad(n.life, 6) + pad(n.gen ?? "–", 5) + ((n.parents || []).join(" × ") || "–") + (n.ready ? "   newcomer ready" : ""));
   }
   L.push("");
   L.push("<b>evolution</b>");
-  L.push(view.breeder ? `rate ${f(view.rate)}   lifespan ~${Math.round(lifeBars(view.rate))} bars (each ±25%)`
+  L.push(view.breeder ? `rate ${f(view.rate)}   lifespan ~${Math.round(lifeBars(view.rate))} bars of 4 s (each ±25%)`
                       : "no breeder: newcomers are off (config.toml [nodes] evolve)");
   if (view.breeder_note) L.push(view.breeder_note);
   L.push("");
-  L.push("<b>motion</b>");
-  const m = view.motion;
-  L.push(`from the notes   ${f(m.audio)}`);
-  L.push(`from the picture ${f(m.picture)}   weight ${f(m.weight)}`);
-  L.push(`used             ${f(m.blend)}`);
-  L.push(`chaos            ${f(chaos)}   r ${rMap.toFixed(3)}`);
-  L.push("");
-  L.push("<b>harmony</b>");
-  L.push(`chord ${view.chord[0] + 1}/${view.cycle}  ${view.chord[1]} (${view.chord[2]})`);
-  L.push(`melodic score ${f(view.score)}  threshold ${f(view.thr)}`);
-  const [lo, hi] = view.tempo_range || [snap.bpm, snap.bpm];
-  L.push(`tempo ${f(snap.bpm, 0)} bpm  (style range ${f(lo, 0)}–${f(hi, 0)})`);
-  L.push("parts  " + Object.entries(view.parts || {}).map(([k, v]) => `${k} ${f(v)}`).join("  "));
+  L.push("<b>weather</b>");
+  L.push(`world ${view.style}${view.next_style ? "  → " + view.next_style + " from the next bar" : ""}   swell ${f(view.swell)}`);
+  L.push(`chord ${view.chord[1]}  (${view.chord[2]} on ${f(view.root_hz, 1)} Hz)   next in ~${f(view.next_chord_s, 0)} s`);
+  const sp = view.space || {};
+  L.push(`room ${f(sp.reverb_s, 1)} s   echo ${(sp.delay_s || []).map(x => f(x, 2)).join(" / ") || "–"} s   echo into room ${f(sp.to_reverb)}`);
+  if (view.combo) L.push(`loaded ${view.combo}`);
+  if (view.pending) L.push(`loading ${view.pending} on the next bar`);
+  const mo = view.motion || {};
+  L.push(`picture ${f(mo.picture)} × coupling ${f(mo.weight)}  →  accents ×${f(mo.activity)}`);
+  L.push(`chaos ${f(chaos)}   r ${rMap.toFixed(3)}`);
   L.push("");
   L.push("<b>replacements</b>  " + view.n_swaps);
   for (const [at, r, a, b, why, par] of (view.swaps || []).slice(-6).reverse())

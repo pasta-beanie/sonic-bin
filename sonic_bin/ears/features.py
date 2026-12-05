@@ -57,7 +57,94 @@ def loudness(x: np.ndarray, sr: int, hop: int) -> dict:
         keep2 = keep & (lb > rel)
         if keep2.any():
             integrated = float(-0.691 + 10 * np.log10(z[keep2].sum(axis=1).mean()))
-    return {"lufs_m": lufs_m, "lufs_s": lufs_s, "integrated": integrated}
+    b10 = max(1, int(0.1 * sr))
+    k10 = len(x) // b10
+    ms100 = (kw[: k10 * b10] ** 2).sum(axis=1).reshape(k10, b10).mean(axis=1) if k10 else np.zeros(0)
+    return {"lufs_m": lufs_m, "lufs_s": lufs_s, "integrated": integrated, "ms100": ms100}
+
+
+# --- the ambient measurements (s4, 5 Dec): one source for Ears, fitness, style_profile, safe_render ---
+LOW_CORR_MIN_SHARE = 0.01        # under 1% of the energy in the low band: nothing to judge
+LOW_CORR_HZ = 180.0          # the low end, judged for mono solidity below this
+SWELL_WIN_S = 18.0           # the macro loudness curve: a moving average this long (15-20 s)
+JUMP_WIN_S = 0.05            # level jumps are judged between 50 ms windows ...
+JUMP_SKIP_S = 3.0            # ... after the opening fade-in
+SUB_HZ, AIR_HZ = 25.0, 10000.0
+
+
+def edge_shares(x: np.ndarray, sr: int) -> tuple[float, float]:
+    """(share of energy below 25 Hz, share above 10 kHz): Welch PSD of the mono mix (as safe_render checks)."""
+    m = np.asarray(x, np.float64)
+    m = m.mean(axis=1) if m.ndim == 2 else m
+    f, P = signal.welch(m, sr, nperseg=min(1 << 15, max(256, len(m))))
+    tot = P.sum() + 1e-30
+    return float(P[f < SUB_HZ].sum() / tot), float(P[f > AIR_HZ].sum() / tot)
+
+
+def low_correlation(x: np.ndarray, sr: int, rms_db: np.ndarray | None = None, hop: int | None = None) -> float | None:
+    """L-R correlation below LOW_CORR_HZ (2nd-order Butterworth, zero-phase) while audible: a solid
+    low end is near 1 (mono), an out-of-phase one near -1. None if there is next to nothing down there."""
+    x = np.asarray(x, np.float64)
+    if x.ndim != 2 or len(x) < sr // 10:
+        return None
+    lo = signal.sosfiltfilt(signal.butter(2, LOW_CORR_HZ, btype="lowpass", fs=sr, output="sos"), x, axis=0)
+    if rms_db is not None and hop:
+        keep = np.repeat(np.asarray(rms_db) > SILENCE_DB, hop)[: len(lo)]
+        if keep.sum() > sr // 10:
+            lo, x = lo[: len(keep)][keep], x[: len(keep)][keep]
+    e_lo = float((lo ** 2).mean())
+    if 10 * math.log10(e_lo + EPS) < -70 or e_lo < LOW_CORR_MIN_SHARE * float((x ** 2).mean()):
+        return None                       # no bass to judge (what is left is the filter's leak from above)
+    a, b = lo[:, 0] - lo[:, 0].mean(), lo[:, 1] - lo[:, 1].mean()
+    den = math.sqrt(float((a * a).sum() * (b * b).sum()))
+    return float((a * b).sum() / den) if den > 0 else None
+
+
+def macro_loudness(ms: np.ndarray, block_s: float, dur: float) -> tuple[np.ndarray, float | None]:
+    """The slow loudness curve (a SWELL_WIN_S moving average of K-weighted mean-square blocks, as LU)
+    and its 10-90 % spread (swell_lu). Short listens use a window of a third of their length (at
+    least 3 s); under that there is no swell to speak of (None)."""
+    win_s = min(SWELL_WIN_S, dur / 3)
+    if win_s < 3.0:
+        return np.zeros(0), None
+    w = max(1, int(round(win_s / block_s)))
+    sm = np.convolve(np.asarray(ms, float), np.ones(w) / w, mode="valid")
+    lu = -0.691 + 10 * np.log10(np.maximum(sm, EPS))
+    good = lu[lu > -70]
+    swell = float(np.percentile(good, 90) - np.percentile(good, 10)) if len(good) > 10 else None
+    return lu, swell
+
+
+def lra(lufs_s: np.ndarray, integrated: float | None) -> float | None:
+    """Short-term loudness range: 10-90 % of short-term LUFS (gated at -70 and 20 LU under the integrated)."""
+    v = np.asarray(lufs_s, float)
+    v = v[np.isfinite(v) & (v > -70)]
+    if integrated is not None:
+        v = v[v > integrated - 20]
+    return float(np.percentile(v, 90) - np.percentile(v, 10)) if len(v) > 10 else None
+
+
+def max_jump(x: np.ndarray, sr: int) -> float | None:
+    """99th percentile of the frame-to-frame jump in RMS level (dB, 50 ms windows), skipping the
+    opening fade-in and silence: clicks, gating drops and jarring steps show here."""
+    n = int(JUMP_WIN_S * sr)
+    m = np.asarray(x, np.float64)
+    m = m.mean(axis=1) if m.ndim == 2 else m
+    m = m[int(JUMP_SKIP_S * sr):] if len(m) > int((JUMP_SKIP_S + 2) * sr) else m
+    k = len(m) // n
+    if k < 4:
+        return None
+    r = 10 * np.log10((m[: k * n].reshape(k, n) ** 2).mean(1) + EPS)
+    d = np.abs(np.diff(r))
+    loud = (r[1:] > SILENCE_DB) | (r[:-1] > SILENCE_DB)
+    return float(np.percentile(d[loud], 99)) if loud.sum() > 3 else None
+
+
+def timbral_motion(centroid_series) -> float:
+    """How far the brightness moves: 10-90 % range of the log2 spectral centroid, in octaves
+    (silent moments count as 50 Hz, so moving between sound and silence is motion too)."""
+    cen = np.log2(np.maximum(np.nan_to_num(np.asarray(centroid_series, float), nan=100.0), 50.0))
+    return float(np.percentile(cen, 90) - np.percentile(cen, 10)) if len(cen) > 10 else 0.0
 
 
 # --- framed basics (10 ms) ------------------------------------------------------------
@@ -711,25 +798,32 @@ def analyse(x: np.ndarray, sr: int, events: list | None = None) -> dict:
         pk, _ = signal.find_peaks(score, height=0.3, distance=win)
         flips = [round(float(t_series[i]), 2) for i in pk]
 
+    macro, swell_lu = macro_loudness(ld["ms100"], 0.1, dur)
+    sub25, air10k = edge_shares(x, sr)
     summary = {
         "duration_s": dur,
         "loudness": {"rms_db": 10 * math.log10(max(tot_e, EPS)), "peak_db": 20 * math.log10(max(peak, 1e-9)),
                      "crest_db": 20 * math.log10(max(peak, 1e-9)) - 10 * math.log10(max(tot_e, EPS)),
                      "lufs_integrated": ld["integrated"],
                      "lufs_s_range": [float(np.nanpercentile(series["lufs_s"], 10)),
-                                      float(np.nanpercentile(series["lufs_s"], 95))] if k else None},
+                                      float(np.nanpercentile(series["lufs_s"], 95))] if k else None,
+                     "swell_lu": swell_lu, "lra_lu": lra(ld["lufs_s"], ld["integrated"]),
+                     "max_jump_db": max_jump(x, sr)},
         "spectrum": {"centroid_hz": wmean(np.interp(np.arange(len(e)) * FINE_HOP_S, sp_t, np.nan_to_num(sp["centroid"]))),
                      "centroid_median_hz": aud_median(sp["centroid"]),
                      "flatness_median": aud_median(sp["flatness"]),
                      "rolloff_median_hz": aud_median(sp["rolloff"]),
                      "flux_mean": aud_mean(sp["flux"]),
                      "audible_ratio": float(audible.mean()) if len(audible) else 0.0,
+                     "sub25_share": sub25, "air10k_share": air10k,
+                     "timbral_motion_oct": timbral_motion(series["centroid"]),
                      "bands_share": {name: band_tot[name] / bsum for name in band_tot}},
         "rhythm": {k2: v for k2, v in rh.items() if k2 not in ("density_series", "autocorr", "ioi_hist")},
         "onset_kinds": {kind: sum(1 for o in on if o["kind"] == kind)
                         for kind in ("click", "click+tone", "click+noise", "tone", "noise", "train")},
         "pitch": {"partials": group_partials(parts)[:12], "tracks": len(parts), "beating": beats},
         "stereo": {"width": wmean(fr["width"], fr["stereo_energy"]), "correlation": wmean(fr["corr"], fr["stereo_energy"]),
+                   "low_correlation": low_correlation(x, sr, fr["rms_db"], hop),
                    "pan": wmean(fr["pan"], fr["stereo_energy"]),
                    "onset_pans": {"left": sum(1 for o in on if o["pan"] < -0.6),
                                   "centre": sum(1 for o in on if -0.6 <= o["pan"] <= 0.6),
@@ -741,7 +835,7 @@ def analyse(x: np.ndarray, sr: int, events: list | None = None) -> dict:
     summary["raw_onsets"] = len(raw_on)
     if events is not None:
         summary["cause_effect"] = cause_effect(events, raw_t)
-    return {"summary": summary, "series": series, "onsets": on, "rhythm_detail": rh, "structure_detail": st,
+    return {"summary": summary, "series": series, "macro_lu": macro, "onsets": on, "rhythm_detail": rh, "structure_detail": st,
             "logspec": sp["logspec"], "logspec_freqs": sp["logspec_freqs"], "logspec_hop_s": spec_hop / sr}
 
 

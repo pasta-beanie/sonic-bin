@@ -21,18 +21,28 @@ from .population import Population
 from .review import take_inbox
 
 DEFAULTS = {"population": 16, "min_fitness": 0.3, "interval_s": 2.0, "duty": 0.5, "max_disk_mb": 300.0,
-            "crossover": 0.35, "tournament": 3, "seed": 1, "prelisten_s": 40.0, "quick_s": 8.0, "workers": 2,
+            "crossover": 0.35, "tournament": 3, "seed": 1, "prelisten_s": 70.0, "quick_s": 10.0, "workers": 2,
             "fresh_blood_every": 50, "adaptive_mutation": True}
 FOSSIL_EVERY = 50   # births between moves of what's out of play to the fossil record (block 5b)
 VOTE_WORD = {1: "like", -1: "dislike"}
-FAST = {"workers": 3, "duty": 0.7, "interval_s": 1.0, "prelisten_s": 30.0, "quick_s": 6.0}
+FAST = {"workers": 3, "duty": 0.7, "interval_s": 1.0, "prelisten_s": 70.0, "quick_s": 10.0}
 
 
-def seed_population(pop: Population, founders_dir, out=None, seconds: float = 40.0):
-    """First run: every founder is validated and pre-listened, then joins the population."""
+def seed_population(pop: Population, founders_dir, out=None, seconds: float = 70.0):
+    """First run: every founder is validated and pre-listened, then joins the population. A founder
+    already living without a pre-listen (seeded by nodes/evolution.style_root) gets its listen now."""
     for f in sorted(founders_dir.glob("*.toml")):
-        g, rep = G.validate(G.load(f))
+        try:
+            g, rep = G.validate(G.load(f))
+        except G.GenomeError:
+            continue
         if g["id"] in pop.lineage:
+            if g["id"] in pop.state["living"] and not pop.latest_prelisten(g["id"]):
+                F = evaluate(g, seconds)
+                pop.add_fitness(g["id"], "prelisten", F.get("total", 0.0), components=F.get("components", {}),
+                                descriptors=F.get("descriptors", {}), notes=F.get("notes", []), version=F.get("version"))
+                if out:
+                    out(("log", f"founder {g['id']} listened to: fitness {F.get('total', 0.0):.2f}"))
             continue
         g["generation"] = 0
         F = evaluate(g, seconds)
@@ -53,13 +63,13 @@ def reseed_niches(pop: Population, founders_dir, out=None, seconds: float = 40.0
         alive_roots |= pop.founder_roots(g)
     back = []
     for f in sorted(founders_dir.glob("*.toml")):
-        g, _ = G.validate(G.load(f))
+        try:
+            g, _ = G.validate(G.load(f))
+        except G.GenomeError:
+            continue
         fid = g["id"]
         if fid in alive_roots:
             continue
-        from .operators import ensure_backbone
-        ensure_backbone(g, np.random.default_rng(g["seed"]))     # it returns with the beat, like any offspring
-        g, _ = G.validate(g)
         F = evaluate(g, seconds)
         if F.get("gate", 0) == 0:
             continue
@@ -138,15 +148,16 @@ def make_fresh(pop: Population, rng, founders_dir):
     fam = pop.family_counts()
     founders = []
     for f in sorted(founders_dir.glob("*.toml")):
-        g, _ = G.validate(G.load(f))
+        try:
+            g, _ = G.validate(G.load(f))
+        except G.GenomeError:
+            continue
         founders.append((fam.get(g["id"], 0), g["id"], g))
     if not founders:
         return None
     fewest = min(n for n, _, _ in founders)
     pick = [x for x in founders if x[0] == fewest]
     _, fid, g = pick[int(rng.integers(len(pick)))]
-    from .operators import ensure_backbone
-    ensure_backbone(g, rng)                       # it arrives with the beat, like any offspring
     child, notes = mutate(g, rng)
     child["id"] = pop.next_id()
     child["generation"], child["parents"] = 1, [fid]
@@ -175,11 +186,6 @@ def evaluate_staged(child: dict, quick_s: float, full_s: float, min_fitness: flo
 def accept_child(pop: Population, child, parents, notes, F, cfg, protect: set):
     if F.get("memory") is not None:                   # what it learned during its pre-listen is inherited
         child.setdefault("cyber", {})["memory"] = F["memory"]
-    style = pop.state.get("style")                    # a style's own population keeps to its style
-    if style and F.get("gate", 0) != 0:
-        from ..nodes.styles import fits_style
-        if not fits_style(child, style):
-            F = {**F, "gate": 0, "notes": F.get("notes", []) + [f"plays no part in the {style} style"]}
     if F.get("gate", 0) == 0 or F.get("total", 0) < cfg["min_fitness"]:
         pop.record(child, parents, notes, F, "rejected")
         pop.store_rejected(child)
@@ -340,7 +346,7 @@ def disk_over(pop: Population, c) -> bool:
     return disk_mb(pop.root) > c["max_disk_mb"]
 
 
-def rescore_living(pop: Population, seconds: float = 40.0, workers: int = 3) -> dict:
+def rescore_living(pop: Population, seconds: float = 70.0, workers: int = 3) -> dict:
     """Pre-listen every living organism again under the current fitness rules (after the
     critic changes). Adds a new pre-listen entry; the old ones stay in the lineage."""
     from concurrent.futures import ProcessPoolExecutor

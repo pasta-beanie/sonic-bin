@@ -1,291 +1,400 @@
-"""organism: turn a (validated) genome into a playable piece module.
+"""organism: an ambient genome, played (5 Dec: the ambient instrument; the chip organism, with its
+step patterns and kick, retired: git tag before-retire-chip).
 
-The module has the same shape as a hand-written piece (NAME, BPM, LAYERS, step(),
-optional TARGETS / EFFECTORS / REGULATORS ...), so it plays through the normal
-engine: bar-line swaps, self-regulation, safety, OSC, GUI, Ears.
+A soundscape is four parts over one slow clock (one step a second, a "bar" of four: the clock
+only schedules, nothing on it is a beat):
+
+  DronePart    the root (and, softer, its fifth) in the low register, held, mono; it follows the
+               chord's root with a slow crossfade (twice the pad's), never a retrigger
+  PadPart      the chord, voice-led: each new chord's tones are placed as near as they can be to
+               the old ones, a tone both chords share simply holds, the others crossfade (4-12 s)
+  TexturePart  reversed (or not) granular clouds on chord tones, one at a time, and an optional
+               field-recording bed underneath, held
+  AccentPart   sparse foreground notes (bell, pluck or a short reversed swell) on high chord
+               tones, washed into the echo and the reverb
+
+The Soundscape (the conductor) holds the harmony (the genome's mode on its root; a chord on one of
+the mode's degrees, stacked by the pad's colour) and moves it every chord_s seconds to a related
+degree, and the weather: two slow waves (swell_s) that swell each part's level, the pad's
+brightness and how often clouds and accents come, each part a little after the other.
+
+build_module(genome) makes a playable piece of one genome (the pre-listen, the clips); the
+four-node group (sonic_bin/nodes/group.py) plays four parts from four organisms on one Soundscape.
 """
 from __future__ import annotations
 
 import math
 import types
 
-from ..generators import binary, numeric
-from .genome import validate
+import numpy as np
 
-MAX_HZ = 17500.0
+from .genome import COLOURS, MODES, validate
 
-
-def metric_strength(i_bar: int, n: int) -> int:
-    """How strong a step is in the bar: 3 downbeat, 2 half bar, 1 beat, 0 between beats."""
-    return 3 if i_bar == 0 else 2 if i_bar % max(1, n // 2) == 0 else 1 if i_bar % max(1, n // 4) == 0 else 0
-
-
-def ratio_of(tuning: dict, degree: int) -> float:
-    sysname = tuning.get("system", "just")
-    rs = tuning.get("ratios") or [1.0]
-    if sysname == "harmonic":
-        return float(degree + 1)
-    if sysname == "inharmonic":
-        return float((degree + 1) ** tuning.get("stretch", 1.07))
-    r = rs[degree % len(rs)] * 2 ** (degree // len(rs))
-    if sysname == "equal":
-        r = 2 ** (round(12 * math.log2(r)) / 12)
-    return float(r)
+STEP_S = 1.0                    # the clock: one step a second ...
+STEPS_PER_BAR = 4               # ... four to a "bar" (bar lines only schedule: swaps, style switches)
+BPM = 60.0 * STEPS_PER_BAR / 4 / STEP_S
+LAYERS = {"drone": ("drone",), "pad": ("pad",), "texture": ("tex", "field"), "accents": ("acc",)}
+WEATHER_LAG_S = {"drone": 0.0, "pad": 25.0, "texture": 50.0, "accents": 75.0}   # each part swells a little after the last
+SWELL_DB = 6.0                  # the weather's level swing at depth 1, either way
+PROGRESSION = (0, 3, 4, 5, 1)   # degrees a chord may move to (I, IV, V, vi, ii of the mode)
+# each part's loudness at the same genome level, balanced by ear and meter (5 Dec: solo renders at
+# level 0.3 measured drone -17, pad -24, clouds -30, field -29, accents -31 LUFS, the drone 81 % of the
+# energy below 60 Hz; the reference tracks have ~16 %): these bring them to about -26, -24, -25, -27, -28
+CALIBRATE = {"drone": 0.35, "pad": 1.0, "texture": 1.8, "field": 1.25, "accents": 1.4}
+REGISTER = {"drone": 1, "pad": 4, "texture": 8, "accents": 8}   # x root_hz: where each part's octave 0 sits
 
 
-class _Pattern:
-    """When does a layer fire? Deterministic given the piece's seeded rng."""
-
-    def __init__(self, spec: dict, steps: int):
-        self.kind = spec.get("kind", "prob")
-        self.spec = spec
-        self.steps = steps
-        if self.kind == "euclid":
-            self.bits = binary.euclid(spec["k"], spec["n"], spec.get("rotate", 0))
-        elif self.kind == "bits":
-            self.bits = binary.from_text(spec["text"])
-        elif self.kind == "ca":
-            self.cells = numeric.automaton(spec["rule"], 64, 1)[0]
-            self.idx = [(32 - steps // 2 + spec.get("offset", 0) + i) % 64 for i in range(steps)]
-            self.started = False
-            self.row = "0" * steps
-        elif self.kind == "logistic":
-            self.x = 0.37
-
-    def new_bar(self):
-        if self.kind == "ca":
-            if self.started:
-                self.cells = numeric.automaton(self.spec["rule"], 64, 2, self.cells)[1]
-            self.started = True
-            self.row = "".join("1" if self.cells[i] else "0" for i in self.idx)
-
-    def fires(self, step: int, step_in_bar: int, rng) -> bool:
-        k, s = self.kind, self.spec
-        if k == "euclid" or k == "bits":
-            return self.bits[step % len(self.bits)] == "1"
-        if k == "prob":
-            return rng.random() < s["p"]
-        if k == "ca":
-            return self.row[step_in_bar % len(self.row)] == "1"
-        if k == "every":
-            return (step - s.get("offset", 0)) % s["n"] == 0
-        if k == "primes":
-            return any(step % q == 0 for q in s["of"])
-        if k == "logistic":
-            self.x = s["r"] * self.x * (1 - self.x)
-            if not 0 < self.x < 1:
-                self.x = 0.37
-            return self.x > s["threshold"]
-        return False
+def db(x: float) -> float:
+    return 10.0 ** (x / 20.0)
 
 
-def build_module(genome: dict, tune=None) -> types.ModuleType:
-    """tune: optional tune(p, L, degree) -> Hz, which replaces the genome's own tuning (the
-    four-node group retunes every pitched layer to one shared chord). Without it: unchanged."""
+class Soundscape:
+    """The harmony and the weather that the four parts share."""
+
+    def __init__(self, tuning: dict, weather: dict, seed: int):
+        self.rng = np.random.default_rng(int(seed) + 101)
+        self.root = float(tuning["root_hz"])
+        self.activity = 1.0          # how often accents come, x0.5-x2: the TD picture's motion (live only; 1 offline)
+        self.mode = MODES[tuning["mode"]]
+        self.weather = dict(weather)
+        self.degree = 0
+        self.next_at = 0.0                     # seconds: when the chord may move on
+        self.changes = 0
+        a, b = self.weather["swell_s"]
+        self.ph = self.rng.uniform(0, 2 * math.pi, 2)
+
+    def retune(self, tuning: dict) -> None:
+        self.root, self.mode = float(tuning["root_hz"]), MODES[tuning["mode"]]
+
+    def semis(self, step: int) -> float:
+        """Semitones of the mode's scale step (any integer: octaves wrap)."""
+        o, i = divmod(step, len(self.mode))
+        return 12 * o + self.mode[i]
+
+    def chord_steps(self, colour: str) -> list[int]:
+        return [self.degree + s for s in COLOURS[colour]]
+
+    def tones(self, colour: str, base_hz: float) -> list[float]:
+        """The chord's tones (stacked by colour) as Hz, from its root's octave above base_hz."""
+        r = self.root * 2 ** (self.semis(self.degree) / 12)
+        while r < base_hz:
+            r *= 2
+        while r >= 2 * base_hz:
+            r /= 2
+        return [r * 2 ** ((self.semis(s) - self.semis(self.degree)) / 12) for s in self.chord_steps(colour)]
+
+    def chord_root(self, base_hz: float) -> float:
+        return self.tones("triad", base_hz)[0]
+
+    def name(self) -> str:
+        names = ("I", "II", "III", "IV", "V", "VI", "VII")
+        return names[self.degree % 7]
+
+    def due(self, t_s: float) -> bool:
+        return t_s >= self.next_at
+
+    def move(self, t_s: float) -> None:
+        """The chord moves on to a related degree; the next move after chord_s (a pair: drawn between)."""
+        if self.changes > 0:
+            options = [d for d in PROGRESSION if d != self.degree]
+            self.degree = int(self.rng.choice(options))
+        lo, hi = self.weather["chord_s"]
+        self.next_at = t_s + float(self.rng.uniform(lo, hi))
+        self.changes += 1
+
+    def swell(self, t_s: float, part: str) -> float:
+        """The weather for this part now: -1 (low) .. 1 (high), two slow waves laid together."""
+        a, b = self.weather["swell_s"]
+        t = t_s - WEATHER_LAG_S.get(part, 0.0)
+        x = 0.65 * -math.cos(2 * math.pi * t / a + self.ph[0]) + 0.35 * -math.cos(2 * math.pi * t / b + self.ph[1])
+        return max(-1.0, min(1.0, x))
+
+    def knob(self, t_s: float, part: str) -> float:
+        """A part's level factor from the weather (1 = as bred)."""
+        return db(SWELL_DB * self.weather["depth"] * self.swell(t_s, part))
+
+
+class Part:
+    """One component of one organism, played on the shared Soundscape. The group may scale its
+    level (gain: the style's level for the part, the node's fade) and swap it for another's."""
+    role = ""
+
+    def __init__(self, g: dict, layer_names=None):
+        self.g = g[self.role]
+        self.genome = g
+        self.layers = tuple(layer_names or LAYERS[self.role])
+        self.gain = 1.0                         # the world's level for this part
+        self.bright_add = 0.0                   # the world's brightness offset (the pad)
+        self.held: list = []
+
+    def level(self, p, sc) -> float:
+        return self.gain * sc.knob(p.now / p.sr, self.role)
+
+    def begin(self, p, sc, fade_s: float) -> None:
+        pass
+
+    def chord(self, p, sc, xfade_s: float) -> None:
+        pass
+
+    def tick(self, p, sc) -> None:
+        """Every step (a second): the weather moves the held voices' levels."""
+        lv = self.level(p, sc)
+        for v in self.held:
+            v.level_to(p.now, lv, p.sr)
+
+    def end(self, p, release_s: float) -> None:
+        for v in self.held:
+            v.release(p.now, int(release_s * p.sr))
+        self.held = []
+
+    def busy(self) -> float:
+        """How much this part is doing (0-1), for the window and the energy."""
+        return 1.0 if self.held else 0.0
+
+
+class DronePart(Part):
+    role = "drone"
+
+    def _start(self, p, sc, fade_s):
+        d = self.g
+        hz = self._tonic(sc)
+        lv = self.level(p, sc)
+        k = dict(warmth=d["warmth"], drift_cents=d["drift_cents"], drift_s=d["drift_s"], level=lv,
+                 attack_ms=fade_s * 1000.0)
+        a = d["level"] * CALIBRATE["drone"]
+        self.held = [p.drone(self.layers[0], hz, amp=a, **k)]
+        if d["fifth"] > 0.01:
+            self.held.append(p.drone(self.layers[0], hz * 1.5, amp=a * d["fifth"] * 0.6, **k))
+        self.hz = hz
+
+    def _tonic(self, sc) -> float:
+        """A pedal: the key's home note (with its fifth), whatever chord drifts above it. Following
+        each chord's root crossfaded two low tones a step apart for 16 s: a rough beat in the bass
+        (Ears, 5 Dec)."""
+        return sc.root * 2 ** self.g["octave"]
+
+    def begin(self, p, sc, fade_s):
+        self._start(p, sc, max(fade_s, self.g["attack_s"]))
+
+    def chord(self, p, sc, xfade_s):
+        hz = self._tonic(sc)
+        if abs(math.log2(hz / self.hz)) < 0.01:
+            return                                  # the same key: the drone holds (a chord change)
+        old = self.held
+        self._start(p, sc, 2 * xfade_s)
+        for v in old:
+            v.release(p.now, int(2 * xfade_s * p.sr))
+
+
+class PadPart(Part):
+    role = "pad"
+    RANGE = 2.2                                 # octaves the voicing may spread over
+    FLOOR_HZ = 130.0                            # the low end is the drone's: below this the pad's detuned
+                                                # copies throb slowly against each other (Ears, 5 Dec)
+
+    @classmethod
+    def _floor(cls, tones):
+        return sorted(t * 2 ** max(0, math.ceil(math.log2(cls.FLOOR_HZ / t))) for t in tones)
+
+    def _voicing(self, sc) -> list[float]:
+        d = self.g
+        base = sc.root * REGISTER["pad"] * 2 ** d["octave"]
+        tones = sc.tones(d["colour"], base)
+        if d["voicing"] == "open":                  # every other tone an octave up
+            tones = [t * (2 if i % 2 else 1) for i, t in enumerate(tones)]
+        elif d["voicing"] == "spread":
+            tones = [t * 2 ** (i % 3 == 2) * (0.5 if i == 0 else 1) for i, t in enumerate(tones)]
+        return self._floor(tones)
+
+    def _led(self, sc) -> list[float]:
+        """The new chord's tones, each placed in the octave nearest the old voice it takes over."""
+        new = self._voicing(sc)
+        if not getattr(self, "hz", None):
+            return new
+        out = []
+        for i, t in enumerate(new):
+            ref = self.hz[min(i, len(self.hz) - 1)]
+            k = round(math.log2(ref / t))
+            out.append(t * 2 ** k)
+        return self._floor(out)
+
+    def _play(self, p, sc, hz, fade_s):
+        d = self.g
+        n = len(hz)
+        lv = self.level(p, sc)
+        amp = d["level"] / math.sqrt(max(1, n))
+        bright = self.bright(p, sc)
+        return [p.wash(self.layers[0], f, amp=amp, pan=(i / max(1, n - 1) - 0.5) * 0.6 * d["width"] if n > 1 else 0.0,
+                       attack_ms=fade_s * 1000.0, wave=d["wave"], detune_cents=d["detune_cents"], copies=d["copies"],
+                       bright=bright, lfo_s=d["lfo_s"], lfo_depth=d["lfo_depth"], width=d["width"], level=lv)
+                for i, f in enumerate(hz)]
+
+    def bright(self, p, sc) -> float:
+        return min(1.0, max(0.0, self.g["bright"] + self.bright_add
+                            + 0.2 * sc.weather["depth"] * sc.swell(p.now / p.sr, "pad")))
+
+    def begin(self, p, sc, fade_s):
+        self.hz = self._voicing(sc)
+        self.held = self._play(p, sc, self.hz, max(fade_s, self.g["attack_s"]))
+
+    def chord(self, p, sc, xfade_s):
+        new = self._led(sc)
+        keep, go, add = [], [], []
+        pool = list(zip(self.hz, self.held))
+        for f in new:                               # a tone both chords share holds
+            m = next((x for x in pool if abs(math.log2(x[0] / f)) < 0.005), None)
+            if m is not None:
+                pool.remove(m)
+                keep.append(m)
+            else:
+                add.append(f)
+        go = [v for _, v in pool]
+        for v in go:
+            v.release(p.now, int(xfade_s * p.sr))
+        added = self._play(p, sc, add, xfade_s)
+        self.hz = [f for f, _ in keep] + add
+        self.held = [v for _, v in keep] + added
+
+    def tick(self, p, sc):
+        super().tick(p, sc)
+        b = self.bright(p, sc)
+        for v in self.held:
+            v.bright_to(p.now, b, p.sr)
+
+
+class TexturePart(Part):
+    role = "texture"
+
+    def __init__(self, g, layer_names=None):
+        super().__init__(g, layer_names)
+        if self.g["field"] and self.g["field_level"] > 0:
+            from ..dsp.field import load
+            load(self.g["field"])                   # decoded and cached now, while the piece is built
+        self.cloud_at = -1e9
+        self.n = 0
+
+    def begin(self, p, sc, fade_s):
+        d = self.g
+        self.held = []
+        if d["field"] and d["field_level"] > 0:
+            self.held = [p.field(self.layers[1], d["field"], amp=d["field_level"] * CALIBRATE["field"], band=tuple(d["field_band"]),
+                                 attack_ms=max(fade_s, 6.0) * 1000.0, level=self.level(p, sc))]
+        self.cloud_at = p.now / p.sr - self.g["cloud_s"] * self.g["gap"] * 0.6      # the first cloud soon
+
+    def tick(self, p, sc):
+        super().tick(p, sc)
+        d = self.g
+        t = p.now / p.sr
+        every = d["cloud_s"] * d["gap"] / max(0.3, sc.knob(t, "texture") ** 0.5)   # the weather: more often at its height
+        if d["level"] <= 0 or t - self.cloud_at < every:
+            return
+        self.cloud_at = t
+        self.n += 1
+        tones = sc.tones(self.genome["pad"]["colour"], sc.root * REGISTER["texture"] * 2 ** d["octave"])
+        hz = tones[int(sc.rng.integers(len(tones)))]
+        p.granular(self.layers[0], hz, ms=d["cloud_s"] * 1000.0, amp=d["level"] * CALIBRATE["texture"] * self.level(p, sc),
+                   pan=float(sc.rng.uniform(-0.3, 0.3)), grain_ms=d["grain_ms"], density_hz=d["density_hz"],
+                   scan_jitter=d["scan_jitter"], reverse=d["reverse"], shimmer=d["shimmer"],
+                   pitch_ratios=tuple(d["pitch_ratios"]))
+
+    def busy(self) -> float:
+        return 1.0
+
+
+class AccentPart(Part):
+    role = "accents"
+
+    def tick(self, p, sc):
+        d = self.g
+        t = p.now / p.sr
+        rate = d["per_min"] / 60.0 * STEP_S * sc.knob(t, "accents") ** 0.5 * sc.activity
+        if d["level"] <= 0 or sc.rng.random() >= rate:
+            return
+        tones = sc.tones(self.genome["pad"]["colour"], sc.root * REGISTER["accents"] * 2 ** (d["octave"] - 1))
+        hz = tones[int(sc.rng.integers(len(tones)))]
+        amp = d["level"] * CALIBRATE["accents"] * self.level(p, sc)
+        pan = float(sc.rng.uniform(-0.6, 0.6))
+        delay = int(sc.rng.integers(0, p.sr))       # anywhere in the second: no grid to be heard
+        dec = d["decay_s"] * 1000.0
+        if d["timbre"] == "bell":
+            p.bell(self.layers[0], hz, ms=dec * 4, amp=amp * 0.8, pan=pan, delay=delay, decay_ms=dec)
+        elif d["timbre"] == "pluck":
+            p.pluck(self.layers[0], hz, ms=dec * 4, amp=amp, pan=pan, delay=delay, decay_ms=dec)
+        else:                                       # a short reversed swell into its tone
+            p.granular(self.layers[0], hz, ms=max(1500.0, dec * 1.5), amp=amp * 1.2, pan=pan, delay=delay,
+                       grain_ms=90.0, density_hz=30.0, reverse=True, shimmer=0.3)
+
+    def busy(self) -> float:
+        return min(1.0, self.g["per_min"] / 6.0)
+
+
+PARTS = {"drone": DronePart, "pad": PadPart, "texture": TexturePart, "accents": AccentPart}
+
+
+def space_of(g: dict, accents: dict | None = None) -> dict:
+    """The genome's room, as engine/depth.py takes it (each part sent on its own: the drone almost
+    dry and high-passed out of the reverb, the pad deep, the texture wide, the accents into the echo)."""
+    s = g["space"]
+    a = accents or g["accents"]
+    w = s["wet"]
+    return {"reverb_seconds": s["reverb_s"], "delay_beats": (s["delay_l_ms"] / 1000.0, s["delay_r_ms"] / 1000.0),
+            "delay_feedback": s["feedback"], "delay_pingpong": False, "delay_to_reverb": s["delay_to_reverb"],
+            "reverb_hpf_hz": s["reverb_hpf_hz"], "delay_db": -3.0, "reverb_db": 0.0,
+            "delay_send": {"events": 0.2 * w, "drone": 0.0, "pad": 0.15 * w, "texture": 0.35 * w,
+                           "accents": a["delay_send"]},
+            "reverb_send": {"events": 0.5 * w, "drone": 0.12, "pad": 0.75 * w, "texture": 0.7 * w,
+                            "accents": a["reverb_send"]}}
+
+
+def set_space(p, depth: dict) -> None:
+    """The room, now (the delay times too, not from the next bar line). Live and offline alike."""
+    d = getattr(p._engine, "depth", None)
+    if d is not None and hasattr(d, "set_space"):
+        d.set_space(depth)
+        d.on_step(p.now, 0, p._engine.transport)
+
+
+def xfade_of(g: dict) -> float:
+    """How long a chord change crossfades, s (the pad's attack, inside 4-12 s)."""
+    return min(12.0, max(4.0, g["pad"]["attack_s"]))
+
+
+def build_module(genome: dict) -> types.ModuleType:
+    """One genome as a playable piece: its four parts on its own soundscape, in its own room."""
     g, _ = validate(genome)
     m = types.ModuleType(f"organism_{g['id']}")
     m.GENOME = g
     m.NAME = g["id"]
-    m.BPM = g["bpm"]
+    m.BPM = BPM
     m.SEED = g["seed"]
-    m.STEPS_PER_BAR = g["steps"]
-    layers = g["layer"]
-    m.LAYERS = [L["name"] for L in layers]
-    bands = sorted({tuple(L["band"]) for L in layers if L["voice"] == "noise" and L.get("band")})
-    m.NOISE_BANDS = [tuple(b) for b in bands]
-    c = g["cyber"]
-    if c["targets"]:
-        m.TARGETS = {k: tuple(v) for k, v in c["targets"].items()}
-        m.EFFECTORS = {k: tuple(v) for k, v in c["effectors"].items()}
-        m.REGULATORS = [tuple(r) for r in c["regulators"]]
-        effs = list(c["effectors"])
-        m.REWIRE_CANDIDATES = {s: list(c.get("rewire", {}).get(s, effs)) for s in c["targets"]}
-        m.ULTRASTABLE_AFTER_S = c["ultrastable_after"]
-        m.DISTURBANCES_PER_MINUTE = c["disturbances_per_minute"]
-        m.DISTURBANCE_KINDS = tuple(c["disturbance_kinds"])
-        m.SENSOR_SMOOTHING_S = dict(c["smoothing"])
-        m.MEMORY = dict(c.get("memory", {}))
-        m.TARGET_DRIFT = float(c.get("target_drift", 0.0))
-        m.TARGET_DRIFT_PERIOD_S = float(c.get("target_drift_period", 60.0))
-        m.RUPTURE = str(c.get("rupture", "none"))
-        m.RUPTURE_STRENGTH = float(c.get("rupture_strength", 0.5))
-        hz = float(g["tuning"]["root_hz"])                 # the settle tone: its own root, in a clear register
-        while hz < 440.0:
-            hz *= 2
-        while hz >= 1760.0:
-            hz /= 2
-        m.SETTLE_HZ = hz
-    defaults = {k: v[0] for k, v in c["effectors"].items()}
-    form = (g.get("form") or {}).get("sections") or []
-    if len(form) >= 2:
-        m.SECTIONS = [(sec["name"], sec["bars"]) for sec in form]
-    tuning = g["tuning"]
-    st = g["structure"]
-
-    def fx(p, name, fallback):
-        return p.fx.get(name, defaults.get(name, fallback))
+    m.STEPS_PER_BAR = STEPS_PER_BAR
+    m.BEATS_PER_BAR = STEPS_PER_BAR
+    m.LAYERS = [n for r in PARTS for n in LAYERS[r]]
+    m.DEPTH_PARTS = {n: r for r in PARTS for n in LAYERS[r]}
+    parts_proto = {r: PARTS[r](g) for r in PARTS}      # (the texture's recording is loaded now, off the audio thread)
 
     def setup(p):
-        p.state.pats = [None if L["voice"] == "drone" else _Pattern(L["pattern"], g["steps"]) for L in layers]
-        p.state.side = [1] * len(layers)
-        p.state.deg = [0] * len(layers)
-        p.state.cents = 0.0
-        p.state.flags = ""
-
-    def section(p):
-        return form[p.section % len(form)] if form else None
-
-    def pitch(p, L, extra_deg=0):
-        sec = section(p)
-        reg = fx(p, "register", 0.0) + p.disturbance.get("register", 0.0) + (sec["register"] if sec else 0.0)
-        d = L["degrees"][extra_deg % len(L["degrees"])]
-        if tune is not None:
-            hz = tune(p, L, d) * 2 ** (reg / 12)
-        else:
-            root = tuning["root_hz"] * 2 ** (p.state.cents / 1200)
-            hz = root * ratio_of(tuning, d) * 2 ** L["octave"] * 2 ** (reg / 12)
-        return min(MAX_HZ, max(25.0, hz))
-
-    def pan_of(p, i, L, rng):
-        pn = L.get("pan", 0.0)
-        if pn == "alternate":
-            p.state.side[i] = -p.state.side[i]
-            return float(p.state.side[i])
-        if pn == "random":
-            return float(rng.uniform(-1, 1))
-        if pn == "spread":
-            return float(rng.choice([-1.0, 0.0, 1.0]))
-        if pn == "centre":
-            return 0.0
-        return float(pn)
-
-    def layer_on(p, L):
-        sec = section(p)
-        return not sec or not sec["layers"] or L["name"] in sec["layers"]
-
-    def drones(p, i, L, breath: bool):
-        nv = len(L["degrees"])
-        n_on = max(1, min(nv, int(round(fx(p, "voices", nv)))))
-        sec = section(p)
-        quiet = 0.0 if not layer_on(p, L) else (0.3 if sec and sec["rest"] else 1.0)
-        if breath:
-            cycle = p.steps(g["steps"] * max(1, st["breath_bars"]))
-            rest = fx(p, "breath_rest", 0.3)
-            sound = int(cycle * (1 - rest))
-            rise, fall = min(p.ms(2500), sound // 3), min(p.ms(3000), sound // 2)
-        else:
-            rise, fall, sound = p.ms(1500), 0, 0
-        for v in range(nv):
-            pan = -0.7 + 1.4 * v / max(1, nv - 1) if nv > 1 else 0.0
-            p.tone(L["name"], hz=pitch(p, L, v), amp=L["level"] * quiet if v < n_on else 0.0, pan=pan, voice=v, ramp=rise)
-            if breath:
-                p.tone(L["name"], amp=0.0, voice=v, ramp=fall, delay=max(rise, sound - fall))
-
-    def chip(p, i, L, ms, i_bar):
-        """Additive chip roles: a pitch-swept kick, a bassline that restarts on the root each
-        bar, and an arpeggio that runs up and down the layer's degrees."""
-        v = L["voice"]
-        if v == "kick":
-            hz, sweep, decay = pitch(p, L, 0), 4.0, ms / 3
-        elif v == "bass":
-            p.state.deg[i] = 0 if i_bar == 0 else p.state.deg[i] + 1
-            hz, sweep, decay = pitch(p, L, p.state.deg[i]), 1.0, ms
-        else:
-            k = len(L["degrees"])
-            p.state.deg[i] += 1
-            j = p.state.deg[i] % max(1, 2 * k - 2)
-            hz, sweep, decay = pitch(p, L, j if j < k else 2 * k - 2 - j), 1.0, ms / 2
-        p.chip(L["name"], hz, ms=ms, amp=L["level"], pan=0.0 if v != "arp" else pan_of(p, i, L, p.rng),
-               wave=L["wave"], duty=L["duty"], partials=max(1, round(L["partials"] * fx(p, "partials", 1.0))), sweep=sweep, decay_ms=decay)
+        p.state.sc = Soundscape(g["tuning"], g["weather"], g["seed"])
+        p.state.parts = {r: PARTS[r](g) for r in PARTS}
+        p.state.on = False
 
     def step(p):
-        i_bar, rng = p.step_in_bar, p.rng
-        act = fx(p, "activity", 1.0)
-        lenf = fx(p, "length", 1.0)
-        sec = section(p)
-        if sec:
-            act *= 0.12 if sec["rest"] else sec["energy"]
-            if i_bar == 0 and p.bar_in_section == 0:
-                p.retarget(sec["targets"])                  # this section pursues its own goals
-                for i, L in enumerate(layers):
-                    if L["voice"] == "drone" and st["breath_bars"] == 0:
-                        drones(p, i, L, False)
-        if i_bar == 0:
-            if st["drift_cents"] > 0:
-                p.state.cents += float(rng.normal(0, st["drift_cents"]))
-                p.state.cents = max(-600.0, min(600.0, p.state.cents))
-            if p.state.flags:
-                p.bits(p.state.flags)
-            p.state.flags = ""
-            for pt in p.state.pats:
-                if pt is not None:
-                    pt.new_bar()
-            for i, L in enumerate(layers):
-                if L["voice"] == "drone":
-                    bb = st["breath_bars"]
-                    if bb > 0 and p.bar % bb == 0:
-                        drones(p, i, L, True)
-                    elif bb == 0 and (p.bar == 0 or p.bar % 4 == 0):
-                        drones(p, i, L, False)
-            if st["cut_per_bar"] > 0 and rng.random() < st["cut_per_bar"]:
-                a, b = st["cut_steps"]
-                p.cut(steps=int(rng.integers(min(a, b), max(a, b) + 1)), delay=p.steps(int(rng.integers(0, g["steps"]))))
-        first = True
-        for i, L in enumerate(layers):
-            pt = p.state.pats[i]
-            if pt is None:
-                continue
-            if not layer_on(p, L):
-                pt.fires(p.step, i_bar, rng)                 # keep the pattern's own clock running
-                continue
-            on = pt.fires(p.step, i_bar, rng)
-            if L["voice"] == "kick":
-                # the kick thins by the metre, never at random: off-beats go first, then it halves
-                # to beats 1 and 3, then only the downbeat is left, so the pulse stays a pulse
-                strength = metric_strength(i_bar, g["steps"])
-                on = on and strength >= (0 if act >= 0.9 else 1 if act >= 0.6 else 2 if act >= 0.35 else 3)
-            elif on and act < 1.0 and rng.random() > act:
-                on = False
-            elif not on and act > 1.0 and rng.random() < (act - 1.0) * 0.3:
-                on = True
-            if first:
-                p.state.flags += "1" if on else "0"
-                first = False
-            if not on:
-                continue
-            v = L["voice"]
-            ms = max(0.5, L["length_ms"] * lenf)
-            if v in ("click", "noise", "blip"):
-                # groove (user's taste, 2 December): accents lean on the metre; a roll turns one
-                # hit into 2-6 fast repeats inside the step. Without a groove gene: exactly as before.
-                gr = L.get("groove")
-                amp, hits = L["level"], 1
-                if gr:
-                    amp *= 1 + gr["accent"] * (metric_strength(i_bar, g["steps"]) / 3 - 0.5)
-                    if gr["roll"] > 0 and rng.random() < gr["roll"]:
-                        hits = int(gr["roll_n"])
-                        ms = min(ms, 0.9 * 1000 * p.step_samples / p.sr / hits)
-                pan = pan_of(p, i, L, rng)
-                for k in range(hits):
-                    d, a = int(k * p.step_samples / hits), amp * 0.9 ** k
-                    if v == "click":
-                        p.click(L["name"], a, pan=pan, delay=d, offset=int(L.get("offset", 0)))
-                    elif v == "noise":
-                        p.noise(L["name"], ms=ms, amp=a, pan=pan, delay=d,
-                                band=tuple(L["band"]) if L.get("band") else None)
-                    else:
-                        p.state.deg[i] += 1                  # a blip roll runs along the layer's notes
-                        p.blip(L["name"], pitch(p, L, p.state.deg[i]), ms=ms, amp=a, pan=pan, delay=d,
-                               ramp=min(p.ms(1), int(ms * 48 / 4)))
-            elif v in ("kick", "bass", "arp"):
-                if v == "kick":                              # the backbone: regulation may lengthen it, never
-                    ms = max(ms, L["length_ms"])             # shrink it to a tick (its decay follows its length)
-                chip(p, i, L, ms, i_bar)
-            elif v == "train":
-                reg = fx(p, "register", 0.0) + p.disturbance.get("register", 0.0)
-                p.train(L["name"], min(400.0, L["rate_hz"] * 2 ** (reg / 12)), ms=ms, amp=L["level"],
-                        pan=pan_of(p, i, L, rng))
+        sc, parts = p.state.sc, p.state.parts
+        t = p.now / p.sr
+        if not p.state.on:
+            p.state.on = True
+            set_space(p, space_of(g))
+            sc.move(t)
+            for part in parts.values():
+                part.begin(p, sc, 6.0)
+        elif sc.due(t):
+            sc.move(t)
+            p._engine.events.emit((p.now, "chord", sc.degree, sc.name()))
+            for part in parts.values():
+                part.chord(p, sc, xfade_of(g))
+        for part in parts.values():
+            part.tick(p, sc)
 
-    m.setup = setup
-    m.step = step
+    del parts_proto
+    m.setup, m.step = setup, step
     return m

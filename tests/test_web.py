@@ -15,7 +15,7 @@ from sonic_bin.nodes.group import ROLES, build_group
 from sonic_bin.tools.offline import render
 from sonic_bin.web import bridge as B
 
-FOUNDERS = {"pulse": "chip", "bass": "chip", "harmony": "breath", "melody": "automaton", "texture": "lattice"}
+FOUNDERS = {"drone": "nebula", "pad": "lumen", "texture": "frost", "accents": "prism"}
 
 
 class TestWebBridge(unittest.TestCase):
@@ -61,11 +61,11 @@ class TestWebBridge(unittest.TestCase):
         h = {"X-Sonicbin": "1"}
         for cmd in ("style", "save", "load"):
             self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": cmd}), h)[0], 204)
-        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "vote", "role": "bass", "value": -1}), h)[0], 204)
-        for bad in ({"role": "pulse", "value": 1}, {"role": "bass", "value": 2}, {"role": "bass"}):
+        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "vote", "role": "drone", "value": -1}), h)[0], 204)
+        for bad in ({"role": "bass", "value": 1}, {"role": "drone", "value": 2}, {"role": "drone"}):
             self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "vote", **bad}), h)[0], 400)
         self.assertEqual(list(self.b.commands()), [("nodes", "style"), ("nodes", "save"), ("nodes", "load"),
-                                                   ("nodes", "vote", "bass", -1)])
+                                                   ("nodes", "vote", "drone", -1)])
 
     def test_the_stream_carries_the_status_and_every_onset_and_step(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
@@ -74,8 +74,8 @@ class TestWebBridge(unittest.TestCase):
         while b"\r\n\r\n" not in got:
             got += s.recv(4096)
         self.assertEqual(len(self.b.clients), 1)    # the page listens from its first answer on
-        self.b.send(("snap", {"piece": "nodes", "bpm": 124.0, "playing": True, "pieces": ["not sent"]}))
-        self.b.send(("snap", {"piece": "nodes", "bpm": 126.0}))         # too soon after: not sent
+        self.b.send(("snap", {"piece": "nodes", "playing": True, "pieces": ["not sent"]}))
+        self.b.send(("snap", {"piece": "nodes", "playing": False}))         # too soon after: not sent
         self.b.send(("tree", []))                                       # not a status: ignored
         self.b.on_event("/sonicbin/onset", [3, 0.5])
         self.b.on_event("/sonicbin/step", [4, 17])
@@ -88,7 +88,7 @@ class TestWebBridge(unittest.TestCase):
         self.assertIn(b"event: s\ndata: 4 17\n\n", body)
         snaps = [json.loads(line[6:]) for line in body.split(b"\n") if line.startswith(b"data: {")]
         self.assertEqual(len(snaps), 1)
-        self.assertEqual(snaps[0]["bpm"], 124.0)
+        self.assertTrue(snaps[0]["playing"])
         self.assertNotIn("pieces", snaps[0])
         self.assertNotIn(b"freq", body)
 
@@ -130,15 +130,16 @@ class TestGroupView(unittest.TestCase):
         render(inst, 20.0, sr=48000, capture_pre=False)
         from sonic_bin.app import Session
         v = json.loads(json.dumps(Session.nodes_view(inst)))
-        self.assertEqual(set(v["nodes"]), {"bass", "harmony", "melody", "texture"})
+        self.assertEqual(set(v["nodes"]), {"drone", "pad", "texture", "accents"})
         for n in v["nodes"].values():
-            self.assertTrue(0.0 <= n["energy"] <= 1.0)
-            self.assertIn(n["state"], ("playing", "resting"))
+            self.assertTrue(0.0 <= n["energy"] <= 1.0)                  # where its swell is
+            self.assertIn(n["state"], ("playing", "waiting"))
         self.assertEqual(set(v["layers"].values()), set(ROLES))
-        self.assertGreater(v["bar"], 4)
-        self.assertEqual(v["steps"] % v["beats"], 0)
-        from sonic_bin.nodes.group import STYLES
-        self.assertEqual(v["tempo_range"], list(STYLES[v["style"]]["bpm"]))     # the page's tempo bar
+        self.assertGreater(v["bar"], 3)
+        self.assertTrue(0.0 <= v["swell"] <= 1.0)
+        self.assertIn(v["style"], v["styles"])
+        self.assertEqual(len(v["chord"]), 3)                              # degree, name, mode
+        self.assertNotIn("tempo_range", v)                                # no tempo: a soundscape
         self.assertIsNone(Session.nodes_view(None))
 
 

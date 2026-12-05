@@ -1,0 +1,71 @@
+id = "prism"
+kind = "ambient"
+about = "glassy: triangle pad, fast fine grains, plucks in a bright room"
+family = "glassy"
+seed = 32
+
+[tuning]
+root_hz = 73.4
+mode = "ionian"
+
+[drone]
+level = 0.22
+fifth = 0.4
+octave = 0
+warmth = 0.2
+drift_cents = 8.0
+drift_s = 40.0
+attack_s = 5.0
+
+[pad]
+level = 0.28
+wave = "triangle"
+bright = 0.65
+detune_cents = 9.0
+copies = 3
+attack_s = 4.0
+release_s = 6.0
+lfo_s = 20.0
+lfo_depth = 0.6
+width = 0.7
+voicing = "open"
+octave = 0
+colour = "add9"
+
+[texture]
+level = 0.24
+grain_ms = 50.0
+density_hz = 48.0
+scan_jitter = 0.3
+reverse = false
+shimmer = 0.7
+pitch_ratios = [1.0, 1.5, 2.0, 3.0]
+cloud_s = 5.0
+gap = 0.9
+octave = 0
+field = ""
+field_level = 0.0
+field_band = [200.0, 5000.0]
+
+[accents]
+level = 0.2
+timbre = "pluck"
+per_min = 6.0
+decay_s = 1.2
+octave = 3
+delay_send = 0.6
+reverb_send = 0.6
+
+[space]
+reverb_s = 7.0
+delay_l_ms = 250.0
+delay_r_ms = 375.0
+feedback = 0.45
+delay_to_reverb = 0.5
+reverb_hpf_hz = 250.0
+wet = 0.6
+
+[weather]
+swell_s = [100.0, 220.0]
+depth = 0.5
+chord_s = [25.0, 50.0]
