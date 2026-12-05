@@ -309,3 +309,23 @@ The hypothesis holds only in part: the limiter works little even at -15 (at most
 **Listen for (headphones, level matched):** at matched level the only difference is the peaks: `ambient_iter16a_seed3_matched.wav` and `ambient_iter16b_seed3_matched.wav` are a and b turned down to c's -18.8 LUFS; against `ambient_iter16c_seed3.wav`, do the loudest bells hit a touch harder in c? At their own levels: b and c are quieter (1.5 and 3.8 dB), on a phone c may feel small.
 **Clips:** `renders/styles/ambient_iter16{a,b,c}_seed{1,2,3}.wav`, `ambient_iter16{a,b}_seed3_matched.wav`.
 **Ben (5 Dec): "c (-18.8)".** Kept: ambient renders now aim at their references' median loudness (render_styles reads it from `profiles/ambient.json`; the other worlds and the Pi's phone clips stay at -15 LUFS). Re-rendered with no option, `ambient_iter16_seed{1,2,3}.wav` are bit-identical to the c clips; 238 tests pass. The mastered track: `renders/styles/ambient_iter16_seed1.wav` (-18.8 LUFS, true peak -4.2 dBTP, the limiter idle).
+
+### iter17: a third reference ("Edge of the Universe") and a walking bass (Ben's pick: off)
+**Reference (Ben, 5 Dec: "add as a reference"):** `My Soundscape for Sleeping at the Edge of the Universe` (36 min, `renders/overnight-2026-12-05/reference/edge_universe.wav`) joins ambient1 and ambient2 in `profiles/ambient.json` (10 windows). Ears on three 60 s pieces of it (5, 17, 30 min): very dark (brightness 103-126 Hz), ~70 % of the energy under 60 Hz, all tone and no noise, a mono low end (correlation 1.00), 0.1-0.3 note starts a second; its bass steps between three low notes (~31, 46, 62 Hz: root, fifth, octave) every 5-11 s, each throbbing ~0.9 times a second. The yardstick widens (Ben: more references are coming, so that's fine): median brightness 265 → 120 Hz, sub share 0.16 → 0.57, swell 13 → 4.2 LU; the loudness target -18.8 → -16.2 LUFS (the track is -12.7 as a whole), so ambient renders now come out 2.6 dB louder. style_profile measures a whole track's loudness a minute at a time now (it loaded all 36 min at once, ~1.6 GB; identical on ambient1 to 1e-12 dB; tests/test_style_profile.py).
+**Hypothesis:** I think a bass that walks between the key's root, fifth and octave under the drone, one tone gliding and never two overlapping, will bring the reference's sense of slow movement and weight, because that moving low note is the new track's most distinctive feature and our low end is a static rumble.
+**Change:** a new held voice, `dsp/drone.py Walk` (a sine with a soft octave, mono, its phase kept from block to block so it can glide; a slow throb on its level), played by the drone part when the world has a `walk` (Style.walk): the drone's octave down, a new note every 5-12 s, a 0.6 s glide, throb 0.9/s at depth 0.5. Only the ambient world has one. (The drone's earlier chord-following crossfade beat roughly, two low tones a step apart: one gliding voice can't.)
+
+| seed 3 | off | level 1, 1.5 s glide | level 3, 0.6 s | **level 5, 0.6 s (candidate)** |
+|---|---|---|---|---|
+| brightness, Hz | 299 | 284 | 198 | 140 |
+| sub / low / mid share | 20 / 48 / 28 % | 22 / 49 / 26 % | 31 / 51 / 16 % | 37 / 53 / 9 % |
+| low-end L/R correlation | 0.33 | 0.40 | 0.68 | 0.84 |
+| crest, dB | 17.3 | 17.2 | 16.5 | 14.9 |
+| sum of gaps (new profile) | 0.1 | | 0.2 | 0.2 |
+
+**Ears:** at level 1 the bass is buried in the rumble (no tone found at 41 Hz); at 5 it's the loudest part, stepping 41 / 62 / 82 Hz on the spectrogram as the reference does; calm, no pulsing (beat 0.01), healthy, the limiter barely works. Everything sits inside the wider yardstick, so the gaps can't choose between them: the ear decides. With the mix loudness-matched, the louder the bass the quieter the pad and bells (mid share 28 → 9 %).
+**Listen for:** is the walking bass the new track's weight, or does it crowd the rumble you like? Does level 5 bury the pad?
+**Tests:** 251; the ambient snapshot re-recorded on purpose (the other three worlds bit-identical); TestLiveTap failed once under the full suite's load and passes alone (known flaky).
+**Clips:** `renders/styles/ambient_iter17off_seed3.wav` (no bass), `ambient_iter17_seed3.wav` (level 1), `ambient_iter17L3_seed3.wav`, `ambient_iter17L5_seed3.wav`.
+**Ben (5 Dec): "Off."** The walking bass is out again (code reverted, parked in docs/parked.md); the reference stays. Kept: the third reference in `profiles/ambient.json` and style_profile's minute-at-a-time loudness. Ambient renders now aim at -16.2 LUFS (the new references' median). The clip of record: `renders/styles/ambient_iter17b_seed3.wav`, re-rendered after the revert: bit-identical to `ambient_iter17off_seed3.wav`.
+

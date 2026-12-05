@@ -137,13 +137,39 @@ def reference_loudness(paths, seconds: float = WINDOW_S, most: int = MAX_WINDOWS
     per, whole = [], {}
     for p in paths:
         x, sr = read(p)
-        x = np.asarray(x, np.float64)
-        whole[Path(p).name] = round(float(loudness(x, sr, sr // 10)["integrated"]), 2)
-        per += [loudness(x[a:b], sr, sr // 10)["integrated"] for a, b in windows(len(x), sr, seconds, most)]
+        whole[Path(p).name] = round(whole_lufs(x, sr), 2)
+        per += [loudness(np.asarray(x[a:b], np.float64), sr, sr // 10)["integrated"]
+                for a, b in windows(len(x), sr, seconds, most)]
     v = np.array([w for w in per if w is not None], float)
     return {"median": round(float(np.median(v)), 2), "p10": round(float(np.percentile(v, 10)), 2),
             "p90": round(float(np.percentile(v, 90)), 2), "windows": [round(float(w), 2) for w in v],
             "tracks": whole, "unit": "LUFS"}
+
+
+def whole_lufs(x, sr: int) -> float:
+    """A whole track's integrated loudness (BS.1770 gating, as ears.features.loudness), worked out a
+    minute at a time with the K-filter's state carried over, so a long track never sits in memory."""
+    from scipy import signal
+    from ..ears.features import k_weight_ba
+    b1, a1, b2, a2 = k_weight_ba(sr)
+    z1 = z2 = None
+    hop = sr // 10
+    ms = []                                                     # 100 ms mean squares, summed over channels
+    for a in range(0, len(x), 600 * hop):                       # 60 s chunks, a whole number of hops
+        c = np.asarray(x[a:a + 600 * hop], np.float64)
+        if z1 is None:
+            z1 = np.zeros((max(len(a1), len(b1)) - 1, c.shape[1]))
+            z2 = np.zeros((max(len(a2), len(b2)) - 1, c.shape[1]))
+        y, z1 = signal.lfilter(b1, a1, c, axis=0, zi=z1)
+        y, z2 = signal.lfilter(b2, a2, y, axis=0, zi=z2)
+        n = len(y) // hop
+        ms += list((y[:n * hop] ** 2).sum(axis=1).reshape(n, hop).mean(axis=1))
+    ms = np.asarray(ms)
+    z = np.convolve(ms, np.ones(4) / 4, mode="valid")           # 400 ms blocks, 75 % overlap
+    lb = -0.691 + 10 * np.log10(np.maximum(z, 1e-12))
+    keep = lb > -70
+    rel = -0.691 + 10 * np.log10(z[keep].mean()) - 10
+    return float(-0.691 + 10 * np.log10(z[keep & (lb > rel)].mean()))
 
 
 def gaps(prof: dict, got: dict) -> list:
