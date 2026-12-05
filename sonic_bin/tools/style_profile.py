@@ -124,9 +124,26 @@ def make(style: str, paths) -> dict:
     if sw:
         prof["features"][SWELL[0]] = {"median": float(np.median(sw)), "p10": float(min(sw)), "p90": float(max(sw)),
                                       "unit": SWELL[1], "what": SWELL[2]}
+    prof["loudness"] = reference_loudness(paths)
     PROFILES.mkdir(parents=True, exist_ok=True)
     (PROFILES / f"{style}.json").write_text(json.dumps(prof, indent=1))
     return prof
+
+
+def reference_loudness(paths, seconds: float = WINDOW_S, most: int = MAX_WINDOWS) -> dict:
+    """The references' integrated loudness (LUFS) over the profile's windows and over each whole
+    track: a loudness target for the finish stage (tools/safe_render, goal loop iter16), not a gap."""
+    from ..ears.features import loudness
+    per, whole = [], {}
+    for p in paths:
+        x, sr = read(p)
+        x = np.asarray(x, np.float64)
+        whole[Path(p).name] = round(float(loudness(x, sr, sr // 10)["integrated"]), 2)
+        per += [loudness(x[a:b], sr, sr // 10)["integrated"] for a, b in windows(len(x), sr, seconds, most)]
+    v = np.array([w for w in per if w is not None], float)
+    return {"median": round(float(np.median(v)), 2), "p10": round(float(np.percentile(v, 10)), 2),
+            "p90": round(float(np.percentile(v, 90)), 2), "windows": [round(float(w), 2) for w in v],
+            "tracks": whole, "unit": "LUFS"}
 
 
 def gaps(prof: dict, got: dict) -> list:

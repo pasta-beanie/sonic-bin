@@ -288,3 +288,24 @@ Top of the spectrum, share of the whole (3 seeds' mean; the clip with no pad at 
 
 **Ears, seed 1:** -15 LUFS, crest 15.0 dB, brightness 191 Hz (was 258; the tracks' median 265); sub 31 %, low 53 %, mid 15 %, high 1 %. The pad's tones at 164/246/329 Hz sway 0.9-1.5 times a second; no unwanted pulsing (0.01), no new clicks (1 click+tone, was 3). Style snapshot re-recorded (ambient only; the other three worlds bit-identical); 234 tests pass.
 **Clips:** `renders/styles/ambient_iter15_seed{1,2,3}.wav`.
+
+### iter16: the finish stage, true-peak safe, loudness from the references (Ben's pick: c, -18.8 LUFS)
+**Hypothesis:** I think a true-peak-safe finish with a loudness target taken from the references, instead of a fixed -15 LUFS, will keep the clip's dynamics closer to the liked tracks without any risk of overs, because today's limiter only sees sample peaks and the fixed target pushes quieter seeds up into it.
+**Change (tools/safe_render.py; render_styles gets `--lufs` and prints the limiter):** the limiter's detector looks at the signal oversampled 4x (ceiling -1.0 dBTP); check() reports the true peak and checks loudness within 1 LU of the chosen target; finish() reports the limiter's work (most and mean gain reduction, share of the time it takes off more than 0.1 dB). The default stays -15 LUFS (the Pi's phone clips use it too). No master EQ. The references' loudness is in `profiles/ambient.json` ("loudness"; style_profile make writes it from now on): ambient1 -16.48 LUFS as a whole, ambient2 -21.32; over the profile's 120 s windows median -18.8 (p10 -37.2, p90 -16.2: ambient2 has long quiet stretches). New tests: tests/test_safe_render.py (a tone whose samples miss its peaks reads 3 dB higher in true peak; after finish() it's <= -1 dBTP).
+**Found first:** the iter15 clips go over in true peak by up to 0.1 dB (seed 3: -0.9 dBTP, sample peak -1.0).
+
+| seed 1 / 2 / 3 | a: -15 LUFS (today) | b: -16.5 (ambient1) | c: -18.8 (reference windows' median) |
+|---|---|---|---|
+| true peak, dBTP | -1.01 / -1.0 / -1.01 | -1.89 / -2.4 / -1.01 | -4.19 / -4.7 / -2.71 |
+| limiter, most / mean dB | 0.62 / 0.012; 0.1 / 0; 2.1 / 0.017 | 0 / 0; 0 / 0; 0.6 / 0.011 | idle on all three |
+| limiter working | 0.5 % / 0 % / 1.4 % | 0 / 0 / 0.4 % | 0 |
+| crest, dB | 15.0 / 15.1 / 16.1 | 15.6 / 15.2 / 17.6 | 15.6 / 15.2 / 18.2 |
+| loudness range, LU | 7.8 / 7.1 / 5.6 | 7.8 / 7.1 / 5.6 | 7.8 / 7.1 / 5.6 |
+| **sum of gaps** | 0.11 / 0.19 / 0.02 | 0.11 / 0.19 / 0.02 | 0.12 / 0.19 / 0.02 |
+
+The hypothesis holds only in part: the limiter works little even at -15 (at most 1.4 % of the time), so the loudness range doesn't move; what it does take is the loudest moments: seed 3's peak 2 dB, seed 1's 0.6 dB (crest 16.1 → 18.2 and 15.0 → 15.6). The profile's features don't change with level, so the sums are the same.
+**Ears (seeds 1 and 3):** the same swell (7.8 / 5.6 LU), calm and no pulsing in all three; healthy. In c Ears counts fewer soft note starts (seed 1: 17 → 15) because its onset detector has a fixed floor, not because anything changed.
+**Tonal balance (no master EQ):** the gap left is seed 2's bass share (+0.11 since iter15: the saw pad's middle is gone); for a source-level iteration, e.g. the wash a little louder or reaching higher.
+**Listen for (headphones, level matched):** at matched level the only difference is the peaks: `ambient_iter16a_seed3_matched.wav` and `ambient_iter16b_seed3_matched.wav` are a and b turned down to c's -18.8 LUFS; against `ambient_iter16c_seed3.wav`, do the loudest bells hit a touch harder in c? At their own levels: b and c are quieter (1.5 and 3.8 dB), on a phone c may feel small.
+**Clips:** `renders/styles/ambient_iter16{a,b,c}_seed{1,2,3}.wav`, `ambient_iter16{a,b}_seed3_matched.wav`.
+**Ben (5 Dec): "c (-18.8)".** Kept: ambient renders now aim at their references' median loudness (render_styles reads it from `profiles/ambient.json`; the other worlds and the Pi's phone clips stay at -15 LUFS). Re-rendered with no option, `ambient_iter16_seed{1,2,3}.wav` are bit-identical to the c clips; 238 tests pass. The mastered track: `renders/styles/ambient_iter16_seed1.wav` (-18.8 LUFS, true peak -4.2 dBTP, the limiter idle).

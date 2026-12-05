@@ -139,5 +139,23 @@
    "unit": "LU",
    "what": "the whole track's slow loudness swing (30 s average, 10-90 %)"
   }
+ },
+ "loudness": {
+  "median": -18.8,
+  "p10": -37.19,
+  "p90": -16.17,
+  "windows": [
+   -16.98,
+   -15.35,
+   -42.13,
+   -18.73,
+   -18.87,
+   -32.25
+  ],
+  "tracks": {
+   "ambient1.wav": -16.48,
+   "ambient2.wav": -21.32
+  },
+  "unit": "LUFS"
  }
 }
