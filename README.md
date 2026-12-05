@@ -115,7 +115,7 @@ The Raspberry Pi breeds the ambient population (`evo/styles/ambient/`) around th
 systemctl --user stop sonic-nursery                     # already stopped and disabled since 5 Dec: harmless
 cd ~/sonic-bin && git pull
 .venv/bin/python -m sonic_bin.nodes.evolution seed   # the ten ambient founders, each pre-listened (~15 min)
-systemctl --user enable --now sonic-nursery             # start it, and at every boot again
+systemctl --user enable --now ~/sonic-bin/deploy/sonic-nursery.service   # start it, and at every boot again
 systemctl --user restart sonic-clip-page                # the phone page: ambient clips from now on
 ```
 
