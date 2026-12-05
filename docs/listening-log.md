@@ -61,3 +61,20 @@ Not chased: low_correlation. Our bass is mono on purpose (it survives phone spea
 | **sum of gaps** | **0.86 / 1.17 / 0.55** | **0.78 / 1.15 / 0.59** | **0.78 / 1.10 / 0.64** |
 
 The sum fell on two seeds, but only through small low_share shifts; the gap it aimed at barely moved (0.2 dB at most) and seed 3 got wider than the tracks. Two attempts, so max_jump goes to docs/parked.md: the jumps in the tracks come from something other than bells.
+
+### iter03: the pad up 3 dB in the ambient world (kept)
+**Hypothesis:** I think a louder pad will close the low_share gap because seeds 1-2 put 53-56% of their energy in 60-250 Hz (the tracks: 17-52%) and only 13-17% in the middle, where the pad's chords sit (the tracks' median: 21%).
+**First try, reverted:** the texture an octave lower (`REGISTER` 8 → 4), aimed at the steady 5-7 kHz lines. The gaps got worse on every seed (0.86/1.17/0.55 → 0.94/1.17/0.65: more weight in 60-250 Hz) and the lines stayed, because they aren't the texture's grains: they're the forest recording under it (with the bed off, the texture has no 4-8 kHz content at all).
+**Change:** `gains_db` pad 0 → +3 dB in `sonic_bin/styles/ambient.py` (+1.5 tried first: 0.84/1.12/0.50; +3 better on every seed).
+
+| | seed 1 | seed 2 | seed 3 |
+|---|---|---|---|
+| low_share | 0.53 → 0.51 | 0.56 → 0.55 | 0.37 → 0.39 |
+| mid_share | 0.17 → 0.23 | 0.13 → ~0.19 | 0.34 → ~0.36 |
+| width | 0.28 → 0.27 | 0.24 → 0.24 | 0.40 → 0.37 (+0.13 → +0.02) |
+| max_jump_db | 1.95 → 1.95 | 1.13 → 1.40 | 3.45 → 3.45 |
+| **sum of gaps** | **0.86 → 0.83** | **1.17 → 1.06** | **0.55 → 0.44** |
+
+**Ears, seed 1:** -15 LUFS; brightness 388 → 406 Hz; sub 22%, low 51%, mid 23% (the tracks' median 21%). The spectrogram shows the pad's chords filling 250-1000 Hz from about 13 s on. The pad's tones flutter (165, 185, 332, 496 and 988 Hz pulse 1.5-8 times a second, depth ~0.9, after 25 s); that was the same before this change (iter01 measures the same), so it isn't new, but now it's 3 dB more present.
+**Listen for:** the chords more in front, the drone a little less dominant. If the pad's shimmer (the flutter) bothers you, say so: it's a candidate for the next loop.
+**Clips:** `renders/styles/ambient_iter03c_seed{1,2,3}.wav` (iter03 = the reverted texture octave, iter03b = pad +1.5 dB).
