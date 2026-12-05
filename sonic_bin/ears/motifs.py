@@ -40,6 +40,9 @@ ROLE_OF_PREFIX = (("pulse", "pulse"), ("bass", "bass"), ("harm", "harmony"), ("m
 LETTER = {"melody": "M", "bass": "B", "harmony": "H", "texture": "T", "pulse": "P"}
 RANK = {"literal": 5, "transposed": 4, "changed ending": 3, "varied": 2.5, "same rhythm": 2, "same notes": 2, "new": 0}
 VARIED_MIN = 0.5            # similarity that counts as a varied return (random bars score about 0.1-0.3)
+VARIED_KEEP = 0.5           # ... and, pitched, at least this share of its notes kept in place and pitch:
+                            # the same rhythm with mostly new pitches is a new tune (5 Dec: 8 of the
+                            # group's 12 "varied" melody bars were just that, at 51 %)
 # audio thresholds: starting guesses, to be calibrated against listening (docs in the report)
 STEM_OK_DB, STEM_WEAK_DB = 0.0, -6.0
 MIX_OK_DB, MIX_WEAK_DB = 0.0, -6.0
@@ -154,7 +157,7 @@ def similarity(a, b) -> tuple[float, dict]:
     places = {r for r, _ in ta & tb}
     changed = len({r for r, _ in ta} & {r for r, _ in tb}) - len(places)
     return 0.5 * jr + 0.5 * jn, {"same": len(ta & tb), "added": len(sa - sb), "dropped": len(sb - sa),
-                                 "changed": max(0, changed)}
+                                 "changed": max(0, changed), "kept": len(ta & tb) / max(1, len(ta))}
 
 
 def _interval_words(semis: int) -> str:
@@ -195,7 +198,8 @@ def engine_claims(notes: list[Note], bars: dict) -> dict:
                 for qb in range(max(all_bars[0], b - WINDOW_BARS), b):      # mostly the same as a recent bar?
                     if qb in cells.get(role, {}):
                         sim, sinfo = similarity(c, cells[role][qb]["cell"])
-                        if sim >= VARIED_MIN and (best[0] != "varied" or sim > best[1]["similarity"]):
+                        if (sim >= VARIED_MIN and sinfo.get("kept", 1.0) >= VARIED_KEEP
+                                and (best[0] != "varied" or sim > best[1]["similarity"])):
                             best = ("varied", {**sinfo, "similarity": round(sim, 2)}, qb, cells[role][qb]["motif"])
             rel, info, pb, motif = best
             if rel == "new" or rel in ("same rhythm", "same notes") and c[1] is not None:
