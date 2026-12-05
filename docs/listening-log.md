@@ -197,3 +197,16 @@ Kept: iter08 (the rumble), iter10 (texture +2 dB), iter11 (rumble +2 dB). Revert
 | iter00 (loop 1 baseline) | 1.31 | 1.66 | 0.54 |
 | iter06 (Ben's pick, loop 2 baseline) | 0.84 | 1.11 | 0.29 |
 | iter11 | 0.06 | 0.05 | 0.05 |
+
+### iter12: the pad breathes slowly (Ben's pick, kept over the metric)
+**Ben (5 Dec):** "I like iter07 and iter07b. Iter10 and iter11 are the same to me, both excellent."
+**Change:** iter07's fixed-Hz spread of the pad's copies (`MAX_OFFSET_HZ = 0.6` in dsp/pad.py, Wash only) on top of iter11. The slower of his two picks, in line with his lean toward the softer, darker version.
+**Ears (seed 1):** the pad tones pulse 0.6-1.2 times a second (988 Hz: 8.0 → 0.6, 332 Hz: 5.3 → 0.6); nothing else moved (the 82 Hz drone over the rumble measures as in iter11).
+
+| sum of gaps | seed 1 | seed 2 | seed 3 |
+|---|---|---|---|
+| iter11 | 0.06 | 0.05 | 0.05 |
+| iter12 | 0.12 | 0.06 | 0.18 |
+
+The rise is all stereo width (s1 0.26 → 0.38, s3 0.35 → 0.40: slow beating of copies panned apart reads as width), as in iter07. Kept on Ben's ear; the metric guides, he decides. Style snapshots re-recorded (events unchanged, audio changed); all 10 genomes validate and play; tests pass.
+Clips: `renders/styles/ambient_iter12_seed{1,2,3}.wav`.

@@ -138,6 +138,9 @@ LOW_MONO_HZ, WIDE_HZ = 120.0, 400.0     # a wash tone's spread: none at 120 Hz, 
                                         # (the low end stays mono: Ears s4, 5 Dec)
 
 
+MAX_OFFSET_HZ = 0.6   # the outermost copies' offset: they beat against each other at most 1.2 times a second
+
+
 class Wash(Held):
     """The evolving pad (5 Dec, ambient): one held chord tone, wide and slowly alive.
 
@@ -163,7 +166,11 @@ class Wash(Held):
         a = 1.0 / n ** (2.0 if wave == "triangle" else 1.0)
         copies = max(1, int(copies))
         cents = np.linspace(-detune_cents, detune_cents, copies) if copies > 1 else np.zeros(1)
-        mult = np.concatenate([n * 2 ** (c / 1200.0) for c in cents])
+        # each copy is offset by the same number of Hz on every partial, the cents' offset at the tone itself
+        # capped at MAX_OFFSET_HZ: every tone and harmonic beats at the same slow rate (goal loop iter07, Ben's
+        # pick on 5 Dec; in cents, a 988 Hz tone's copies pulsed 8 times a second and its harmonics faster: a flutter)
+        off = np.clip(hz * (2 ** (cents / 1200.0) - 1.0), -MAX_OFFSET_HZ, MAX_OFFSET_HZ) / hz
+        mult = np.concatenate([n + o for o in off])
         keep = mult * hz < CEILING_HZ
         self.mult = mult[keep]
         self.copy = np.repeat(np.arange(copies), len(n))[keep]
