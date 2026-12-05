@@ -9,7 +9,7 @@ of ~13 LU over the whole track. The 3 Dec block is kept as ambient_v0 to compare
             detuned saw pads with slow attacks, texture's noise as a slow-breathing bed
   Harmony   the engine's chords, each played open (major -> maj7, minor -> m9 ...); a good score
             earns a change after ~125 s (32 bars at 60 bpm), a better one sooner (8-32 bars)
-  Rhythm    60-80 bpm, few notes; a soft steady beat (kick on every beat, a light snare on 2 and 4) since 5 Dec, for Ben
+  Rhythm    60-80 bpm, few notes; the pulse a soft heartbeat (1 and 3) that rises and falls with the arc
   Arc       Swell: two slow waves (2.5-4 and 4.5-7 minutes) laid together, so the swells come
             every 2-5 minutes and are never quite the same twice; it starts low
   Space     an 8 s reverb most of everything goes into, a long dark delay
@@ -54,7 +54,7 @@ STYLE = Style(
     about="slow, warm, wide: soft pads, bells and a drone in a big room, open chords, swells of minutes",
     palette=Palette(
         waves={"melody": "sine", "bass": "triangle"},
-        gains_db={"pulse": -9.0, "bass": -10.0, "harmony": -7.0, "melody": 0.0, "texture": -6.0},   # bass -10: "almost deafening"; pulse -9: "boring", "keep it soft" (Ben, 5 Dec)
+        gains_db={"pulse": -12.0, "bass": -10.0, "harmony": -7.0, "melody": 0.0, "texture": -6.0},   # bass -10: a drone (Ben, 5 Dec: "almost deafening")
         activity={"bass": 0.2, "melody": 0.3, "texture": 0.25},
         length={"bass": 3.0, "melody": 3.0, "texture": 3.0},
         voices={
@@ -70,8 +70,8 @@ STYLE = Style(
                     colours={"major": "maj7", "minor": "m9", "sus4": "sus2", "seventh": "add9",
                              "minor7": "m9", "add9": "add9"},
                     weights={"fit": 2.0, "motion": 1.5, "figures": 0.5, "pulse": 0.25}),
-    rhythm=Rhythm(bpm=(60.0, 80.0), start_bpm=70.0, busy=(1.5, 5.0), pulse="four"),   # a soft steady beat (Ben, 5 Dec: "boring"; was "heartbeat", 1 and 3)
-    arc=Swell(depth=0.6, pulse=0.3, bright=0.3),   # the swell barely moves the beat (was pulse 0.8, bias -0.5)
+    rhythm=Rhythm(bpm=(60.0, 80.0), start_bpm=70.0, busy=(1.5, 5.0), pulse="heartbeat"),
+    arc=Swell(depth=0.6, pulse=0.8, pulse_bias=-0.5, bright=0.3),
     space=Space(depth={"reverb_seconds": 8.0, "delay_beats": 1.5, "delay_feedback": 0.55,
                        "reverb_send": {"events": 0.6, "pulse": 0.6, "texture": 0.8},
                        "delay_send": {"events": 0.3, "pulse": 0.4, "texture": 0.4},
