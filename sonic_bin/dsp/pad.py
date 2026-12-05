@@ -78,19 +78,24 @@ class Pad:
 class Bell:
     kind = "bell"
     __slots__ = ("start", "length", "layer", "gl", "gr", "off_l", "off_r", "amp", "f1", "mult", "pamp",
-                 "decay", "edge", "phase")
+                 "decay", "edge", "attack", "phase")
 
-    def __init__(self, start, length, layer, gl, gr, off_l, off_r, hz, sr, amp, decay=0, rng=None):
+    def __init__(self, start, length, layer, gl, gr, off_l, off_r, hz, sr, amp, decay=0, rng=None, attack=0,
+                 top_hz=None):
+        """attack: samples to reach full level (0: struck, ~0.5 ms); top_hz: partials above it left out
+        (None: up to the ceiling). Both soften the strike (the ambient world, 5 Dec)."""
         self.start, self.length, self.layer = start, int(length), layer
         self.gl, self.gr, self.off_l, self.off_r = gl, gr, off_l, off_r
         self.amp = float(amp)
         self.f1 = hz / sr
         r, a = np.asarray(BELL_RATIOS), np.asarray(BELL_AMPS)
-        keep = r * hz < CEILING_HZ
+        keep = r * hz < min(CEILING_HZ, top_hz or CEILING_HZ)
+        keep[0] = True
         self.mult, self.pamp = r[keep], a[keep] / a[keep].sum()
         d = float(decay or self.length / 4)
         self.decay = d / self.mult ** 0.7                    # the high partials die first
         self.edge = 24.0
+        self.attack = float(max(self.edge, attack))
         rng = rng or np.random.default_rng(0)
         self.phase = rng.uniform(0, 2 * math.pi, len(self.mult))
 
@@ -103,8 +108,13 @@ class Bell:
         ph *= np.exp(-np.multiply.outer(1.0 / self.decay, t))   # each partial on its own time
         o = out[:n]
         np.dot(self.pamp, ph, out=o)
-        env = np.minimum((t + 0.5) / self.edge, (self.length - t - 0.5) / self.edge)
-        np.clip(env, 0.0, 1.0, out=env)
+        attack = getattr(self, "attack", 0.0)               # Pluck shares this render and has none
+        if attack > self.edge:                               # a soft strike: a raised-cosine rise
+            up = np.clip((t + 0.5) / attack, 0.0, 1.0)
+            env = (0.5 - 0.5 * np.cos(math.pi * up)) * np.clip((self.length - t - 0.5) / self.edge, 0.0, 1.0)
+        else:
+            env = np.minimum((t + 0.5) / self.edge, (self.length - t - 0.5) / self.edge)
+            np.clip(env, 0.0, 1.0, out=env)
         o *= env
         o *= self.amp
 

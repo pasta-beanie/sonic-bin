@@ -251,8 +251,9 @@ class Context:
         self._engine.events.emit((v.start, "freq", L.index, float(hz)))
 
     def bell(self, layer, hz, ms=None, samples=None, steps=None, amp=0.3, pan=0.0, delay=0, offset=0,
-             decay_ms=0.0):
-        """A glassy struck note (dsp/pad.py): inharmonic partials, the high ones dying first."""
+             decay_ms=0.0, attack_ms=0.0, top_hz=None):
+        """A glassy struck note (dsp/pad.py): inharmonic partials, the high ones dying first; attack_ms
+        and top_hz soften it (a slower strike, the partials above top_hz left out)."""
         L = self._inst.layer(layer)
         gl, gr = pan_gains(pan)
         ol, orr = self._offsets(offset)
@@ -260,7 +261,8 @@ class Context:
         a = self._inst.level_for(hz, float(amp))
         start = self.now + int(delay)
         rng = np.random.default_rng((int(hz * 100) * 7919 + start) & 0xFFFFFFFF)
-        v = Bell(start, n, L, gl, gr, ol, orr, float(hz), self.sr, a, self.ms(decay_ms) if decay_ms else 0, rng)
+        v = Bell(start, n, L, gl, gr, ol, orr, float(hz), self.sr, a, self.ms(decay_ms) if decay_ms else 0, rng,
+                 self.ms(attack_ms) if attack_ms else 0, top_hz)
         self._add(v, amp)
         self._engine.events.emit((v.start, "freq", L.index, float(hz)))
 

@@ -329,3 +329,18 @@ The hypothesis holds only in part: the limiter works little even at -15 (at most
 **Clips:** `renders/styles/ambient_iter17off_seed3.wav` (no bass), `ambient_iter17_seed3.wav` (level 1), `ambient_iter17L3_seed3.wav`, `ambient_iter17L5_seed3.wav`.
 **Ben (5 Dec): "Off."** The walking bass is out again (code reverted, parked in docs/parked.md); the reference stays. Kept: the third reference in `profiles/ambient.json` and style_profile's minute-at-a-time loudness. Ambient renders now aim at -16.2 LUFS (the new references' median). The clip of record: `renders/styles/ambient_iter17b_seed3.wav`, re-rendered after the revert: bit-identical to `ambient_iter17off_seed3.wav`.
 
+
+### iter18: the bell, softer (Ben: "the bell that plays in the second half is too sharp. Dampen it quite a bit."; kept: "Yes, commit it")
+**Found first:** the accents organism (frost) strikes a glassy bell, octave 3: three in the clip (26, 34, 46 s; seed 3), fundamentals 1.6, 2 and 4 kHz, partials up to ~11 kHz, full level within 0.5 ms (the strike). The sparkles up to 16 kHz at 34-37 and 46-48 s aren't the bell: they stay with the accents muted (the texture's grains).
+**Change:** a world setting, `Style.bell` (attack_ms, top_hz, db), passed to any accent that strikes a bell; the Bell voice gets a raised-cosine attack and leaves out partials above top_hz. The ambient world: 200 ms, 3 kHz, -6 dB (b). Other worlds, and bells with no setting, are bit-identical (new tests/test_bell.py; style snapshots unchanged: their founders strike no bell).
+
+| seed 3 | before (iter17b) | a: 80 ms, < 4 kHz, -3 dB | **b: 200 ms, < 3 kHz, -6 dB (kept)** |
+|---|---|---|---|
+| energy over 8 kHz, 33-38 s / 45-49 s | -46 / -35 dB | | -59 / -55 dB (no bell at all: -58 / -58) |
+| energy over 10 kHz, whole clip | 0.16 % | 0.00 % | 0.00 % |
+| note starts heard | 30 | 24 | 25 (none at the 34 and 46 s bells) |
+| brightness, Hz | 299 | 306 | 294 |
+
+**Ears:** each bell is now one soft tone with no strike; the rest of the mix measures the same (loudness -16.2 LUFS, crest 17.2 dB, calm, no pulsing). Still there: the 46 s bell's tone sits at 4 kHz, a pure high note, quieter.
+**Tests:** the ones covering the change (test_bell, test_ambient_voices, test_styles, test_style_regression, test_nodes: 23, all pass). They caught that the pluck shares the bell's render: fixed, plucks unchanged.
+**Clips:** `renders/styles/ambient_iter18_seed3.wav` (= b), `ambient_iter18a_seed3.wav`; before: `ambient_iter17b_seed3.wav`.

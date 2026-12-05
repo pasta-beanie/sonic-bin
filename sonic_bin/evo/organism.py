@@ -316,6 +316,7 @@ class TexturePart(Part):
 
 class AccentPart(Part):
     role = "accents"
+    bell_spec = None             # the world's softer bell (Style.bell), set by the group; None: as bred
 
     def tick(self, p, sc):
         d = self.g
@@ -330,7 +331,9 @@ class AccentPart(Part):
         delay = int(sc.rng.integers(0, p.sr))       # anywhere in the second: no grid to be heard
         dec = d["decay_s"] * 1000.0
         if d["timbre"] == "bell":
-            p.bell(self.layers[0], hz, ms=dec * 4, amp=amp * 0.8, pan=pan, delay=delay, decay_ms=dec)
+            b = self.bell_spec or {}
+            p.bell(self.layers[0], hz, ms=dec * 4, amp=amp * 0.8 * db(float(b.get("db", 0.0))), pan=pan, delay=delay,
+                   decay_ms=dec, attack_ms=float(b.get("attack_ms", 0.0)), top_hz=b.get("top_hz"))
         elif d["timbre"] == "pluck":
             p.pluck(self.layers[0], hz, ms=dec * 4, amp=amp, pan=pan, delay=delay, decay_ms=dec)
         else:                                       # a short reversed swell into its tone

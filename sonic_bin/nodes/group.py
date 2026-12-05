@@ -148,6 +148,8 @@ class Group:
             part = self.nodes[r].part
             part.gain = db(self.style.gains_db.get(r, 0.0) + float(g.get(r, 0.0)))
             part.bright_add = self.style.bright
+            if r == "accents":
+                part.bell_spec = self.style.bell
 
     def _space(self) -> None:
         set_space(self.p, dict(self.style.space.depth))

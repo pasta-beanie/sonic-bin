@@ -20,6 +20,8 @@ drifts, what room they share, and how the set opens:
              (Hz), octave (above the drone), copies (of each tone in the source: 1, the stretch moves enough), spread (how far left and right's phases
              differ: 0 mono .. 1 independent), drift (0: centred; the forest's is 0.35), with "drone" or "pad" (whose layer, weather and entry
              it shares); played whatever the texture brings (goal loop iter13-14)
+  bell       None, or a softer bell for accents that strike one (5 Dec): attack_ms (a slower strike),
+             top_hz (its partials above this left out), db (its level)
   enter      component -> the bar (4 s) it comes in on; fade_bars: how long it fades in
 
 One file per world in this package, each defining STYLE; the registry (__init__.py) finds them.
@@ -88,6 +90,7 @@ class Style:
     bright: float = 0.0
     bed: dict | None = None
     stretch: tuple = ()
+    bell: dict | None = None
     enter: dict = field(default_factory=dict)
     fade_bars: int = 3
     hidden: bool = False
@@ -118,7 +121,7 @@ class Style:
                 ch["space"] = Space(cur)
             elif k in ("gains_db", "enter") and isinstance(v, dict):
                 ch[k] = {**getattr(self, k), **v}
-            elif k in ("mode", "bright", "bed", "stretch", "fade_bars", "about"):
+            elif k in ("mode", "bright", "bed", "stretch", "bell", "fade_bars", "about"):
                 ch[k] = v
         if wx:
             ch["weather"] = replace(self.weather, **wx)
