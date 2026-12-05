@@ -126,3 +126,12 @@ What's left of the sums is the two parked gaps (max_jump 0.2-0.7, low_correlatio
 
 The metric's remaining complaint on seed 2 is the bass share (0.56 against the tracks' top 0.52); Ben hears the darker balance as closer to what he wants.
 **Tests:** all pass; ambient style snapshot re-recorded; the 10 Pi genomes validate and play.
+
+## Goal loop 2 (from iter06, Ben's pick), 5 Dec 2026
+Baseline: `renders/styles/ambient_iter06_seed{1,2,3}.wav`, sums 0.84 / 1.11 / 0.29.
+
+### iter07: the pad's flutter (reverted twice, parked, clips for Ben)
+**Hypothesis:** I think spreading the pad's copies by a fixed number of Hz instead of cents will take out the flutter (and lower the gap) because its tones pulsed 1.5-8 times a second (the higher the tone, the faster; lumen's copies are 14 cents apart) where the tracks' held tones barely move.
+**Attempt 1 (`MAX_OFFSET_HZ` 0.6 in dsp/pad.py, Wash only):** every pad tone now beats 0.6-1.2 times a second (988 Hz: 8.0 → 0.6). Sums 0.84/1.11/0.29 → 0.91/1.27/0.40: the slow beating of copies panned apart reads as width (s1 0.24 → 0.37, s3 0.34 → 0.40) and the bass share rose. Reverted.
+**Attempt 2 (cap 1.5 Hz: at most 3 beats a second):** pad tones 1.5-2.7 a second. Sums → 0.90/1.16/0.29: worse on two seeds, level on one. Reverted; parked.
+**For Ben's ears:** `ambient_iter07_seed*.wav` (the slowest breathing) and `ambient_iter07b_seed*.wav` (in between) against `ambient_iter06_seed*.wav`.
