@@ -1,9 +1,9 @@
 # What sonic-bin thinks you like
 
-from 18 votes: the votes favour more tonal, wider stereo, more repetitive
+from 114 votes: the votes favour more repetitive, less form, denser, less silence
 
-Votes: 12 yours (full weight), 6 Claude's (weight 0.5).
+Votes: 108 yours (full weight), 6 Claude's (weight 0.5).
 
-Checked by leaving each vote out in turn: 43% predicted correctly (chance is about 50 %).
+Checked by leaving each vote out in turn: 68% predicted correctly (chance is about 50 %).
 
-Influence on breeding: none. It needs at least 12 votes and more than 60% predicted correctly before it can steer anything.
+Influence on breeding: weight 0.15 (of 0.8).

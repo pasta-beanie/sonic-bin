@@ -1,0 +1,13 @@
+# sonic-bin four-node combination (chip), saved with S
+style = "chip"
+bpm = 140.0
+chord = 0
+chord_name = "110.0 Hz major"
+saved = "2026-12-04T16:13:28"
+
+[nodes]
+pulse = "g02689"
+bass = "g00895"
+harmony = "g00945"
+melody = "g00870"
+texture = "g02316"

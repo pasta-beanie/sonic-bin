@@ -1,0 +1,59 @@
+{
+  "hours": 3.0,
+  "births": {
+    "living": 1671,
+    "archived": 0,
+    "rejected": 12
+  },
+  "fresh": {
+    "tried": 34,
+    "joined": 34
+  },
+  "stopped_early": null,
+  "start": {
+    "living": 16,
+    "niches": {
+      "percussive dense": 2,
+      "sustained sparse": 5,
+      "percussive sparse": 4,
+      "pulse": 4,
+      "sustained dense": 1
+    },
+    "families": {
+      "breath": 8,
+      "automaton": 8,
+      "text": 2,
+      "lattice": 8,
+      "chip": 6,
+      "logistic": 1
+    },
+    "biggest_family": 8,
+    "voice_mixes": 6,
+    "distance": 0.8,
+    "free_gb": 6.3
+  },
+  "end": {
+    "living": 16,
+    "niches": {
+      "percussive dense": 4,
+      "percussive sparse": 3,
+      "sustained sparse": 3,
+      "sustained dense": 3,
+      "pulse": 3
+    },
+    "families": {
+      "breath": 8,
+      "automaton": 8,
+      "lattice": 4,
+      "beat": 3,
+      "logistic": 2,
+      "text": 8,
+      "chip": 3
+    },
+    "biggest_family": 8,
+    "voice_mixes": 9,
+    "distance": 0.834,
+    "free_gb": 6.3
+  },
+  "final_checkpoint": "/Users/ben/Documents/python-music/evo/snapshots/overnight-20261204-0602-end"
+}
