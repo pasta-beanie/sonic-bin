@@ -18,7 +18,8 @@ Live listening needs sonic-bin running (`python3 run.py`; `--device none` works 
 ## What one listen produces
 
 Each listen writes a folder `ears/sessions/<time>_<name>/` containing:
-- `summary.md`: a plain-language description, a list of measurements, and Claude's listening notes
+- `summary.md`: a plain-language description, the aspects (below), a list of measurements, and Claude's listening notes
+- `aspects.json`: the aspects, each a score 0-1 with its reason
 - `features.json`: every measurement, as time series plus onset, partial and cut lists
 - `capture.json` and `engine_state.json`: what the engine did during the listen. That's the events fired (placed at the moment they were heard), the piece, its seed and parameters, and the mutes
 - `audio.wav`: exactly what was heard
@@ -43,6 +44,21 @@ Sessions and comparisons are not stored in git; they can be regenerated.
 | Silence | share of time below −60 dBFS, hard cuts to digital silence (exact length), quiet gaps |
 | Structure | self-similarity of 0.25 s frames, novelty curve and big changes, repetition score, repeat lags |
 | Cause and effect | scheduled sounds against onsets heard, per layer; sections, pieces and cuts on the same clock |
+
+## Aspects: a few judgements on top of the measurements
+
+`sonic_bin/ears/aspects.py` turns the measurements into six scores from 0 to 1, each with a one-line reason. They appear in every `summary.md`, and `ears compare` lists the ones that moved by 0.1 or more.
+
+| Aspect | What it says | Source |
+|---|---|---|
+| signal health | inside the fitness gate (−48 to −12 LUFS, at most 90% silence) | fitness gate |
+| timbral motion | how far the brightness moves | fitness `sound_score` |
+| novelty (repetition) | repetition near 0.8, not noise (the audio half of fitness's novelty) | fitness `repetition_score` |
+| structure | repeats at three timescales, 1–8 big changes a minute | fitness `structure_score` |
+| beat | how well the notes sit on a steady grid, however busy (from the engine's notes when it has them, else from the onsets heard) | new, reported only |
+| lead parts audible | share of bass and melody notes the audio supports (per-layer stems, or the mix in the ear's critical band) | new, reported only |
+
+The first four call the fitness code itself, so they always match what the breeder scores. Beat and audibility are **not** in fitness. Whether they agree with listening is checked by `python -m sonic_bin.tools.aspect_check votes evo|chip` (your votes) and `... reference` (the reference clips). Results go to `renders/aspect-check/`.
 
 ## Verified on known signals
 

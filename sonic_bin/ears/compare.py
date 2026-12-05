@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import aspects
 from .session import resolve
 from .tap import EARS_DIR
 
@@ -79,6 +80,17 @@ def diff(sa: dict, sb: dict) -> list[dict]:
     return out
 
 
+def _aspects(D: Path, f: dict) -> dict | None:
+    """A session's aspects: as saved, or worked out from its features (older sessions)."""
+    p = D / "aspects.json"
+    if p.exists():
+        return json.loads(p.read_text())
+    try:
+        return aspects.aspects(f, f["summary"]["duration_s"])
+    except Exception:
+        return None
+
+
 def _fmt(v, unit):
     if v is None:
         return "-"
@@ -109,6 +121,13 @@ def compare(ref_a: str, ref_b: str, name: str | None = None) -> Path:
     small = [r for r in rows if not r["meaningful"]]
     if small:
         lines.append("\nUnchanged (within normal variation): " + ", ".join(r["metric"] for r in small) + ".\n")
+    aa, ab = _aspects(A, fa), _aspects(B, fb)
+    if aa and ab:
+        d = aspects.deltas(aa, ab)
+        lines.append("\n## Aspects (0-1, B compared with A)\n\n" + ("\n".join(d) if d else
+                     "- No aspect moved by 0.1 or more.") + "\n\n| aspect | A | B |\n|---|---|---|\n"
+                     + "".join(f"| {aspects.WORDS[k]} | {_fmt(aa[k]['score'], '')} | {_fmt(ab[k]['score'], '')} |\n"
+                               for k in aspects.ORDER if k in aa and k in ab))
     lines.append("\n## Key numbers\n\n| metric | A | B | change |\n|---|---|---|---|\n")
     for r in rows:
         lines.append(f"| {r['metric']} | {_fmt(r['a'], r['unit'])} | {_fmt(r['b'], r['unit'])} | "

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import describe, plots
+from . import aspects, describe, plots
 from .features import analyse
 from .tap import EARS_DIR
 
@@ -67,12 +67,17 @@ def save(cap, name: str | None = None, images: bool = True) -> Path:
         "structure": {k2: v for k2, v in st.items() if k2 != "ssm" or len(v) <= 400},
     }
     (out / "features.json").write_text(json.dumps(_jsonable(feats)))
+    try:
+        A = aspects.aspects(F, cap.seconds, cap.events, cap.audio, cap.sr)
+    except Exception as e:             # a judgement layer must never cost the listen itself
+        A = {"error": {"score": None, "why": f"aspects failed: {e}"}}
+    (out / "aspects.json").write_text(json.dumps(A, indent=1))
     imgs = plots.all_images(cap, F, out) if images else {}
-    (out / "summary.md").write_text(summary_md(cap, F, imgs, out))
+    (out / "summary.md").write_text(summary_md(cap, F, imgs, out, A))
     return out
 
 
-def summary_md(cap, F, imgs, out) -> str:
+def summary_md(cap, F, imgs, out, A: dict | None = None) -> str:
     st = (cap.state_start or {}).get("piece") or {}
     head = f"# Ears: {cap.label} ({cap.source}, {cap.seconds:.1f} s, {time.strftime('%Y-%m-%d %H:%M')})\n\n"
     if st:
@@ -86,6 +91,8 @@ def summary_md(cap, F, imgs, out) -> str:
     tr = describe.trend(F)
     if tr:
         lines.append(tr + "\n")
+    if A:
+        lines.append("\n## Aspects (0-1)\n\n" + "\n".join(aspects.lines(A)) + "\n")
     lines.append("\n## Measured\n\n")
     lines += [f"- {b}\n" for b in describe.bullets(F, cap)]
     if imgs:

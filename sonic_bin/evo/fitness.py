@@ -88,28 +88,13 @@ def evaluate(genome: dict, seconds: float = PRELISTEN_S) -> dict:
         h = 0.25
         out["notes"].append("no self-regulation")
     # --- novelty ---
-    rep = S["structure"]["repetition"] or 0.0
-    s_rep = _tri(rep, 0.8, 0.35)
-    flat = S["spectrum"]["flatness_median"] or 0.0
-    noise_pen = 1.0 - max(0.0, min(1.0, (flat - 0.3) / 0.4))
+    s_rep, noise_pen = repetition_score(S)
     nov = cyb.get("sensor", {}).get("novelty", []) if cyb else []
     nmean = float(np.mean([v for t, v in nov if t > 5])) if nov else 0.2
     s_nov = 1.0 if 0.1 <= nmean <= 0.45 else max(0.0, 1 - min(abs(nmean - 0.1), abs(nmean - 0.45)) / 0.25)
     n = (0.5 * s_rep + 0.5 * s_nov) * noise_pen
     # --- structure: self-similarity at several timescales ---
-    lp = np.array(F["structure_detail"].get("lag_profile", []))
-    step = F["structure_detail"].get("step_s", 0.25)
-    hits = 0
-    if len(lp) > 8:
-        lags = (np.arange(len(lp)) + 1) * step
-        base = float(np.median(lp))
-        for lo, hi in ((0.25, 2.0), (2.0, 8.0), (8.0, seconds / 2)):
-            m = (lags >= lo) & (lags < hi)
-            if m.any() and float(lp[m].max()) - base > STRUCTURE_PROMINENCE:
-                hits += 1
-    bpm_ = len(S["structure"]["boundaries"]) / (seconds / 60)
-    s_bound = 1.0 if 1 <= bpm_ <= 8 else max(0.0, 1 - min(abs(bpm_ - 1), abs(bpm_ - 8)) / 6)
-    st = 0.7 * hits / 3 + 0.3 * s_bound
+    st, hits = structure_score(F["structure_detail"], S, seconds)
     # --- recovery ---
     rec = 0.3
     if has_cyber and cyb.get("tension"):
@@ -129,6 +114,31 @@ def evaluate(genome: dict, seconds: float = PRELISTEN_S) -> dict:
         out["step_changes"] = sum(x.step_changes for x in r.engine.cyber.regs)
     out["total"] = round(out["gate"] * sum(WEIGHTS[k] * v for k, v in comp.items()), 4)
     return out
+
+
+def repetition_score(S: dict) -> tuple[float, float]:
+    """Novelty's audio half: (repetition score, best at 0.8; noise penalty, 1 = not noise)."""
+    rep = S["structure"]["repetition"] or 0.0
+    flat = S["spectrum"]["flatness_median"] or 0.0
+    return _tri(rep, 0.8, 0.35), 1.0 - max(0.0, min(1.0, (flat - 0.3) / 0.4))
+
+
+def structure_score(sd: dict, S: dict, seconds: float) -> tuple[float, int]:
+    """Self-similarity at three timescales (70 %) and 1-8 big changes a minute (30 %).
+    sd: Ears' structure detail (lag_profile, step_s). Returns (score, timescales heard)."""
+    lp = np.array(sd.get("lag_profile", []))
+    step = sd.get("step_s", 0.25)
+    hits = 0
+    if len(lp) > 8:
+        lags = (np.arange(len(lp)) + 1) * step
+        base = float(np.median(lp))
+        for lo, hi in ((0.25, 2.0), (2.0, 8.0), (8.0, seconds / 2)):
+            m = (lags >= lo) & (lags < hi)
+            if m.any() and float(lp[m].max()) - base > STRUCTURE_PROMINENCE:
+                hits += 1
+    bpm_ = len(S["structure"]["boundaries"]) / (seconds / 60)
+    s_bound = 1.0 if 1 <= bpm_ <= 8 else max(0.0, 1 - min(abs(bpm_ - 1), abs(bpm_ - 8)) / 6)
+    return 0.7 * hits / 3 + 0.3 * s_bound, hits
 
 
 def in_band(cyb: dict, targets: dict, settle_s: float = 8.0) -> float:
