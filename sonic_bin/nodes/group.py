@@ -157,7 +157,7 @@ def chord_hz(harmony: Harmony, i: int, role: str, base_hz: float, degree: int, c
     """The pitch of `degree` on chord i, for a layer of `role` whose donor sat at base_hz
     (colours: the style's chord colours, Style.harmony.colours)."""
     centre, q = harmony.chords[i % CYCLE]
-    q = colours.get(q, q) if colours else q
+    q = colours.get(q, q) if colours and colours.get(q) in COLOURS else q
     rs = CHORD_TONES[q] if role == "harmony" else SCALES[q]
     k = round(math.log2(base_hz / centre))              # the donor's register, on this chord ...
     lo, hi = ROLE_RANGE.get(role, (20.0, 20000.0))
@@ -170,7 +170,7 @@ def chord_hz(harmony: Harmony, i: int, role: str, base_hz: float, degree: int, c
 
 def is_chord_tone(hz: float, harmony: Harmony, i: int, colours=None) -> bool:
     centre, q = harmony.chords[i % CYCLE]
-    q = colours.get(q, q) if colours else q
+    q = colours.get(q, q) if colours and colours.get(q) in COLOURS else q
     x = math.log2(hz / centre) % 1.0
     return any(min(abs(x - math.log2(r) % 1.0), 1.0 - abs(x - math.log2(r) % 1.0)) < 0.01 for r in COLOURS[q])
 
@@ -296,7 +296,8 @@ class Node:
 
     def set_knob(self, view, k: float) -> None:
         pal = view.group.style.palette
-        db = KNOB_DB * k + pal.gains_db.get(self.role, 0.0)
+        # the pulse's style level is built into its node already (pulse_node); the others' is added here
+        db = KNOB_DB * k + (0.0 if self.role == "pulse" else pal.gains_db.get(self.role, 0.0))
         for L, lv in zip(self.layers, self.level0):
             L["level"] = lv * 10.0 ** (db / 20.0)
         view.fx["activity"] = KNOB_ACTIVITY ** k * pal.activity.get(self.role, 1.0)
@@ -319,8 +320,21 @@ class NodeView:
         if self.node.role == "pulse":                   # the pulse's pattern is the one TouchDesigner sees
             self._p.bits(s)
 
+    def _softened(self, kind: str, a: tuple, k: dict):
+        """A style may only soften a role's clicks and trains (Palette.voices "gain")."""
+        v = self.group.style.palette.voice(self.node.role, kind)
+        if v is None or "gain" not in v:
+            return a, k
+        g = v["gain"]
+        if kind == "click" and a:                       # click(layer, amp, ...)
+            return (a[0] * g,) + tuple(a[1:]), k
+        if kind == "train" and len(a) >= 5:             # train(layer, hz, ms, samples, steps, amp, ...)
+            return a[:4] + (a[4] * g,) + tuple(a[5:]), k
+        return a, {**k, "amp": k.get("amp", 1.0 if kind == "click" else 0.5) * g}   # train(layer, hz, ..., amp=)
+
     def click(self, layer, *a, **k):
         self.group.busy[self.node.role] += 1
+        a, k = self._softened("click", a, k)
         return self._p.click(layer, *a, **k)
 
     def noise(self, layer, *a, **k):
@@ -351,11 +365,12 @@ class NodeView:
 
     def train(self, layer, *a, **k):
         self.group.busy[self.node.role] += 1
+        a, k = self._softened("train", a, k)
         return self._p.train(layer, *a, **k)
 
     def blip(self, layer, hz, *a, **k):
         v = self.group.style.palette.voice(self.node.role, "blip")
-        if v is not None and not a:
+        if v is not None and v.get("voice") in ("pad", "bell") and not a:
             self.group.note(self, layer, hz, k.get("delay", 0))
             return self._voiced(layer, hz, k, v)
         self.group.style.palette.blip(self.node.role, k)
@@ -364,7 +379,7 @@ class NodeView:
 
     def chip(self, layer, hz, *a, **k):
         v = self.group.style.palette.voice(self.node.role, "chip")
-        if v is not None and not a:
+        if v is not None and v.get("voice") in ("pad", "bell") and not a:
             self.group.note(self, layer, hz, k.get("delay", 0))
             return self._voiced(layer, hz, k, v)
         hz = self.group.style.palette.chip(self.node.role, hz, k, self.state)
@@ -653,6 +668,7 @@ class Group:
             self.recent[r] = (self.recent[r] + [self.energy[r]])[-2 * DEPLETED_BARS:]
         if arc is not None and self.style.arc.pulse and "pulse" in self.nodes:   # the pulse rises with the swell
             k = max(-1.0, min(1.0, self.style.arc.pulse_bias + self.style.arc.pulse * arc))
+            self.knob["pulse"] = k
             self.nodes["pulse"].set_knob(self.views["pulse"], k)
         r = self.depleted()                             # one newcomer a bar, on the bar line; the others play on
         if not (r and self._swap(r, "depleted")) and lived:

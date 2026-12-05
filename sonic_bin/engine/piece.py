@@ -25,6 +25,7 @@ from ..dsp.chip import Chip
 from ..dsp.impulses import Click, Train
 from ..dsp.noise import NoiseBurst, NoiseTables
 from ..dsp.oscillators import Blip, Tone, pan_gains
+from ..dsp.pad import Bell, Pad
 
 PIECES_DIR = Path(__file__).resolve().parent.parent / "pieces"
 _load_counter = itertools.count()
@@ -226,6 +227,35 @@ class Context:
         a = self._inst.level_for(hz, float(amp))
         v = Chip(self.now + int(delay), n, L, gl, gr, ol, orr, float(hz), self.sr, a, wave, duty, partials,
                  sweep, sweep_ms, self.ms(decay_ms) if decay_ms else 0.0, self.rng if wave == "noise" else None)
+        self._add(v, amp)
+        self._engine.events.emit((v.start, "freq", L.index, float(hz)))
+
+    def pad(self, layer, hz, ms=None, samples=None, steps=None, amp=0.3, pan=0.0, delay=0, offset=0,
+            wave="saw", attack_ms=1500.0, release_ms=2500.0, detune_cents=7.0, copies=3, bright=0.5):
+        """A soft held note (dsp/pad.py): detuned copies, slow attack, the release inside the length."""
+        L = self._inst.layer(layer)
+        gl, gr = pan_gains(pan)
+        ol, orr = self._offsets(offset)
+        n = self._dur(ms, samples, steps, 4000)
+        a = self._inst.level_for(hz, float(amp))
+        start = self.now + int(delay)
+        rng = np.random.default_rng((int(hz * 100) * 7919 + start) & 0xFFFFFFFF)   # its own: the piece's rng untouched
+        v = Pad(start, n, L, gl, gr, ol, orr, float(hz), self.sr, a, wave, self.ms(attack_ms), self.ms(release_ms),
+                detune_cents, copies, bright, rng)
+        self._add(v, amp)
+        self._engine.events.emit((v.start, "freq", L.index, float(hz)))
+
+    def bell(self, layer, hz, ms=None, samples=None, steps=None, amp=0.3, pan=0.0, delay=0, offset=0,
+             decay_ms=0.0):
+        """A glassy struck note (dsp/pad.py): inharmonic partials, the high ones dying first."""
+        L = self._inst.layer(layer)
+        gl, gr = pan_gains(pan)
+        ol, orr = self._offsets(offset)
+        n = self._dur(ms, samples, steps, 3000)
+        a = self._inst.level_for(hz, float(amp))
+        start = self.now + int(delay)
+        rng = np.random.default_rng((int(hz * 100) * 7919 + start) & 0xFFFFFFFF)
+        v = Bell(start, n, L, gl, gr, ol, orr, float(hz), self.sr, a, self.ms(decay_ms) if decay_ms else 0, rng)
         self._add(v, amp)
         self._engine.events.emit((v.start, "freq", L.index, float(hz)))
 

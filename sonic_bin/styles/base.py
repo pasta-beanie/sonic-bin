@@ -67,7 +67,9 @@ class Palette:
         shortest it holds, "stretch": x its length, ...the voice's own settings}. The organism's
         pitch, timing and level stay its own; only the instrument changes."""
         v = self.voices.get(role)
-        return v if v is not None and kind in v.get("on", ("blip", "chip")) else None
+        if v is None or v.get("voice") not in ("pad", "bell", "bed") and "gain" not in v:
+            return None                                 # unknown or incomplete: the organism's own voice
+        return v if kind in v.get("on", ("blip", "chip")) else None
 
     def chip(self, role: str, hz: float, k: dict, state) -> float:
         """A chip note's wave (k, in place) and pitch, as this style plays the role."""
@@ -177,6 +179,8 @@ class Style:
                 merged = {}
                 for k, v in ch.items():
                     old = getattr(cur, k)
+                    if k == "voices" and isinstance(v, dict):   # one role's voice: its own keys over the style's
+                        v = {r: ({**old[r], **sv} if r in old and isinstance(sv, dict) else sv) for r, sv in v.items()}
                     merged[k] = ({**old, **v} if isinstance(old, (dict, MappingProxyType)) and isinstance(v, dict)
                                  else v)
                 new[p] = replace(cur, **merged)
@@ -197,12 +201,6 @@ def _pulse_four(layers, beat, level):
     return layers
 
 
-def _pulse_tick(layers, beat, level):
-    """Once a bar, on the one: a soft tick to lean on, not a beat to dance to."""
-    layers[0]["pattern"] = {"kind": "every", "n": 4 * beat, "offset": 0}
-    return layers
-
-
 def _pulse_heartbeat(layers, beat, level):
     """A soft kick on 1 and 3."""
     layers[0]["pattern"] = {"kind": "every", "n": 2 * beat, "offset": 0}
@@ -210,5 +208,5 @@ def _pulse_heartbeat(layers, beat, level):
 
 
 # kind -> f(layers, beat steps, level(x) -> x at the pulse's gain): the pulse node's layers (at most
-# two: SLOTS["pulse"]). A style file may add its own kind here (PULSES["tick"] = ...); unknown: own.
-PULSES = {"own": _pulse_own, "four": _pulse_four, "heartbeat": _pulse_heartbeat, "tick": _pulse_tick}
+# two: SLOTS["pulse"]). A style file may add its own kind here (PULSES["name"] = f); unknown: own.
+PULSES = {"own": _pulse_own, "four": _pulse_four, "heartbeat": _pulse_heartbeat}

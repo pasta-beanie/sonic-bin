@@ -344,3 +344,9 @@ The Mac never ran long enough for this to show. It doesn't threaten the first tw
   (it fails at baseline too).
 - Not run: tools/fake_td.py live check (it would start the live app, which syncs with the Pi). The events
   TouchDesigner is sent are byte-identical in the regression test instead, and osc/ is untouched.
+
+## 2026-12-05 02:30, overnight phase 2 done (ambient)
+- New voices (dsp/pad.py: detuned pad, glassy bell), chord colours (maj7, add9, sus2, m9), a swell arc
+  of 2-5 minutes the pulse follows, an 8 s room. Renders in renders/overnight-2026-12-05/ (ambient and
+  chip at seeds 1-3, iterations 1-3, a 6-minute check in the scratch folder only).
+- Chip unchanged (regression). Report: docs/overnight/2026-12-05-report.md.
