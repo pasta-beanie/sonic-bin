@@ -152,6 +152,11 @@ class Part:
         return 1.0 if self.held else 0.0
 
 
+SUB = 0.7          # the drone's sub-octave, relative to its root (goal loop iter01: the liked tracks
+                   # keep ~16% of their energy under 60 Hz, the drone alone sat at 60-250 Hz)
+SUB_MIN_HZ = 32.0  # no sub below this (the safety shelf starts at 30 Hz, the rumble gate at 25)
+
+
 class DronePart(Part):
     role = "drone"
 
@@ -165,6 +170,8 @@ class DronePart(Part):
         self.held = [p.drone(self.layers[0], hz, amp=a, **k)]
         if d["fifth"] > 0.01:
             self.held.append(p.drone(self.layers[0], hz * 1.5, amp=a * d["fifth"] * 0.6, **k))
+        if hz / 2 >= SUB_MIN_HZ:                    # a pure sine an octave down: weight under 60 Hz
+            self.held.append(p.drone(self.layers[0], hz / 2, amp=a * SUB, **dict(k, warmth=0.0)))
         self.hz = hz
 
     def _tonic(self, sc) -> float:

@@ -33,3 +33,19 @@ Clips: `renders/styles/ambient_iter00_seed{1,2,3}.wav`.
 Ears, seed 1: -15 LUFS, warm (brightness 514 Hz), 0.6 note starts a second, no beat, mono bass under a 0.28-wide top. The loudest tone is the drone at 82 Hz, then its octave (164 Hz) and fifth (124 Hz): 71% of the energy sits in 60-250 Hz and none below 60 Hz. The liked tracks put about 16% under 60 Hz and less in 60-250.
 
 Not chased: low_correlation. Our bass is mono on purpose (it survives phone speakers and mono playback); the liked tracks' looser low end is not something to copy. Noted in docs/parked.md.
+
+### iter01: a sub-octave under the drone (kept)
+**Hypothesis:** I think adding a pure sine an octave below the drone will close the low_share gap because the liked tracks keep about 16% of their energy under 60 Hz, while our drone put all its weight in 60-250 Hz.
+**Change:** the drone adds a sine an octave down (0.7 of its root's level, no harmonics, same slow drift), only when that is at least 32 Hz (`SUB`, `SUB_MIN_HZ` in organism.py). Tried 0.8 (sub 31% of the energy, twice the tracks' typical 16%: likely heavy) and 0.55 (60-250 Hz still above range); 0.7 sits between.
+
+| | seed 1 | seed 2 | seed 3 |
+|---|---|---|---|
+| low_share | 0.71 → 0.53 | 0.76 → 0.56 | 0.45 → 0.37 |
+| sub_share | 0.00 → ~0.26 | 0.00 → ~0.27 | 0.00 → ~0.17 |
+| max_jump_db | 2.3 → 2.0 | 1.5 → 1.1 | 3.6 → 3.5 |
+| **sum of gaps** | **1.31 → 0.86** | **1.66 → 1.17** | **0.54 → 0.55** |
+
+**Ears, seed 1:** brightness 514 → 388 Hz (darker, nearer the tracks' 265); sub 26%, low 53%, mid 17%. A steady 41 Hz band under the 82 Hz drone; it does not beat after the opening (depth 0.11, then 0.04). Clips: `renders/styles/ambient_iter01_seed{1,2,3}.wav`.
+**Listen for:** a deeper floor under everything. On laptop speakers it will hardly show; on headphones it should feel fuller, not louder (the level is the same -15 LUFS). If it feels heavy, the knob is `SUB`.
+**Tests:** all pass; style snapshots re-recorded (audio changed by the sub; events gained only its start). All 10 Pi genomes validate and play.
+**Noticed for later:** steady bright lines at 5-7 kHz through the whole clip (a thin whistle?), and faint regular ticks above 16 kHz (~-60 dB).
