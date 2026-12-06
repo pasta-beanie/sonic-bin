@@ -148,6 +148,10 @@ class Part:
     def level(self, p, sc) -> float:
         return self.gain * sc.knob(p.now / p.sr, self.role)
 
+    def fade(self, fade_s: float) -> float:
+        """How long this part really takes to come in when asked for fade_s: its own attack if slower."""
+        return max(fade_s, float(self.g.get("attack_s", 0.0)))
+
     def begin(self, p, sc, fade_s: float) -> None:
         pass
 
