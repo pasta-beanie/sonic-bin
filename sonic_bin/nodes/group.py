@@ -279,9 +279,10 @@ class Group:
         self._publish()
 
     def level(self, r: str) -> float:
-        """The node's level now (its world gain x the weather), 1 = as bred; 0 while it waits to come in."""
+        """The node's level now (its world gain x the weather x a newcomer's match), 1 = as bred; 0 while it
+        waits to come in."""
         s = self.seats[r]
-        return s.node.part.gain * self.sc.knob(self.p.now / self.p.sr, r) if s.playing else 0.0
+        return s.node.part.level(self.p, self.sc) if s.playing else 0.0
 
     def state(self, r: str) -> str:
         return "playing" if self.seats[r].playing else "waiting"
@@ -342,6 +343,7 @@ class Group:
 
     def _crossfade(self, r: str, old: Node, node: Node) -> None:
         p = self.p
+        node.part.match(p, old.part)                # smooth swaps: it starts at the old one's level (6 Dec)
         old.part.end(p, XFADE_S)
         if r == "drone":                            # a new drone brings its mode, and a related root: everyone follows
             self.key_move(node)                     # built in key; this only matters if the key moved since
