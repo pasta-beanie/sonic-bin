@@ -3,13 +3,14 @@ it serves one HTML page from Python's built-in web server, on this Mac only (127
 
 GET /          the page (ambient.html, the ambient player)
 GET /classic   the old habitat page (habitat.html), kept as a fallback while the new one is new
-GET /stream    Server-Sent Events: "snap" (the status, sent only when it changed, at most 5 a
-               second) and "o" (an onset: layer) and "s" (a step: step, bar; one a second), at the moment
+GET /stream    Server-Sent Events: "snap" (the status, sent only when it changed, at most 10 a
+               second; "meters" holds each voice's level) and "o" (an onset: layer) and "s" (a step: step, bar; one a second), at the moment
                they are heard
 POST /cmd      {"cmd": "play_toggle" | "panic" | "td_toggle" | "td_up" | "td_down" | "style" | "save" | "load"},
                or {"cmd": "evo_rate", "value": 0-1} (the evolution rate slider),
                or {"cmd": "vote", "role": "pad", "value": 1 | -1} (a node's + or -),
-               or {"cmd": "volume", "value": 0-1} (the master gain, before the limiter; it can only turn down)
+               or {"cmd": "volume", "value": 0-1} (the master gain, before the limiter; it can only turn down),
+               or {"cmd": "mute", "role": "texture", "on": true | false} (silence one voice, from the page only)
 
 Closing the page quits sonic-bin: once a page has been open,
 and the last one has gone for CLOSE_GRACE_S (long enough for a reload), commands() says quit.
@@ -37,8 +38,8 @@ COMMANDS = {"play_toggle": ("play_toggle",), "panic": ("panic",), "td_toggle": (
             "td_up": ("td", "up"), "td_down": ("td", "down"), "style": ("nodes", "style"),
             "save": ("nodes", "save"), "load": ("nodes", "load")}
 VOTE_ROLES = ("drone", "pad", "texture", "accents")
-SNAP_KEYS = ("piece", "playing", "layers", "warn", "td", "nodes", "volume")
-SNAP_EVERY_S = 0.2           # the status goes out at most this often (and only when it changed)
+SNAP_KEYS = ("piece", "playing", "layers", "warn", "td", "nodes", "volume", "meters", "mutes")
+SNAP_EVERY_S = 0.1           # the status goes out at most this often (and only when it changed)
 SNAP_ANYWAY_S = 5.0          # ... and at least this often, for a page that just opened
 CLOSE_GRACE_S = 1.0          # the last page gone this long: quit (a reload is back within ~20 ms)
 
@@ -120,6 +121,9 @@ class WebBridge:
                     elif body.get("cmd") == "vote":       # a node's + or -
                         r, v = body.get("role"), body.get("value")
                         cmd = ("nodes", "vote", r, v) if r in VOTE_ROLES and v in (1, -1) else None
+                    elif body.get("cmd") == "mute":       # a voice's mute button
+                        r, on = body.get("role"), body.get("on")
+                        cmd = ("mute", r, on) if r in VOTE_ROLES and isinstance(on, bool) else None
                 except (ValueError, AttributeError, TypeError):
                     cmd = None
                 if cmd is None:

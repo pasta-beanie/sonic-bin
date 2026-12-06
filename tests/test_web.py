@@ -77,6 +77,15 @@ class TestWebBridge(unittest.TestCase):
         self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "volume", "value": 0.5}))[0], 403)
         self.assertEqual(list(self.b.commands()), [("volume", 0.4), ("volume", 0.0)])
 
+    def test_a_voice_can_be_muted_from_the_page(self):
+        h = {"X-Sonicbin": "1"}
+        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "mute", "role": "texture", "on": True}), h)[0], 204)
+        for bad in ({"role": "bass", "on": True}, {"role": "texture", "on": 1}, {"role": "texture"}):
+            self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "mute", **bad}), h)[0], 400)
+        self.assertEqual(list(self.b.commands()), [("mute", "texture", True)])
+        self.assertIn("meters", B.SNAP_KEYS)
+        self.assertIn("mutes", B.SNAP_KEYS)
+
     def test_the_status_carries_the_volume(self):
         self.assertIn("volume", B.SNAP_KEYS)
 
@@ -147,6 +156,29 @@ class TestWebBridge(unittest.TestCase):
 
 
 class TestGroupView(unittest.TestCase):
+    def test_each_voice_has_a_live_level_and_a_mute(self):
+        from types import SimpleNamespace
+        from sonic_bin.app import Session
+        from sonic_bin.dsp.meter import LayerMeter
+        from sonic_bin.nodes.group import SLOTS
+        m = build_group(FOUNDERS, candidates={r: [] for r in ROLES})
+        inst = PieceInstance(m, 1, 48000, defaults()["safety"])
+        render(inst, 4.0, sr=48000, capture_pre=False)
+        g = inst.ctx.state.group
+        meter = LayerMeter(48000)
+        meter.level[g.slot_index[SLOTS["drone"][0]]] = 10 ** (-12 / 10)      # the drone at -12 dB, the rest silent
+        pushed = []
+        s = SimpleNamespace(engine=SimpleNamespace(layer_meter=meter, commands=SimpleNamespace(push=lambda *a: pushed.append(a))),
+                            muted_roles=set())
+        lv = Session.nodes_meters(s, inst)
+        self.assertAlmostEqual(lv["drone"], 0.8, places=2)
+        self.assertEqual(lv["texture"], 0.0)
+        Session.mute_role(s, "texture", True)
+        self.assertEqual(s.muted_roles, {"texture"})
+        self.assertEqual(pushed, [("mute", n, True) for n in SLOTS["texture"]])
+        Session.mute_role(s, "texture", False)
+        self.assertEqual(s.muted_roles, set())
+
     def test_the_group_state_is_plain_json_for_the_page(self):
         m = build_group(FOUNDERS, candidates={r: [] for r in ROLES})
         inst = PieceInstance(m, 1, 48000, defaults()["safety"])

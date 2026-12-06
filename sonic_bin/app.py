@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import gc
 import logging
+import math
 import os
 import sys
 import time
@@ -98,6 +99,7 @@ def meter(x: float, width=10) -> str:
 class Session:
     def __init__(self, cfg: dict, piece: str = "nodes", seed: int | None = None):
         self.cfg = cfg
+        self.muted_roles: set[str] = set()     # voices muted from the page
         a = cfg["audio"]
         self.sr = a["samplerate"]
         self.engine = Engine(sr=self.sr, max_block=max(4096, a["blocksize"] * 2), safety=cfg["safety"])
@@ -273,6 +275,8 @@ class Session:
             self.nodes_key(*cmd[1:])
         elif op == "volume":
             self.engine.commands.push("volume", float(cmd[1]))
+        elif op == "mute":
+            self.mute_role(cmd[1], cmd[2])
         elif op == "evo_rate" and self.nodes_evo is not None:
             self.nodes_evo.rate = max(0.0, min(1.0, float(cmd[1])))
         elif op == "quit":
@@ -305,6 +309,8 @@ class Session:
             "warn": warn,
             "td": self.td_snapshot(cp) if cp is not None else None,
             "nodes": self.nodes_view(p),
+            "meters": self.nodes_meters(p),
+            "mutes": sorted(self.muted_roles),
         }
 
     def nodes_key(self, op: str, *args):
@@ -365,6 +371,28 @@ class Session:
         g.pending = {"style": c["style"], "chord": c["chord"], "nodes": built,
                      "info": info, "name": f"{style}/{paths[i].stem}"}
         log.info("nodes: %s from the next 4-bar line (%d of %d in %s)", paths[i].name, i + 1, len(paths), style)
+
+    def nodes_meters(self, p):
+        """Each voice's level right now, 0-1 (-60 dBFS -> 0), for the page's meters; None for other pieces."""
+        g = getattr(getattr(getattr(p, "ctx", None), "state", None), "group", None)
+        m = self.engine.layer_meter
+        if g is None or m is None:
+            return None
+        from .nodes.group import ROLES, SLOTS
+        out = {}
+        for r in ROLES:
+            e = sum(float(m.level[g.slot_index[n]]) for n in SLOTS[r] if n in g.slot_index)
+            v = (10.0 * math.log10(e) + 60.0) / 60.0 if e > 0 else 0.0
+            out[r] = round(min(1.0, max(0.0, v)), 2)
+        return out
+
+    def mute_role(self, role: str, on: bool):
+        """The page's mute button on one voice: silences its layers until pressed again (not saved)."""
+        from .nodes.group import SLOTS
+        (self.muted_roles.add if on else self.muted_roles.discard)(role)
+        for name in SLOTS[role]:
+            self.engine.commands.push("mute", name, bool(on))
+        log.info("nodes: %s %s", role, "muted" if on else "unmuted")
 
     @staticmethod
     def nodes_view(p):

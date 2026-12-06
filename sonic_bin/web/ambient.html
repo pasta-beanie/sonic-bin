@@ -89,6 +89,13 @@
   }
   .vote:hover { background: rgba(230,230,230,.07); color: var(--text); }
   .vote svg { width: 16px; height: 16px; }
+  /* each voice's level, live (~10 a second), and its mute button */
+  .meter { width: 64px; height: 3px; margin: 6px auto 0; border-radius: 2px; background: rgba(230,230,230,.08); overflow: hidden; }
+  .agent-label[data-side="left"] .meter { margin-right: 0; }
+  .agent-label[data-side="right"] .meter { margin-left: 0; }
+  .meter i { display: block; height: 100%; width: 0; border-radius: 2px; transition: width .1s linear; }
+  .mute.on { color: var(--text); background: rgba(230,230,230,.10); }
+  .agent-label.muted .name, .agent-label.muted .meta { opacity: .45; }
   .vote-count { min-width: 22px; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
   .core-label { position: absolute; transform: translate(-50%, 0); text-align: center; pointer-events: none; }
   .core-label .chord { font-size: 15px; font-weight: 500; color: var(--text); }
@@ -435,6 +442,7 @@ function demoCmd(cmd, extra) {
   else if (cmd === "td_down") d.coupling = Math.max(0, +(d.coupling - 0.05).toFixed(2));
   else if (cmd === "evo_rate") d.rate = extra.value;
   else if (cmd === "volume") d.volume = Math.max(0, Math.min(1, extra.value));
+  else if (cmd === "mute") { d.muted = d.muted || {}; d.muted[extra.role] = extra.on; }
   demoSnap();
 }
 function swellOf(role, t) {
@@ -453,7 +461,8 @@ function demoSnap() {
   }
   const lr = [700, 22];
   snap = {
-    playing: d.playing, warn: [], layers: [], volume: d.volume,
+    playing: d.playing, warn: [], layers: [], volume: d.volume, mutes: ROLES.filter(r => d.muted && d.muted[r]),
+    meters: Object.fromEntries(ROLES.map(r => [r, Math.min(1, 0.35 + 0.3 * nodes[r].energy + 0.35 * Math.exp(-(now() - lastHit[r]) / 0.6))])),
     td: { linked: true, on: d.tdOn, coupling: d.coupling, events: d.tdOn ? [[12, "picture busy: accents a little more often"]] : [] },
     nodes: {
       nodes, bar: Math.floor(t / 4), t, style: STYLES[d.styleIdx], next_style: d.nextStyle, styles: STYLES,
@@ -499,15 +508,26 @@ const stage = $("stage"), labels = {};
 for (const r of ROLES) {
   const el = document.createElement("div");
   el.className = "agent-label";
-  el.innerHTML = `<div class="name">${NAME[r]}</div><div class="meta"></div>
+  el.innerHTML = `<div class="name">${NAME[r]}</div><div class="meter" title="${NAME[r]}'s level now"><i style="background:${HUE[r]}"></i></div><div class="meta"></div>
     <div class="votes" role="group" aria-label="Vote on ${NAME[r]}">
       <button class="vote" data-v="-1" aria-label="Less like this (${NAME[r]})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 12h12"/></svg></button>
       <span class="vote-count" aria-live="polite">0</span>
       <button class="vote" data-v="1" aria-label="More like this (${NAME[r]})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 12h12M12 6v12"/></svg></button>
+      <button class="vote mute" aria-pressed="false" aria-label="Mute ${NAME[r]}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9.5h3l4-3.5v12l-4-3.5H5z"/><path class="wave" d="M15.5 9.5a3.5 3.5 0 0 1 0 5"/><path class="cross" d="M15.5 9.5l5 5M20.5 9.5l-5 5" style="display:none"/></svg></button>
     </div>`;
-  el.querySelectorAll(".vote").forEach(b => b.onclick = () => vote(r, +b.dataset.v));
+  el.querySelectorAll(".vote[data-v]").forEach(b => b.onclick = () => vote(r, +b.dataset.v));
+  el.querySelector(".mute").onclick = () => mute(r);
   stage.appendChild(el);
-  labels[r] = { el, meta: el.querySelector(".meta"), count: el.querySelector(".vote-count") };
+  labels[r] = { el, meta: el.querySelector(".meta"), count: el.querySelector(".vote-count"),
+                level: el.querySelector(".meter i"), mute: el.querySelector(".mute") };
+}
+let muted = {}, mutedAt = -9;              // the page's own idea until sonic-bin confirms (snap.mutes)
+function isMuted(r) { return now() - mutedAt < 1.5 ? !!muted[r] : ((snap && snap.mutes) || []).includes(r); }
+function mute(r) {
+  for (const q of ROLES) muted[q] = isMuted(q);
+  muted[r] = !muted[r]; mutedAt = now();
+  post("mute", { role: r, on: muted[r] });
+  render();
 }
 function vote(role, d) {
   if (!view) return;
@@ -562,6 +582,14 @@ function render() {
     L.meta.title = came ? `Replaced ${came[2]} (${came[4]})` : "";
     const v = sessionVotes[nd.id] || 0;
     setText(L.count, v > 0 ? "+" + v : String(v));
+    const m = isMuted(r), lv = m || !playing ? 0 : ((snap.meters || {})[r] || 0);
+    L.level.style.width = Math.round(100 * lv) + "%";
+    L.el.classList.toggle("muted", m);
+    L.mute.classList.toggle("on", m);
+    L.mute.setAttribute("aria-pressed", String(m));
+    L.mute.setAttribute("aria-label", (m ? "Unmute " : "Mute ") + NAME[r]);
+    L.mute.querySelector(".wave").style.display = m ? "none" : "";
+    L.mute.querySelector(".cross").style.display = m ? "" : "none";
   }
 
   // evolution slider
@@ -814,7 +842,7 @@ function draw(t, dt) {
     const nd = view.nodes[r], s = stateOf(nd), L = look[r];
     if (L.id !== nd.id) { L.grow = L.id === null ? 1 : 0.4; L.id = nd.id; }
     L.grow = ease(L.grow, 1, dt, 3);
-    L.alpha = ease(L.alpha, s === "waiting" ? 0.35 : playing ? 1 : 0.5, dt, 1.5);
+    L.alpha = ease(L.alpha, s === "waiting" || isMuted(r) ? 0.35 : playing ? 1 : 0.5, dt, 1.5);
     L.energy = ease(L.energy, nd.energy ?? 0.5, dt, 2);
     const hitAgo = t - lastHit[r];
     const flash = playing && mo ? Math.exp(-hitAgo / ({ drone: 2.2, pad: 1.6, texture: 0.5, accents: 1.0 }[r])) : 0;
