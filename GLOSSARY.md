@@ -16,6 +16,7 @@ The words the code and its docs use for the musical ecosystem. Keep to them.
 - **Audition**: hearing an organism offline exactly as the live set would, in its world with config.toml's overrides (`evo/audition.py`). The pre-listen, clips, reviews and Ears all audition.
 - **Pre-listen**: the breeder's audition of a newborn, scored by `evo/fitness.py`.
 - **Offer**: a newcomer for one part, built on the main thread, which the group takes once that part is due. Offline, with no breeder, the group offers itself the next of its **candidates**: every newcomer arrives as an offer.
+- **Verdict**: Ben's judgement on one organism from the habitat page: a + good / − bad vote, a note, a kick-out, or the votes it gets when its four are saved. Always sent by organism id, so it lands on the organism he heard even if it has left since. One module takes them all (`evo/verdicts.py`); mute is not a verdict.
 - **Saved combination**: the four plus their world and chord, saved with S and loaded with L (`nodes/combos.py`). One queued to load is **pending**.
 - **Console**: the main thread's one way to reach the group (`nodes/console.py`).
 - **Mailbox**: the one way to send the breeder messages (`evo/mailbox.py`).

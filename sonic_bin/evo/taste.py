@@ -42,7 +42,7 @@ MIN_VOTES = 12
 MIN_ACCURACY = 0.60
 MAX_WEIGHT = 0.8
 CLAUDE_WEIGHT = 0.5
-KICKED_WHY = "kicked out"  # how a kick-out's vote begins its why (nodes/evolution.py)
+KICKED_WHY = "kicked out"  # how a kick-out's vote begins its why (evo/verdicts.py)
 KICK_WEIGHT = 3.0           # a kick-out on the habitat page (6 Dec): a strong dislike, three votes' worth
 
 

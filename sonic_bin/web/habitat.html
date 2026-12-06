@@ -308,9 +308,10 @@ for (const r of ROLES) {
 function vote(role, d) {
   if (!view) return;
   const id = view.nodes[role].id;
-  sessionVotes[id] = (sessionVotes[id] || 0) + d;
-  post("vote", { role, value: d });
-  panels();
+  // a verdict by id (sonic_bin/evo/verdicts.py): it goes to the organism heard, even if it leaves meanwhile
+  fetch("/verdict", { method: "POST", headers: { "Content-Type": "application/json", "X-Sonicbin": "1" },
+                      body: JSON.stringify({ id, role, world: view.style || "", vote: d }) })
+    .then(res => { if (res.ok) { sessionVotes[id] = (sessionVotes[id] || 0) + d; panels(); } }).catch(() => {});
 }
 
 function panels() {

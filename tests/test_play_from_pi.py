@@ -14,6 +14,7 @@ from sonic_bin.engine.piece import PieceInstance
 from sonic_bin.evo import genome as GN
 from sonic_bin.evo import overnight as O
 from sonic_bin.evo.mailbox import message as _message, take_inbox
+from sonic_bin.evo.verdicts import Verdicts
 from sonic_bin.nodes import evolution as NE
 from sonic_bin.nodes import group as G
 from sonic_bin.nodes.console import Console
@@ -47,6 +48,7 @@ class TestPlayFromThePi(unittest.TestCase):
             p.start()
         self.ev = NE.NodesEvolution(Console(lambda: self.inst), {}, root=self.main, style="deep_space", breeder="pi",
                                     pull_min=10)
+        self.v = Verdicts(self.ev.root, self.ev.box, self.main)       # as the app makes them
 
     def tearDown(self):
         if self.ev.sync is not None:
@@ -73,8 +75,8 @@ class TestPlayFromThePi(unittest.TestCase):
         g = self.inst.ctx.state.group
         for r, gid in (("pad", "a00002"), ("texture", "a00001")):
             g.seats[r].node.gid = gid                                            # two of the Pi's organisms play
-        self.ev.vote_node("a00001", -1, "- on the habitat page (texture)")
-        self.ev.vote_combo(self.ev.console.playing(), 2, g.style_name)
+        self.v.judge("a00001", -1, "texture")
+        self.v.saved(self.ev.console.playing(), g.style_name, 2)
         sent = self.outbox()
         self.assertEqual(sent[0], ("vote", "a00001", -1, "user", "- on the habitat page (texture)"))
         self.assertEqual(sorted(m[1] for m in sent[1:]), ["a00001", "a00002"])
@@ -133,8 +135,8 @@ class TestPlayFromThePi(unittest.TestCase):
     def test_the_page_counts_the_votes_the_pi_has_counted(self):
         s = self.ev.sync
         s.last_pull = time.time()
-        self.ev.vote_node("a00001", 1, "+ on the habitat page (pad)")
-        self.ev.vote_node("a00002", -1, "- on the habitat page (texture)")
+        self.v.judge("a00001", 1, "pad")
+        self.v.judge("a00002", -1, "texture")
         self.assertTrue(s.note()[0].endswith(" · 0 votes counted, 2 waiting"))
         first = json.loads((self.root / PS.OUTBOX).read_text().splitlines()[0])["mid"]
         st = json.loads((self.root / "state.json").read_text())
@@ -145,7 +147,7 @@ class TestPlayFromThePi(unittest.TestCase):
 
     def test_a_vote_the_pi_has_not_confirmed_is_looked_for_again_soon(self):
         s = self.ev.sync
-        self.ev.vote_node("a00001", 1, "+ on the habitat page (pad)")
+        self.v.judge("a00001", 1, "pad")
         with mock.patch.object(PS, "_where", lambda: ("pi", "", "", self.root)):
             s._soon.clear()
             s.once()                                                        # sent; the pull came before the count

@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import logging
 import queue
-import re
 import shutil
 import time
 from pathlib import Path
@@ -31,14 +30,13 @@ import numpy as np
 
 from ..evo import genome as G
 from ..evo.live import Evolution
-from ..evo.mailbox import InboxBox, OutboxBox, QueueBox
+from ..evo.mailbox import OutboxBox, QueueBox
 from ..evo.population import EVO, Population, history
 from ..evo.view import PopulationView, find_genome, home, part_key, same_part  # noqa: F401  (part_key: tests)
 from .group import NODES
 
 log = logging.getLogger("sonic-bin")
 
-KICK_VOTES = 3             # a kick-out is this many down-votes in its fitness (each - is one)
 TRY_EVERY_S = 2.0          # a node that is due but has no one to offer looks again this often
 POPULATION = "ambient"     # every world plays from this one population (main/styles/ambient)
 FOUNDERS = EVO / "founders"
@@ -113,9 +111,8 @@ class NodesEvolution(Evolution):
         if breeder == "pi" and Path(self.root).resolve() == nursery_root().resolve():
             from ..tools.pi_sync import Syncer
             self.sync = Syncer(float(pull_min) * 60)
-        # the breeder's mailbox: its queue, or for the Pi the outbox; a donor from evo/ hears through evo/'s inbox
+        # the breeder's mailbox: its queue, or for the Pi the outbox (Ben's verdicts go through evo/verdicts.py)
         self.box = QueueBox(self.inq) if self.sync is None else OutboxBox(self.root, on_vote=self.sync.voted)
-        self.donor_box = InboxBox(self.main_root)
         self._main_lin = None                       # evo/'s family tree, for donors from there
         self._donors: dict = {}                     # donors from evo/, read once
         self.heard = {r: set() for r in NODES}      # who has played each part this session
@@ -133,12 +130,6 @@ class NodesEvolution(Evolution):
         if self.sync is None:
             return super().stop()
         self.sync.finish()
-
-    def _mine(self, gid: str) -> bool:
-        """Does this organism belong to this population (not a donor from evo/)? Its record says so,
-        or its id: a newborn on the Pi may not have reached this copy yet."""
-        prefix = self.pop.state().get("prefix")
-        return gid in self.pop.lineage() or bool(prefix and re.fullmatch(re.escape(prefix) + r"\d{5}", gid))
 
     def genome(self, gid: str) -> dict | None:
         """An ambient organism's genome: from the population, or (a donor) from evo/; None if neither."""
@@ -190,30 +181,6 @@ class NodesEvolution(Evolution):
                 gid, genome, info = pick
                 if c.offer(r, gid, genome, info):
                     log.info("evolution: %s ready for %s (child of %s)", gid, r, " x ".join(info["parents"]) or "a founder")
-
-    def vote_combo(self, playing: dict, weight: int, world: str) -> None:
-        """A saved combination: `weight` votes for each of the four (part -> id), as the breeder
-        records any vote. A donor from evo/ gets its votes there."""
-        for r in NODES:
-            self.vote_node(playing[r], int(weight), f"saved in a combination ({world})")
-
-    def vote_node(self, gid: str, weight: int, why: str) -> None:
-        """Votes for one organism, in the population it lives in (a donor from evo/: in evo/'s
-        inbox, which its breeder takes at its next start)."""
-        (self.box if self._mine(gid) else self.donor_box).vote(gid, int(weight), "user", why)
-
-    def kick(self, gid: str, role: str, world: str = "") -> None:
-        """Ben kicked it out on the habitat page: kept in evo/notes.py's file here (the habitat stops
-        choosing it at once), a strong down-vote (KICK_VOTES, and three votes' worth in the taste
-        model: evo/taste.py), and "retire" for its breeder, which archives it (kept, never deleted).
-        A donor from evo/ gets the vote there and is only kept out of this habitat."""
-        from ..evo import notes
-        from ..evo.taste import KICKED_WHY
-        notes.kick(self.root, gid, role, world)
-        box = self.box if self._mine(gid) else self.donor_box
-        box.vote(gid, -KICK_VOTES, "user", f"{KICKED_WHY} on the habitat page ({role})")
-        if self._mine(gid):
-            box.retire(gid, f"{KICKED_WHY} on the habitat page ({role}, {world})")
 
     def lineage_info(self, gid: str) -> dict:
         """Parents and generation for the window; organisms from evo/ (the donors, and the

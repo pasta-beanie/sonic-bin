@@ -11,14 +11,17 @@ GET /stream    Server-Sent Events: "snap" (the status, sent only when it changed
                second; "meters" holds each voice's level) and "o" (an onset: layer) and "s" (a step: step, bar; one a second), at the moment
                they are heard
 GET /notes?ids=a,b,...   Ben's notes on those organisms and whether he kicked them out (evo/notes.py)
-POST /notes    {"id", "text", "tone": "good" | "bad" | "", "role", "world"}: keep one note (written here, at once)
+POST /verdict  Ben's verdict on one organism, by id (evo/verdicts.py), kept at once; the answer says
+               what was recorded ({"id", "vote", "note", "kicked"}) for the page to show:
+               {"id", "role", "world", "vote": 1 | -1 | 0, "text"}  a + / - vote, the note typed above it with it
+                                                                    (vote 0: a note alone)
+               {"id", "role", "world", "kick": true}                kick it out (confirmed on the page); the
+                                                                    group lets it go at the next bar line
 POST /cmd      {"cmd": "play_toggle" | "panic" | "td_toggle" | "td_up" | "td_down" | "style" | "save" | "load"},
                or {"cmd": "style", "world": "deep_space"} (that world from the next bar line, not the next in order),
                or {"cmd": "evo_rate", "value": 0-1} (the evolution rate slider),
-               or {"cmd": "vote", "role": "pad", "value": 1 | -1} (a node's + or -),
                or {"cmd": "volume", "value": 0-1} (the master gain, before the limiter; it can only turn down),
                or {"cmd": "mute", "role": "texture", "on": true | false} (silence one voice, from the page only)
-               or {"cmd": "kick", "role": "pad", "id": "a01234"} (kick that organism out: confirmed on the page)
 
 Closing the page quits sonic-bin: once a page has been open,
 and the last one has gone for CLOSE_GRACE_S (long enough for a reload), commands() says quit.
@@ -82,6 +85,7 @@ class WebBridge:
         self._seen_page = False       # a page has been open ...
         self._gone_at = None          # ... and when the last one left (None while one is open)
         self.notes_root = cfg.get("notes_root")   # where the notes are kept (None: the population, evo/view.home())
+        self.verdicts = None          # evo/verdicts.Verdicts, set by the app; None: built from notes_root on first use
 
     # --- the server ----------------------------------------------------------------------
     def start(self) -> None:
@@ -124,8 +128,7 @@ class WebBridge:
                 return self._reply(404)
 
             def _notes_root(self):
-                from ..evo.view import home
-                return bridge.notes_root or home()
+                return bridge.verdicts_now().root            # where the verdicts are kept
 
             def _notes_get(self, query: str):
                 from urllib.parse import parse_qs
@@ -137,21 +140,30 @@ class WebBridge:
                     return self._json({"error": str(ex)}, 400)
                 return self._json(N.for_ids(self._notes_root(), ids))
 
-            def _notes_post(self):
-                from ..evo import notes as N
+            def _verdict_post(self):
                 try:
                     n = int(self.headers.get("Content-Length") or 0)
                     if n > 16000:
                         return self._json({"error": "too long"}, 413)
                     body = json.loads(self.rfile.read(n) or b"{}")
-                    d = N.add(self._notes_root(), body.get("id"), body.get("text", ""), body.get("tone", "") or "",
-                              body.get("role", ""), body.get("world", ""))
+                    role, world, text = body.get("role"), body.get("world") or "", body.get("text") or ""
+                    vote = body.get("vote", 0)
+                    if role not in VOTE_ROLES or not isinstance(world, str) or not isinstance(text, str):
+                        raise ValueError("a verdict needs a part, a world and text")
+                    if body.get("kick") is True:
+                        d = bridge.verdicts_now().kick(body.get("id"), role, world)
+                        bridge.put(("nodes", "kick", role, d["id"]))     # the group lets it go at the next bar line
+                    else:
+                        if isinstance(vote, bool) or vote not in (-1, 0, 1):
+                            raise ValueError("a vote is +1, -1 or 0")
+                        d = bridge.verdicts_now().judge(body.get("id"), vote, role, world, text)
                 except (ValueError, AttributeError, TypeError) as ex:
                     return self._json({"error": str(ex)}, 400)
                 except OSError as ex:
-                    log.exception("habitat page: a note could not be kept")
+                    log.exception("habitat page: a verdict could not be kept")
                     return self._json({"error": str(ex)}, 500)
-                log.info("habitat: note on %s (%s)", d["id"], d["tone"] or "note")
+                log.info("habitat: verdict on %s (%s)", d["id"], "kicked out" if d["kicked"]
+                         else f"{d['vote']:+d}" + (" with a note" if d["note"] else ""))
                 return self._json(d)
 
             def _json(self, obj, code: int = 200):
@@ -203,8 +215,8 @@ class WebBridge:
                     return self._reply(403)
                 if self.path.split("?", 1)[0] == "/workbench/render":
                     return self._workbench_render()
-                if self.path.split("?", 1)[0] == "/notes":
-                    return self._notes_post()
+                if self.path.split("?", 1)[0] == "/verdict":
+                    return self._verdict_post()
                 try:
                     n = min(int(self.headers.get("Content-Length") or 0), 1000)
                     body = json.loads(self.rfile.read(n) or b"{}")
@@ -218,13 +230,6 @@ class WebBridge:
                     elif body.get("cmd") == "volume":     # the volume slider: 0-1 (the bus clamps it again)
                         v = float(body.get("value"))
                         cmd = ("volume", v) if math.isfinite(v) and 0.0 <= v <= 1.0 else None
-                    elif body.get("cmd") == "vote":       # a node's + or -
-                        r, v = body.get("role"), body.get("value")
-                        cmd = ("nodes", "vote", r, v) if r in VOTE_ROLES and v in (1, -1) else None
-                    elif body.get("cmd") == "kick":       # a node's kick-out (confirmed on the page)
-                        from ..evo.notes import clean_id
-                        r = body.get("role")
-                        cmd = ("nodes", "kick", r, clean_id(body.get("id"))) if r in VOTE_ROLES else None
                     elif body.get("cmd") == "mute":       # a voice's mute button
                         r, on = body.get("role"), body.get("on")
                         cmd = ("mute", r, on) if r in VOTE_ROLES and isinstance(on, bool) else None
@@ -232,10 +237,7 @@ class WebBridge:
                     cmd = None
                 if cmd is None:
                     return self._reply(400)
-                try:
-                    bridge.cmds.put_nowait(cmd)
-                except queue.Full:
-                    pass
+                bridge.put(cmd)
                 return self._reply(204)
 
             def _stream(self):
@@ -288,6 +290,22 @@ class WebBridge:
     @property
     def alive(self) -> bool:
         return self.thread is not None and self.thread.is_alive()
+
+    def put(self, cmd: tuple) -> None:
+        """A command for the main thread (dropped if it is 100 behind)."""
+        try:
+            self.cmds.put_nowait(cmd)
+        except queue.Full:
+            pass
+
+    def verdicts_now(self):
+        """Where the page's verdicts go: the app's (set before start), else the notes' population's,
+        counted at its breeder's next start."""
+        if self.verdicts is None:
+            from ..evo.verdicts import for_habitat
+            from ..evo.view import home
+            self.verdicts = for_habitat({}, self.notes_root or home())
+        return self.verdicts
 
     def stop(self) -> None:
         srv, self.server = self.server, None

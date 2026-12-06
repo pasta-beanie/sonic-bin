@@ -121,20 +121,6 @@ class TestKickOut(unittest.TestCase):
         w = dict(zip(ids, sw))
         self.assertEqual((w[a], w[b]), (taste.KICK_WEIGHT, 1.0))
 
-    def test_the_habitat_sends_a_strong_down_vote_and_a_retire(self):
-        from sonic_bin.nodes.evolution import KICK_VOTES, NodesEvolution
-        sent = []
-        ev = NodesEvolution.__new__(NodesEvolution)
-        ev.root, ev.box, ev.donor_box = self.root, mock.Mock(), mock.Mock()
-        ev._mine = lambda gid: True
-        ev.box.vote.side_effect = lambda *a: sent.append(("vote",) + a)
-        ev.box.retire.side_effect = lambda *a: sent.append(("retire",) + a)
-        ev.kick("a00042", "pad", "ambient")
-        self.assertEqual(sent[0][:3], ("vote", "a00042", -KICK_VOTES))
-        self.assertTrue(sent[0][4].startswith("kicked out"))
-        self.assertEqual(sent[1][:2], ("retire", "a00042"))
-        self.assertEqual(N.kicked(self.root), {"a00042"})
-
 
 class TestKickedNodeLeaves(unittest.TestCase):
     def test_a_kicked_node_is_swapped_out_at_the_next_bar_line(self):
@@ -162,7 +148,9 @@ class TestNotesOnThePage(unittest.TestCase):
     def setUp(self):
         from sonic_bin.web import bridge as B
         self.tmp = Path(tempfile.mkdtemp())
-        self.b = B.WebBridge({"port": 0, "notes_root": self.tmp})
+        from sonic_bin.evo.verdicts import Verdicts
+        self.b = B.WebBridge({"port": 0})
+        self.b.verdicts = Verdicts(self.tmp, main_root=self.tmp)       # never the real evo/
         self.b.start()
 
     def tearDown(self):
@@ -179,23 +167,16 @@ class TestNotesOnThePage(unittest.TestCase):
 
     def test_a_note_from_the_page_is_kept_and_shown_again(self):
         h = {"X-Sonicbin": "1"}
-        note = {"id": "a01234", "text": "warm, but the clicks are annoying", "tone": "bad", "role": "texture", "world": "ambient"}
-        self.assertEqual(self.req("POST", "/notes", json.dumps(note))[0], 403)          # only the page
-        status, body = self.req("POST", "/notes", json.dumps(note), h)
+        note = {"id": "a01234", "text": "warm, but the clicks are annoying", "vote": -1, "role": "texture", "world": "ambient"}
+        self.assertEqual(self.req("POST", "/verdict", json.dumps(note))[0], 403)        # only the page
+        status, body = self.req("POST", "/verdict", json.dumps(note), h)
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body)["text"], note["text"])
-        self.assertEqual(self.req("POST", "/notes", json.dumps({**note, "text": " "}), h)[0], 400)
+        self.assertEqual(json.loads(body)["note"]["text"], note["text"])
+        self.assertEqual(self.req("POST", "/verdict", json.dumps({**note, "vote": 0, "text": " "}), h)[0], 400)
         status, body = self.req("GET", "/notes?ids=a01234,a00001")
         got = json.loads(body)
         self.assertEqual(got["a01234"]["notes"][0]["tone"], "bad")
         self.assertEqual(got["a00001"]["notes"], [])
-
-    def test_a_kick_reaches_the_four_node_mode(self):
-        h = {"X-Sonicbin": "1"}
-        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "kick", "role": "pad", "id": "a01234"}), h)[0], 204)
-        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "kick", "role": "bass", "id": "a01234"}), h)[0], 400)
-        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "kick", "role": "pad", "id": "../x"}), h)[0], 400)
-        self.assertEqual(list(self.b.commands()), [("nodes", "kick", "pad", "a01234")])
 
 
 if __name__ == "__main__":

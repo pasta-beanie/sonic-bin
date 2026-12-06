@@ -584,12 +584,31 @@ for (const r of ROLES) {
 function flashBtn(b) { b.classList.add("hit"); setTimeout(() => b.classList.remove("hit"), 350); }
 function vote(role, d) {
   if (!view) return;
-  const id = view.nodes[role].id;
-  sessionVotes[id] = (sessionVotes[id] || 0) + d;
-  post("vote", { role, value: d });
-  say(`${d > 0 ? "+" : "−"} ${role} · ${id} · ${d > 0 ? "more" : "less"} like this`);
-  logAdd(view.t, role, `vote ${d > 0 ? "+" : "−"} ${id}`);
-  render();
+  verdict(role, { id: view.nodes[role].id, vote: d }, v => {
+    say(`${d > 0 ? "+1" : "−1"} for ${v.id} (${role})`);
+    logAdd(view.t, role, `vote ${d > 0 ? "+" : "−"} ${v.id}`);
+  }, s => say(`${role}: ${s}`));
+}
+// Ben's verdict on one organism, by its id (sonic_bin/evo/verdicts.py): the answer says what was
+// kept, so the page shows the organism it really went to. done(v) after it is kept, fail(why) if not.
+function verdict(r, body, done, fail) {
+  const kept = v => {
+    if (v.vote && !v.kicked) sessionVotes[v.id] = (sessionVotes[v.id] || 0) + v.vote;
+    if (v.note) (notesById[v.id] = notesById[v.id] || []).push(v.note);
+    if (v.kicked) kickedIds.add(v.id);
+    done(v); renderNotes(); render();
+  };
+  const req = { role: r, world: view.style, ...body };
+  if (DEMO) {
+    if (req.kick) demoCmd("kick", req);
+    const tone = req.vote > 0 ? "good" : req.vote < 0 ? "bad" : "";
+    return kept({ id: req.id, vote: req.kick ? -3 : req.vote || 0, kicked: !!req.kick,
+                  note: req.text ? { text: req.text, tone, world: view.style, t: Date.now() / 1000 } : null });
+  }
+  fetch("/verdict", { method: "POST", headers: { "Content-Type": "application/json", "X-Sonicbin": "1" },
+                      body: JSON.stringify(req) })
+    .then(res => res.ok ? res.json().then(kept) : res.json().then(e => fail("not kept: " + (e.error || res.status))))
+    .catch(() => fail("not kept: sonic-bin isn't answering"));
 }
 // a short line where the keys are, then back to the keys
 let sayTimer = null;
@@ -670,7 +689,7 @@ for (const r of ROLES) {
                kick: el.querySelector(".kick"), hint: el.querySelector(".note-hint"), draftFor: null, armed: 0 };
   const P = parts[r];
   P.text.addEventListener("input", () => { if (!P.text.value.trim()) P.draftFor = null; else if (!P.draftFor && view) P.draftFor = view.nodes[r].id; });
-  P.text.addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveNote(r, ""); } });
+  P.text.addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveNote(r); } });
   P.kick.onclick = () => kickOut(r);
 }
 
@@ -692,44 +711,38 @@ function hint(r, s) {
   const P = parts[r]; setText(P.hint, s);
   clearTimeout(P.hintTimer); P.hintTimer = setTimeout(() => setText(P.hint, ""), 5000);
 }
-// + good / − bad: one press is the vote, and the note typed above (if any) goes with it. A note
-// started on an organism that has since left is kept for that one, without a vote on the newcomer.
+// + good / − bad: one press is the vote, and the note typed above (if any) goes with it, as one
+// verdict. Both go to the organism the note was started on, even if it has left since.
 function judge(r, d) {
   if (!view) return;
-  const P = parts[r], text = P.text.value.trim(), id = view.nodes[r].id;
-  const gone = text && P.draftFor && P.draftFor !== id;
-  if (!gone) vote(r, d);
-  if (text) saveNote(r, d > 0 ? "good" : "bad");
-  else hint(r, `${d > 0 ? "+ good" : "− bad"} · vote on ${id}`);
+  const P = parts[r], text = P.text.value.trim(), id = (text && P.draftFor) || view.nodes[r].id;
+  verdict(r, { id, vote: d, text }, v => {
+    if (v.note) { P.text.value = ""; P.draftFor = null; }
+    hint(r, `${d > 0 ? "+1" : "−1"} for ${v.id}${v.note ? " · note kept" : ""}`);
+    logAdd(view.t, r, `vote ${d > 0 ? "+" : "−"} ${v.id}` + (v.note ? ` · ${text.length > 40 ? text.slice(0, 40) + "…" : text}` : ""));
+  }, s => hint(r, s));
 }
-function saveNote(r, tone) {
+// ⌘/Ctrl-Enter: the note alone, no vote
+function saveNote(r) {
   const P = parts[r], text = P.text.value.trim();
   if (!view) return;
   if (!text) { hint(r, "write something first"); P.text.focus(); return; }
-  const id = P.draftFor || view.nodes[r].id;
-  const done = d => {
-    (notesById[id] = notesById[id] || []).push(d);
+  verdict(r, { id: P.draftFor || view.nodes[r].id, vote: 0, text }, v => {
     P.text.value = ""; P.draftFor = null;
-    hint(r, `kept · ${tone || "note"} on ${id}`);
-    logAdd(view.t, r, `note ${tone === "good" ? "+" : tone === "bad" ? "−" : "·"} ${id} · ${text.length > 40 ? text.slice(0, 40) + "…" : text}`);
-    renderNotes(); render();
-  };
-  if (DEMO) return done({ text, tone, world: view.style, t: Date.now() / 1000 });
-  fetch("/notes", { method: "POST", headers: { "Content-Type": "application/json", "X-Sonicbin": "1" },
-                    body: JSON.stringify({ id, text, tone, role: r, world: view.style }) })
-    .then(res => res.ok ? res.json().then(done) : res.json().then(e => hint(r, "not kept: " + (e.error || res.status))))
-    .catch(() => hint(r, "not kept: sonic-bin isn't answering"));
+    hint(r, `note kept on ${v.id}`);
+    logAdd(view.t, r, `note · ${v.id} · ${text.length > 40 ? text.slice(0, 40) + "…" : text}`);
+  }, s => hint(r, s));
 }
 function kickOut(r) {
   if (!view) return;
   const P = parts[r], id = view.nodes[r].id;
   if (kickedIds.has(id)) return;
   if (P.armed && now() - P.armed < 4 && P.armedId === id) {         // the second press: out it goes
-    P.armed = 0; kickedIds.add(id);
-    post("kick", { role: r, id });
-    hint(r, `${id} kicked out · retired, voted down · a newcomer at the next bar line`);
-    logAdd(view.t, r, `kicked out ${id} · retired, strong down-vote`);
-    renderNotes(); render();
+    P.armed = 0;
+    verdict(r, { id, kick: true }, v => {
+      hint(r, `${v.id} kicked out · retired, ${v.vote} votes · a newcomer at the next bar line`);
+      logAdd(view.t, r, `kicked out ${v.id} · retired, strong down-vote`);
+    }, s => hint(r, s));
     return;
   }
   P.armed = now(); P.armedId = id;                                  // the first press only asks

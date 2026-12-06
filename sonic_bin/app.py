@@ -114,6 +114,7 @@ class Session:
                                         events=self.engine.events))
         self.osc_in = None
         self.nodes_evo = None          # the four nodes' newcomers, from the style's population
+        self.verdicts = None           # Ben's votes, notes and kick-outs (evo/verdicts.py)
         from .nodes.console import Console
         self.console = Console(lambda: self.engine.piece)   # the main thread's one hand on the group
         self.piece_name = piece
@@ -166,6 +167,11 @@ class Session:
             self.nodes_evo = NodesEvolution(self.console, self.cfg.get("evolution", {}), style=style,
                                             breeder=nc.get("breeder", "local"), pull_min=nc.get("pull_min", 10.0))
             self.nodes_evo.start()
+        if self.piece_name == "nodes":                      # the habitat's verdicts reach the breeder
+            from .evo.verdicts import Verdicts, for_habitat
+            ev = self.nodes_evo
+            self.verdicts = (Verdicts(ev.root, ev.box, ev.main_root) if ev is not None
+                             else for_habitat(self.cfg.get("nodes", {})))
 
     def _start_pump(self):
         from .osc.sender import EventPump, OscOut
@@ -287,6 +293,7 @@ class Session:
         """The habitat page, served from this process."""
         from .web.bridge import WebBridge
         self.gui = WebBridge(self.cfg.get("web", {}))
+        self.gui.verdicts = self.verdicts
         self.gui.start()
         self.pump.listeners.append(self.gui.on_event)
         print(f"habitat: {self.gui.url}")
@@ -314,7 +321,8 @@ class Session:
         }
 
     def nodes_key(self, op: str, *args):
-        """The four-node mode's own keys and buttons: Y the next world, S save, L load, a vote on one node."""
+        """The four-node mode's own keys and buttons: Y the next world, S save, L load, and a kicked-out
+        organism leaving the group (its verdict is already kept: evo/verdicts.py, from the page)."""
         c = self.console
         playing = c.playing()
         if playing is None:
@@ -327,19 +335,14 @@ class Session:
             from .nodes import combos
             path, four, world = c.save()
             w = int(self.cfg.get("nodes", {}).get("combo_votes", combos.VOTES))
-            if self.nodes_evo is not None and w > 0:
-                self.nodes_evo.vote_combo(four, w, world)
-            log.info("nodes: saved %s (%d votes each for %s)", path, w if self.nodes_evo is not None else 0,
+            if self.verdicts is not None and w > 0:
+                self.verdicts.saved(four, world, w)
+            log.info("nodes: saved %s (%d votes each for %s)", path, w if self.verdicts is not None else 0,
                      ", ".join(four.values()))
         elif op == "load":
             self.load_combo()
-        elif op == "vote" and self.nodes_evo is not None:      # the page's + / - on one node
-            role, d = args
-            self.nodes_evo.vote_node(playing[role], int(d), f"{'+' if d > 0 else '-'} on the habitat page ({role})")
-            log.info("nodes: vote %+d for %s (%s)", d, playing[role], role)
-        elif op == "kick" and self.nodes_evo is not None:      # the page's kick-out on one node (confirmed there)
+        elif op == "kick":                                      # kicked out on the page: it leaves the group
             role, gid = args
-            self.nodes_evo.kick(gid, role, c.world() or "")
             leaves = c.kick(role, gid)                          # still playing: a newcomer from the next bar line
             log.info("nodes: %s kicked out (%s)%s", gid, role, ", leaving at the next bar line" if leaves else "")
 

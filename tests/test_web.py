@@ -72,8 +72,9 @@ class TestWebBridge(unittest.TestCase):
         import re
         from sonic_bin.web.bridge import COMMANDS, PAGE
         sent = set(re.findall(r'post\("([a-z_]+)"', PAGE.read_text()))
-        self.assertTrue({"play_toggle", "style", "vote", "volume"} <= sent)       # the simple player
-        self.assertLessEqual(sent, set(COMMANDS) | {"evo_rate", "volume", "vote", "mute", "kick"})
+        self.assertTrue({"play_toggle", "style", "volume"} <= sent)       # the simple player
+        self.assertLessEqual(sent, set(COMMANDS) | {"evo_rate", "volume", "mute"})
+        self.assertIn('fetch("/verdict"', PAGE.read_text())                  # votes, notes and kicks: by id
 
     def test_the_volume_slider_sends_a_value_between_0_and_1(self):
         h = {"X-Sonicbin": "1"}
@@ -107,11 +108,8 @@ class TestWebBridge(unittest.TestCase):
         h = {"X-Sonicbin": "1"}
         for cmd in ("style", "save", "load"):
             self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": cmd}), h)[0], 204)
-        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "vote", "role": "drone", "value": -1}), h)[0], 204)
-        for bad in ({"role": "bass", "value": 1}, {"role": "drone", "value": 2}, {"role": "drone"}):
-            self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "vote", **bad}), h)[0], 400)
-        self.assertEqual(list(self.b.commands()), [("nodes", "style"), ("nodes", "save"), ("nodes", "load"),
-                                                   ("nodes", "vote", "drone", -1)])
+        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "vote", "role": "drone", "value": -1}), h)[0], 400)
+        self.assertEqual(list(self.b.commands()), [("nodes", "style"), ("nodes", "save"), ("nodes", "load")])
 
     def test_the_stream_carries_the_status_and_every_onset_and_step(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)

@@ -11,7 +11,7 @@ population folder it plays from:
 
 Nothing here is the breeder's: the Pi's pull never touches this file (it copies only its own),
 so a note survives every sync and restart. A kick also goes to the breeder through the mailbox
-(nodes/evolution.py): a strong down-vote and "retire", which archives it (kept, never deleted).
+(evo/verdicts.py, where every verdict from the page goes): a strong down-vote and "retire", which archives it (kept, never deleted).
 Meanwhile kicked() keeps it out of the habitat at once (evo/view.py leaves it out of the living).
 
 Claude reads them back with the /notes command:

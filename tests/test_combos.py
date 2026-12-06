@@ -78,8 +78,8 @@ class TestCombos(unittest.TestCase):
         inst, g = group("ambient")
         votes = []
         sess = types.SimpleNamespace(console=Console(lambda: inst), cfg={"nodes": {"combo_votes": 3}},
-                                     nodes_evo=types.SimpleNamespace(vote_combo=lambda four, w, world: votes.append(w),
-                                                                     lineage_info=lambda gid: {"generation": 7}))
+                                     verdicts=types.SimpleNamespace(saved=lambda four, world, w: votes.append(w)),
+                                     nodes_evo=types.SimpleNamespace(lineage_info=lambda gid: {"generation": 7}))
         sess.load_combo = lambda newest=False: Session.load_combo(sess, newest)
         with mock.patch.object(C, "COMBOS", self.root):
             Session.nodes_key(sess, "load")
@@ -102,14 +102,12 @@ class TestCombos(unittest.TestCase):
             self.assertEqual(g.pending.name, "ambient/" + names[0])
 
     def test_a_save_votes_for_each_of_the_four(self):
-        from sonic_bin.nodes.evolution import NodesEvolution
-        from sonic_bin.evo.mailbox import QueueBox
+        from sonic_bin.evo.mailbox import take_inbox
+        from sonic_bin.evo.verdicts import Verdicts
         inst, g = group()
-        sent = []
-        ev = NodesEvolution(Console(lambda: inst), {}, root=self.root)
-        ev.box = QueueBox(types.SimpleNamespace(put=sent.append))
-        ev._mine = lambda gid: True                         # all in the style's population
-        ev.vote_combo(ev.console.playing(), 2, g.style_name)
+        (self.root / "pop").mkdir()
+        Verdicts(self.root / "pop", main_root=self.root).saved(Console(lambda: inst).playing(), g.style_name, 2)
+        sent = take_inbox(self.root)                        # the four are donors from evo/: its inbox
         self.assertEqual(sorted(m[1] for m in sent), sorted(FOUNDERS[r] for r in NODES))
         for m in sent:
             self.assertEqual((m[0], m[2], m[3]), ("vote", 2, "user"))
