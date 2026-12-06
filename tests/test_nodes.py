@@ -78,10 +78,12 @@ class TestGroup(unittest.TestCase):
         self.assertGreater(kept, 0)                          # voice-leading: common tones are not re-struck
 
     def test_a_newcomer_crossfades_in_and_a_new_drone_retunes_everyone(self):
+        from unittest import mock
         cands = {"drone": ["nebula", "abyss"], "pad": [], "texture": [], "accents": []}
         inst, g = group(candidates=cands, rate=1.0)
         root0 = g.sc.root
-        r = render(inst, 180.0, sr=SR, capture_pre=False)
+        with mock.patch("sonic_bin.nodes.group.LIFE_BARS", (675, 23)):     # the old ~90 s, so 180 s holds a swap
+            r = render(inst, 180.0, sr=SR, capture_pre=False)
         swaps = [e for e in r.events if e[1] == "swap"]
         self.assertTrue(swaps)
         self.assertEqual((swaps[0][2], swaps[0][3], swaps[0][4]), ("drone", "nebula", "abyss"))

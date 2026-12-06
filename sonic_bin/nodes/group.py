@@ -43,7 +43,8 @@ SLOTS = {r: LAYERS[r] for r in ROLES}                # the layers each node soun
 STYLE_ORDER = ORDER
 XFADE_S = 8.0               # a newcomer crossfades with the one it replaces over this long
 OPEN_S = 6.0                # the opening parts rise over this long
-LIFE_BARS = (675, 23)       # an organism's lifespan (bars of 4 s) at evolution rate 0 and 1: ~45 min, ~90 s
+LIFE_BARS = (675, 60)       # an organism's lifespan (bars of 4 s) at evolution rate 0 and 1: ~45 min, ~4 min (6 Dec: at ~90 s
+                            # the live session swapped every 25 s; nothing settled long enough to become itself)
 LIFE_JITTER = 0.25          # each arrival lives +-this share longer or shorter, so the four don't leave together
 
 
