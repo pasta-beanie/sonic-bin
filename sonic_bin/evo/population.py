@@ -214,7 +214,8 @@ class Population:
             "born": time.time(), "status": status, "describe": G.describe(g),
             "fitness": [{"t": time.time(), "kind": "prelisten", "value": fitness.get("total", 0.0),
                          "components": fitness.get("components", {}), "descriptors": fitness.get("descriptors", {}),
-                         "notes": fitness.get("notes", []), "version": fitness.get("version")}],
+                         "notes": fitness.get("notes", []), "version": fitness.get("version"),
+                         "world": fitness.get("world")}],
         }
 
     def add_living(self, g: dict):
@@ -315,10 +316,47 @@ class Population:
             crowd += max(0.0, 1 - dist / self.SHARE_SIGMA)
         return f / crowd
 
+    # --- difference (6 Dec, Ben: "reward difference when breeding") ---------------------------
+    NOVELTY_K = 3               # its distance from the living is measured to this many nearest neighbours
+    NOVELTY_FULL = 0.5          # a mean distance this far (the founders were 0.43 apart) earns the whole bonus
+    NOVELTY_WEIGHT = 1.0        # up to this much extra selection: x1 for a near-copy, x2 for the most different
+    novelty_on = True
+
+    def novelty(self, gid: str, among=None) -> float:
+        """How unlike the living it sounds: the mean distance, on the descriptor's six axes, to its
+        NOVELTY_K nearest neighbours among them (itself left out). None without a pre-listen."""
+        a = self.descriptor(gid)
+        if a is None:
+            return None
+        among = among if among is not None else self.state["living"]
+        dists = []
+        for other in among:
+            if other == gid:
+                continue
+            b = self.descriptor(other)
+            if b is not None:
+                dists.append(sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5)
+        if not dists:
+            return None
+        near = sorted(dists)[:self.NOVELTY_K]
+        return sum(near) / len(near)
+
+    def novelty_bonus(self, gid: str, among=None) -> float:
+        """The selection multiplier for sounding different: 1 for a near-copy of the living, rising
+        to 1 + NOVELTY_WEIGHT at NOVELTY_FULL. Sharing divides the crowded down; this lifts the
+        different up, so a rare sound gets picked as a parent and survives the cull more often."""
+        if not self.novelty_on:
+            return 1.0
+        n = self.novelty(gid, among)
+        if n is None:
+            return 1.0
+        return 1.0 + self.NOVELTY_WEIGHT * min(1.0, n / self.NOVELTY_FULL)
+
     def selection(self, gid: str) -> float:
-        """What breeding and culling use: shared fitness, leaned toward your predicted taste."""
+        """What breeding and culling use: shared fitness, leaned toward your predicted taste, with
+        a bonus for sounding unlike the rest of the living."""
         from .taste import factor
-        return self.shared_fitness(gid) * factor(self, gid)
+        return self.shared_fitness(gid) * factor(self, gid) * self.novelty_bonus(gid)
 
     def founder_roots(self, gid: str) -> set:
         """The founder lines an organism descends from. Stored in its entry (`roots`) since block

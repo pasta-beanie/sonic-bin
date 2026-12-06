@@ -5,6 +5,11 @@ It is the only writer of evo/. The live session talks to it through queues:
   in:  ("playing", id) ("vote", id, +1|-1) ("bookmark", id) ("live", id, metrics) ("unhealthy", id, why) ("quit",)
        ("pause", True|False): no new offspring while paused (those being pre-listened finish)
   out: ("born", id, fitness, parents, mutations, status) ("log", text) ("ready",)
+
+World turns (6 Dec, Ben): with cfg "worlds" (the Pi's [nursery] worlds) the worlds take turns as
+the one offspring are heard and judged in, each for world_turn_h hours, by the clock (so a restart
+keeps the turn). When the turn passes, the living are listened to again in the new world first,
+so everyone competes in the same world. Without "worlds" every pre-listen is in the ambient world.
 """
 from __future__ import annotations
 
@@ -25,10 +30,37 @@ DEFAULTS = {"population": 16, "min_fitness": 0.3, "interval_s": 2.0, "duty": 0.5
             "fresh_blood_every": 50, "adaptive_mutation": True}
 FOSSIL_EVERY = 50   # births between moves of what's out of play to the fossil record (block 5b)
 VOTE_WORD = {1: "like", -1: "dislike"}
+WORLD_TURN_H = 6.0  # hours each world is the one offspring are judged in (cfg "world_turn_h")
 FAST = {"workers": 3, "duty": 0.7, "interval_s": 1.0, "prelisten_s": 70.0, "quick_s": 10.0}
 
 
-def seed_population(pop: Population, founders_dir, out=None, seconds: float = 70.0):
+def turn_world(cfg: dict, now: float | None = None) -> str:
+    """Whose turn it is: cfg "worlds" in order, world_turn_h hours each, counted from the clock
+    (1 Jan 1970), so every restart lands on the same turn. One world or none: that one, or ambient."""
+    from .audition import JUDGE_WORLD
+    worlds = [w for w in (cfg.get("worlds") or []) if w]
+    if not worlds:
+        return JUDGE_WORLD
+    turn_s = max(0.1, float(cfg.get("world_turn_h") or WORLD_TURN_H)) * 3600
+    return worlds[int((time.time() if now is None else now) // turn_s) % len(worlds)]
+
+
+def check_worlds(cfg: dict):
+    """A world in cfg "worlds" that doesn't exist is an error at start, not a crash hours later."""
+    from ..styles import playable
+    bad = [w for w in (cfg.get("worlds") or []) if w not in playable()]
+    if bad:
+        raise ValueError(f"[nursery] worlds: no world called {', '.join(map(str, bad))} "
+                         f"(the worlds: {', '.join(playable())})")
+
+
+def heard_in(pop: Population, gid: str) -> str:
+    """The world its latest pre-listen was in (before world turns: ambient)."""
+    from .audition import JUDGE_WORLD
+    return pop.latest_prelisten(gid).get("world") or JUDGE_WORLD
+
+
+def seed_population(pop: Population, founders_dir, out=None, seconds: float = 70.0, world: str | None = None):
     """First run: every founder is validated and pre-listened, then joins the population. A founder
     already living without a pre-listen (seeded by nodes/evolution.style_root) gets its listen now."""
     for f in sorted(founders_dir.glob("*.toml")):
@@ -38,14 +70,15 @@ def seed_population(pop: Population, founders_dir, out=None, seconds: float = 70
             continue
         if g["id"] in pop.lineage:
             if g["id"] in pop.state["living"] and not pop.latest_prelisten(g["id"]):
-                F = evaluate(g, seconds)
+                F = evaluate(g, seconds, world=world)
                 pop.add_fitness(g["id"], "prelisten", F.get("total", 0.0), components=F.get("components", {}),
-                                descriptors=F.get("descriptors", {}), notes=F.get("notes", []), version=F.get("version"))
+                                descriptors=F.get("descriptors", {}), notes=F.get("notes", []), version=F.get("version"),
+                                world=F.get("world"))
                 if out:
                     out(("log", f"founder {g['id']} listened to: fitness {F.get('total', 0.0):.2f}"))
             continue
         g["generation"] = 0
-        F = evaluate(g, seconds)
+        F = evaluate(g, seconds, world=world)
         pop.record(g, [], ["founder"] + rep, F, "living")
         pop.add_living(g)
         if out:
@@ -53,28 +86,48 @@ def seed_population(pop: Population, founders_dir, out=None, seconds: float = 70
     pop.save()
 
 
-def relisten_stale(pop: Population, out=None, seconds: float = 70.0) -> list:
+def relisten_stale(pop: Population, out=None, seconds: float = 70.0, world: str | None = None,
+                   pool=None, duty: float = 1.0) -> list:
     """Every living organism whose last pre-listen was judged under older rules (its version isn't
-    SCORING_VERSION) is listened to again, so newborns and the living compete on the same terms.
-    Once, after a change of rules; the old entries stay in the lineage."""
+    SCORING_VERSION) or in another world than this turn's is listened to again, so newborns and
+    the living compete on the same terms. Once per change; the old entries stay in the lineage.
+    pool: the breeder's helpers share the listening (at their duty), else it is done here."""
+    from .audition import JUDGE_WORLD
     from .fitness import SCORING_VERSION
-    stale = [g for g in pop.state["living"] if pop.latest_prelisten(g).get("version") != SCORING_VERSION]
+    world = world or JUDGE_WORLD
+    stale = [g for g in pop.state["living"]
+             if pop.latest_prelisten(g).get("version") != SCORING_VERSION or heard_in(pop, g) != world]
+    found = []
     for gid in stale:
         try:
-            g = pop.genome(gid)
+            found.append((gid, pop.genome(gid)))
         except KeyError:
             continue
-        F = evaluate(g, seconds)
+    if pool is not None and found:
+        results = pool.map(_relisten, [g for _, g in found], [seconds] * len(found), [world] * len(found),
+                           [duty] * len(found))
+    else:
+        results = (evaluate(g, seconds, world=world) for _, g in found)
+    for (gid, _), F in zip(found, results):
         pop.add_fitness(gid, "prelisten", F.get("total", 0.0), components=F.get("components", {}),
                         descriptors=F.get("descriptors", {}), notes=F.get("notes", []) + ["rescored"],
-                        version=F.get("version"))
+                        version=F.get("version"), world=F.get("world"))
         pop.save()
         if out:
-            out(("log", f"{gid} listened to again ({SCORING_VERSION}): fitness {F.get('total', 0.0):.2f}"))
+            out(("log", f"{gid} listened to again ({SCORING_VERSION}, {world}): fitness {F.get('total', 0.0):.2f}"))
     return stale
 
 
-def reseed_niches(pop: Population, founders_dir, out=None, seconds: float = 40.0) -> list:
+def _relisten(genome: dict, seconds: float, world: str, duty: float = 1.0) -> dict:
+    """One living organism heard again in a helper, at the helpers' duty."""
+    t0 = time.time()
+    F = evaluate(genome, seconds, world=world)
+    if 0 < duty < 1:
+        time.sleep((time.time() - t0) * (1 / duty - 1))
+    return F
+
+
+def reseed_niches(pop: Population, founders_dir, out=None, seconds: float = 40.0, world: str | None = None) -> list:
     """Bring back extinct founders whose niche has room (fewer than its share of the population).
     A founder is extinct when no living organism descends from it. The returning copy gets a new
     id and the founder as its parent, and is protected from the cull that makes room for it."""
@@ -91,7 +144,7 @@ def reseed_niches(pop: Population, founders_dir, out=None, seconds: float = 40.0
         fid = g["id"]
         if fid in alive_roots:
             continue
-        F = evaluate(g, seconds)
+        F = evaluate(g, seconds, world=world)
         if F.get("gate", 0) == 0:
             continue
         g["id"] = pop.next_id()
@@ -186,17 +239,19 @@ def make_fresh(pop: Population, rng, founders_dir):
     return child, [fid], [f"fresh blood from {fid}"] + notes
 
 
-def evaluate_staged(child: dict, quick_s: float, full_s: float, min_fitness: float, duty: float = 1.0) -> dict:
+def evaluate_staged(child: dict, quick_s: float, full_s: float, min_fitness: float, duty: float = 1.0,
+                    world: str | None = None) -> dict:
     """Pre-listen in two stages: a quick listen rejects only the unhealthy (non-finite,
     safety mute, inaudible, all silence); every healthy offspring gets the full listen, so a
-    quiet opening or a slowly developing form is judged on enough music. Runs in a helper process."""
+    quiet opening or a slowly developing form is judged on enough music. Runs in a helper process.
+    world: the world it is heard in (this turn's, turn_world)."""
     t0 = time.time()
-    F = evaluate(child, quick_s)
+    F = evaluate(child, quick_s, world=world)
     if F.get("gate", 0) == 0:
         F["notes"] = F.get("notes", []) + [f"rejected at the {quick_s:g} s quick listen"]
         F["stage"] = "quick"
     else:
-        F = evaluate(child, full_s)
+        F = evaluate(child, full_s, world=world)
         F["stage"] = "full"
     took = time.time() - t0
     if 0 < duty < 1:
@@ -295,15 +350,20 @@ def main(inq, outq, cfg: dict, root=None):
     from .population import EVO
     pop = Population(Path(root) if root else EVO, c["population"])
     put = lambda m: outq.put(m)
-    seed_population(pop, pop.root / "founders", put, c["prelisten_s"])
+    check_worlds(c)
+    world = turn_world(c)
+    if c.get("worlds"):
+        put(("log", f"world turns: {', '.join(c['worlds'])}, {float(c.get('world_turn_h') or WORLD_TURN_H):g} h "
+                    f"each; now {world}"))
+    seed_population(pop, pop.root / "founders", put, c["prelisten_s"], world)
     put(("ready",))
-    relisten_stale(pop, put, c["prelisten_s"])
-    reseed_niches(pop, pop.root / "founders", put, c["prelisten_s"])
-    pop.fossilise()                                 # block 5b: what's out of play leaves the record
     rng = np.random.default_rng([int(c["seed"]), pop.state["counter"]])
     workers = max(1, int(c.get("workers", 2)))
     pool = ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn"), initializer=_helper_init,
                                initargs=(os.getpid(),))
+    relisten_stale(pop, put, c["prelisten_s"], world, pool, c["duty"])
+    reseed_niches(pop, pop.root / "founders", put, c["prelisten_s"], world)
+    pop.fossilise()                                 # block 5b: what's out of play leaves the record
     pending = {}
     next_t = time.time()
     paused_disk = False
@@ -327,8 +387,11 @@ def main(inq, outq, cfg: dict, root=None):
                 if m[0] == "vote":                   # the nursery's log shows each one (its Nursery page)
                     put(("log", f"vote counted: {m[1]} {VOTE_WORD.get(int(m[2]), m[2])}"
                                 + (f" ({m[4]})" if len(m) > 4 and m[4] else "")))
-            # collect finished pre-listens
-            for fut in [f for f in pending if f.done()]:
+            # the next world's turn: the offspring still being heard finish in the old one, then the
+            # living are heard again in the new one before any newcomer is judged there
+            turning = turn_world(c) != world
+            # collect finished pre-listens (all of them when the turn passes)
+            for fut in (list(pending) if turning else [f for f in pending if f.done()]):
                 child, parents, notes = pending.pop(fut)
                 try:
                     F = fut.result()
@@ -338,6 +401,13 @@ def main(inq, outq, cfg: dict, root=None):
                         pop.fossilise()
                 except Exception as ex:                       # never let one child stop breeding
                     put(("log", f"breeding error: {type(ex).__name__}: {ex}"))
+            if turning:
+                old, world = world, turn_world(c)
+                put(("log", f"world turn: {old} -> {world}; the living are heard again in {world}"))
+                try:
+                    relisten_stale(pop, put, c["prelisten_s"], world, pool, c["duty"])
+                except Exception as ex:                       # never let a relisten stop breeding
+                    put(("log", f"relisten error: {type(ex).__name__}: {ex}"))
             now = time.time()
             if not paused and len(pending) < workers and now >= next_t:
                 if pop.state["counter"] % 5 == 0 and disk_over(pop, c):
@@ -352,7 +422,7 @@ def main(inq, outq, cfg: dict, root=None):
                     made = make_fresh(pop, rng, pop.root / "founders") if fresh else make_child(pop, rng, c)
                     if made:
                         fut = pool.submit(evaluate_staged, made[0], c.get("quick_s", 8.0), c["prelisten_s"],
-                                          c["min_fitness"], c["duty"])
+                                          c["min_fitness"], c["duty"], world)
                         pending[fut] = made
                         pop.save_state()                     # the id counter moved on
                     next_t = now + c["interval_s"]

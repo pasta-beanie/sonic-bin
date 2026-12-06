@@ -178,17 +178,19 @@ def score(F: dict, seconds: float | None = None, role: str | None = None) -> dic
             "descriptors": descriptors(M), "total": round(g * sum(WEIGHTS[k] * v for k, v in comp.items()), 4)}
 
 
-def evaluate(genome: dict, seconds: float = PRELISTEN_S, role: str | None = None) -> dict:
+def evaluate(genome: dict, seconds: float = PRELISTEN_S, role: str | None = None, world: str | None = None) -> dict:
     """Pre-listen to an organism in its room and judge it. Returns seconds, components, gate,
-    notes, version, descriptors, metrics, total (and role, if one was judged alone)."""
+    notes, version, descriptors, metrics, total, world (and role, if one was judged alone).
+    world: the world it is heard in (default audition.JUDGE_WORLD; the Pi's turns, breeder.turn_world)."""
     from ..ears.features import analyse
     from . import audition
     from .genome import GenomeError
-    out = {"seconds": seconds, "components": {}, "gate": 1.0, "notes": [], "version": SCORING_VERSION}
+    world = world or audition.JUDGE_WORLD
+    out = {"seconds": seconds, "components": {}, "gate": 1.0, "notes": [], "version": SCORING_VERSION, "world": world}
     if role:
         out["role"] = role
     try:
-        heard = audition.hear(genome, seconds, role=role)
+        heard = audition.hear(genome, seconds, role=role, world=world)
     except GenomeError as ex:                         # unplayable (silent, an old chip genome): rejected, not a crash
         out.update(gate=0.0, total=0.0)
         out["notes"].append(f"unhealthy: {ex}")
