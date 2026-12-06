@@ -1,6 +1,11 @@
 """deep_space: vast and slow. Lydian whatever the drone brings, long echoes (0.6 / 0.9 s) into a
 14 s room, the pad a little darker, the clouds forward, the accents far away; the weather turns
-over 4-8 minutes and the chord holds 50-90 s."""
+over 4-8 minutes and the chord holds 50-90 s.
+
+The bed (6 Dec, Ben's pick of four 60 s renders: "alien transmission for the bed"): Epidemic Sound's
+Alien Transmission From Space (sonic_bin/samples/incoming/long, the Pi's media/externals) under a
+texture that brings no recording of its own. Ears with it on moss: the brightest of the four tried
+(402 Hz), its warbling at 0.4-3 kHz, mid 39 % of the energy (forest 20 %)."""
 from .base import Space, Style, Weather, room
 
 STYLE = Style(
@@ -13,5 +18,6 @@ STYLE = Style(
     mode="lydian",
     bright=-0.1,
     enter={"drone": 0, "texture": 0, "pad": 3, "accents": 8},
+    bed={"name": "alien_transmission_from_space", "level": 0.22},
     fade_bars=4,
 )
