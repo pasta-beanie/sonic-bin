@@ -61,7 +61,7 @@ class TestServer(unittest.TestCase):
     def test_the_page_its_clips_and_nothing_else(self):
         code, html = self.get("")
         self.assertEqual(code, 200)
-        self.assertIn(b"TRAINING CLIPS", html)
+        self.assertIn(b"~/clips", html)
         self.assertNotIn(b"claude.use", html)                       # no artifact storage: ratings go to the Pi
         self.assertEqual(json.loads(self.get("clips.json")[1])[0]["id"], "c00001")
         self.assertEqual(self.get("clips/c00001.mp3")[1], b"ID3 not really")
