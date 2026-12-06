@@ -3,6 +3,7 @@ before-retire-chip): four components from four organisms on one soundscape, the 
 size; the drone a pedal, the pad above it and voice-led; newcomers crossfade in; worlds change on a
 bar line; the population is seeded from the founders and newcomers come from it."""
 import json
+import math
 import shutil
 import tempfile
 import types
@@ -84,9 +85,16 @@ class TestGroup(unittest.TestCase):
         swaps = [e for e in r.events if e[1] == "swap"]
         self.assertTrue(swaps)
         self.assertEqual((swaps[0][2], swaps[0][3], swaps[0][4]), ("drone", "nebula", "abyss"))
-        if g.nodes["drone"].gid == "abyss":
-            self.assertNotEqual(g.sc.root, root0)
-        self.assertAlmostEqual(g.sc.root, load_genome(g.nodes["drone"].gid)["tuning"]["root_hz"], places=3)
+        # 6 Dec: the new drone's key is its own moved to the nearest related one (same, a fourth or a fifth)
+        steps = round(12 * math.log2(g.sc.root / root0)) % 12
+        self.assertIn(steps, (0, 5, 7))
+        self.assertAlmostEqual(g.sc.root, g.nodes["drone"].genome["tuning"]["root_hz"], places=3)
+
+    def test_a_new_drone_moves_the_key_by_a_fourth_or_a_fifth(self):
+        from sonic_bin.nodes.group import on_grid, related_root
+        self.assertAlmostEqual(related_root(41.2, 65.41), 61.8, delta=0.1)      # 5 Dec: 41 -> 65 Hz became a fifth
+        self.assertAlmostEqual(related_root(49.0, 47.5), 49.0)                  # a quarter tone away: stays
+        self.assertAlmostEqual(on_grid(47.5), 46.25, places=2)
 
     def test_y_moves_to_the_next_world_on_a_bar_line(self):
         inst, g = group()

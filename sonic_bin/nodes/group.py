@@ -101,6 +101,30 @@ class Node:
         self.part = PARTS[role](self.genome)        # (a texture's recording is loaded now: off the audio thread)
 
 
+KEY_STEPS = (0, 5, 7, -5, -7)    # a new drone moves the key by a fourth or a fifth, or not at all (6 Dec)
+KEY_RANGE = (36.0, 74.0)         # roots stay in the population's range (36.7-73.4 Hz)
+
+
+def on_grid(hz: float) -> float:
+    """The nearest equal-tempered pitch (A = 55 Hz): a few bred roots sat a quarter tone off."""
+    return 55.0 * 2.0 ** (round(12.0 * math.log2(hz / 55.0)) / 12.0)
+
+
+def related_root(current: float, wanted: float) -> float:
+    """The root a new drone plays on: its own (wanted) moved to the nearest of the current key, its
+    fourth or its fifth (in any octave in KEY_RANGE). 5 Dec live session: "the switch in key causes
+    disharmony during the transition": old and new keys overlapped for the 8 s crossfade (247 against
+    233 Hz). A fourth or fifth away, the old root is a note of the new key."""
+    cands = [current * 2.0 ** ((k + 12 * o) / 12.0) for k in KEY_STEPS for o in (-2, -1, 0, 1, 2)]
+    cands = [c for c in cands if KEY_RANGE[0] <= c <= KEY_RANGE[1]] or [current]
+    return min(cands, key=lambda c: abs(math.log2(c / wanted)))
+
+
+def with_root(g: dict, root: float) -> dict:
+    """A genome whose key root is root (a copy: genomes are shared)."""
+    return {**g, "tuning": {**g.get("tuning", {}), "root_hz": round(float(root), 3)}}
+
+
 class Group:
     """The running group: who plays, the soundscape, the world."""
 
@@ -115,6 +139,9 @@ class Group:
         self.pending = None                         # a saved combination (L), built by the main thread
         self.combo = None
         self.nodes = {r: spec.make_node(r, spec.donors[r]) for r in ROLES}
+        d = self.nodes["drone"]
+        d.genome = with_root(d.genome, on_grid(float(d.genome["tuning"]["root_hz"])))
+        prepare_stretch(spec.styles, d.genome, p.sr, spec.seed)     # its washes on that root, now
         self.sc = Soundscape(self._tuning(), self.style.weather.genome(), spec.seed)
         self.entered = {r: None for r in ROLES}     # the bar each came in on (None: not yet)
         self.age = {r: 0 for r in ROLES}
@@ -359,7 +386,8 @@ class Group:
         if self.entered[r] is None:
             return                                  # it comes in on its own bar
         old.part.end(p, XFADE_S)
-        if r == "drone":                            # a new drone brings its root and mode: everyone follows
+        if r == "drone":                            # a new drone brings its mode, and a related root: everyone follows
+            self.key_move(node)                     # live, the offer did this on the main thread already
             self.sc.retune(self._tuning())
             node.part.begin(p, self.sc, XFADE_S)
             for o in ROLES:
@@ -371,6 +399,15 @@ class Group:
             self._bed()
         if r == "drone":
             self._stretch()
+
+    def key_move(self, node) -> None:
+        """A drone newcomer plays in the key nearest its own that is related to the current one (and
+        its world's washes are built on it). Called on the main thread when the offer is made; again
+        at arrival, where it then changes nothing (offline, with no offers, it does the work there)."""
+        root = related_root(self.sc.root, float(node.genome["tuning"]["root_hz"]))
+        if abs(root - float(node.genome["tuning"]["root_hz"])) > 1e-6:
+            node.genome = with_root(node.genome, root)
+            prepare_stretch(self.spec.styles, node.genome, self.p.sr, self.spec.seed)
 
     # --- the world (Y), saved combinations (S / L) -------------------------------------
     def cycle_style(self) -> str:

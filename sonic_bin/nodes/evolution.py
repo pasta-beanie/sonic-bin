@@ -204,6 +204,8 @@ class NodesEvolution(Evolution):
             self.tried[r] = now
             offer = self.newcomer(g, r)
             if offer is not None:
+                if r == "drone" and offer[1] is not None:
+                    g.key_move(offer[1])            # its related key and washes, here (not on the audio thread)
                 g.offers[r] = offer
 
     def vote_combo(self, g, weight: int) -> None:
