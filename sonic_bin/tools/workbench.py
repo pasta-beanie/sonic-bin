@@ -289,8 +289,12 @@ def sweep(ids=None, seconds: float = RENDER_S, world: str = "ambient", workers: 
     from concurrent.futures import ProcessPoolExecutor
     from ..evo.genome import SCHEMA
     ids = list(ids or [o["id"] for o in organisms(root)])
-    jobs = [(gid, root, seconds, world, sec, name) for gid in ids for sec in SCHEMA for name in SCHEMA[sec]]
     rows = []
+    if out is not None and Path(out).exists():          # carry on from an interrupted sweep
+        rows = json.loads(Path(out).read_text())
+    done = {(r["organism"], r["gene"]) for r in rows}
+    jobs = [(gid, root, seconds, world, sec, name) for gid in ids for sec in SCHEMA for name in SCHEMA[sec]
+            if (gid, f"{sec}.{name}") not in done]
     with ProcessPoolExecutor(max_workers=workers) as ex:
         for i, r in enumerate(ex.map(_sweep_one, jobs), 1):
             rows.append(r)
