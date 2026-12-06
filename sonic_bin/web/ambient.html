@@ -744,7 +744,10 @@ function renderNotes() {
     const armed = P.armed && now() - P.armed < 4 && P.armedId === id;
     P.kick.classList.toggle("arm", !!armed);
     setText(P.kick, out ? "kicked out" : armed ? "sure? kick out" : "kick out");
-    P.kick.disabled = out || !!(view && view.nodes[r] && view.nodes[r].silent);
+    const sil = view && view.nodes[r] && view.nodes[r].silent;
+    P.kick.disabled = out || !!sil;
+    if (P.kick.dataset.title === undefined) P.kick.dataset.title = P.kick.title;      // its own title, kept once
+    P.kick.title = sil ? `${id} makes no sound here (you hear ${sil}), so it can't be judged by ear` : P.kick.dataset.title;
     P.el.classList.toggle("kicked", out);
   }
 }
@@ -755,8 +758,8 @@ function noteOf(r, nd) {
   if (kickedIds.has(nd.id)) return "kicked out · a newcomer comes in at the next bar line";
   if (isMuted(r)) return "muted · mute again to bring it back";
   if (s === "waiting") return "waiting to come in";
+  if (nd.silent) return (s === "new" ? "just arrived · " : "") + `silent here · you hear ${nd.silent} · notes only`;
   if (s === "new") { const w = lastSwap(r, nd.id); return "just arrived" + (w ? ` · ${w[4]}` : ""); }
-  if (nd.silent) return `silent here · you hear ${nd.silent} · notes only`;
   if (nd.level_db !== undefined && nd.level_db <= -55) return "silent here";
   if (nd.ready) return "a newcomer is ready";
   return "";
