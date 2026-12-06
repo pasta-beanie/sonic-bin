@@ -38,6 +38,18 @@ def _write_json(path: Path, obj):
     tmp.replace(path)
 
 
+FOLDERS = ("genomes", "bookmarks", "archive", "founders")     # where an organism's file may be, in this order
+
+
+def genome_path(root, gid: str) -> Path | None:
+    """An organism's file in this population: living, bookmarked, archived or a founder."""
+    for d in FOLDERS:
+        p = Path(root) / d / f"{gid}.toml"
+        if p.exists():
+            return p
+    return None
+
+
 def read_json(path: Path, default):
     try:
         return json.loads(path.read_text())
@@ -173,11 +185,10 @@ class Population:
         return found
 
     def genome(self, gid: str) -> dict:
-        for d in (self.living_dir, self.bookmark_dir, self.archive_dir, self.root / "founders"):
-            p = d / f"{gid}.toml"
-            if p.exists():
-                return G.load(p)
-        raise KeyError(gid)
+        p = genome_path(self.root, gid)
+        if p is None:
+            raise KeyError(gid)
+        return G.load(p)
 
     def remember(self, gid: str, memory: dict):
         """Store what an organism's controller learned while playing live in its genome, where

@@ -11,121 +11,24 @@ Reports are kept in evo/reviews/.
 """
 from __future__ import annotations
 
-import hashlib
 import json
-import os
 import sys
 import time
-import uuid
 
 import numpy as np
 
 from .population import EVO, Population, history
-
-INBOX = "inbox.jsonl"
-COUNTED_KEEP = 200          # the newest message ids the breeder remembers as counted (state.json "counted")
+from .mailbox import INBOX, InboxBox, drop_in, take_inbox  # noqa: F401  (the breeder's mailbox, sonic_bin/evo/mailbox.py)
+from .mailbox import line as inbox_line, message as _message  # noqa: F401
 
 
 # --- verdicts -----------------------------------------------------------------------------
 def judge(gid: str, value: int, why: str = "", root=EVO):
-    to_inbox(root, ("vote", gid, int(np.sign(value)), "claude", why))
-
-
-# --- the inbox: the breeder's messages as lines, for a breeder that isn't this process's -----
-# One JSON line per message, {"op", "id", ...}: the same five the live session puts on the
-# breeder's queue. A line without "op" is a vote (the first format). Unknown ops are skipped.
-# Each line carries its own message id ("mid"), made once, when the message is: a line sent again
-# (a push retried after a lost answer) has the same mid, and the breeder counts it only once.
-def inbox_line(m: tuple) -> str:
-    op, gid = m[0], m[1]
-    d = {"op": op, "id": gid, "t": time.time(), "mid": uuid.uuid4().hex[:12]}
-    if op == "vote":
-        d.update(value=int(m[2]), by=m[3] if len(m) > 3 else "user", why=m[4] if len(m) > 4 else "")
-    elif op == "live":
-        d["metrics"] = m[2]
-    elif op == "unhealthy":
-        d["why"] = m[2]
-    elif op not in ("bookmark", "playing"):
-        raise ValueError(f"not a breeder message: {op!r}")
-    return json.dumps(d, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
+    InboxBox(root).vote(gid, int(np.sign(value)), "claude", why)
 
 
 def to_inbox(root, m: tuple) -> None:
-    drop_in(root, [inbox_line(m)])
-
-
-def drop_in(root, lines: list) -> None:
-    """Hand the breeder lines as one whole file, inbox-<hash>.jsonl: written under a temporary
-    name, then moved. An append to inbox.jsonl could land in a file the breeder (another process)
-    is taking at that moment, and be lost."""
-    if not lines:
-        return
-    data = ("\n".join(lines) + "\n").encode()
-    now = time.time_ns()                          # in the name too: Linux file times are coarse (ms)
-    tmp = root / f".inbox-{os.getpid()}-{now}.part"
-    tmp.write_bytes(data)
-    tmp.replace(root / f"inbox-{now:020d}-{hashlib.sha1(data).hexdigest()[:12]}.jsonl")
-
-
-def _message(d: dict) -> tuple | None:
-    op, gid = d.get("op", "vote"), d["id"]
-    if op == "vote":
-        return ("vote", gid, d["value"], d.get("by", "claude"), d.get("why", ""))
-    if op == "live":
-        return ("live", gid, d["metrics"])
-    if op == "unhealthy":
-        return ("unhealthy", gid, d.get("why", ""))
-    if op in ("bookmark", "playing"):
-        return (op, gid)
-    return None
-
-
-def _age(p) -> tuple:
-    try:
-        return p.stat().st_mtime_ns, p.name
-    except OSError:
-        return 0, p.name
-
-
-def take_inbox(root, counted: list | None = None) -> list:
-    """For the breeder: claim and return the pending lines as breeder messages: inbox.jsonl, and
-    the inbox-*.jsonl files the Mac's pushes leave (each arrives whole, so read and remove).
-    counted: the breeder's list of message ids already counted (state.json "counted"). A line
-    whose mid is in it is left out, and each new mid joins it (the newest COUNTED_KEEP are kept),
-    so a message sent twice counts once. Lines without a mid (the older format) always count."""
-    lines = []
-    for p in sorted(root.glob("inbox-*.jsonl"), key=_age):
-        try:
-            lines += p.read_text().splitlines()
-            p.unlink()
-        except OSError:
-            pass
-    path = root / INBOX
-    claimed = path.with_suffix(".taking")
-    try:
-        path.rename(claimed)                      # new lines start a fresh inbox meanwhile
-        lines += claimed.read_text().splitlines()
-        claimed.unlink()
-    except OSError:
-        pass
-    out = []
-    for ln in lines:
-        try:
-            d = json.loads(ln)
-            m = _message(d)
-        except (ValueError, KeyError, TypeError, AttributeError):
-            continue
-        if m is None:
-            continue
-        mid = d.get("mid")
-        if counted is not None and mid:
-            if mid in counted:
-                continue                          # already counted: a resend
-            counted.append(mid)
-        out.append(m)
-    if counted is not None:
-        del counted[:-COUNTED_KEEP]
-    return out
+    InboxBox(root).send(m)
 
 
 # --- the report ---------------------------------------------------------------------------

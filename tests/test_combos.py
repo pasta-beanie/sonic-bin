@@ -12,6 +12,7 @@ from pathlib import Path
 from sonic_bin.config import defaults
 from sonic_bin.engine.piece import PieceInstance
 from sonic_bin.nodes import combos as C
+from sonic_bin.nodes.console import Console
 from sonic_bin.nodes.group import NODES, ROLES, build_group, load_genome
 from sonic_bin.tools.offline import render
 
@@ -76,11 +77,10 @@ class TestCombos(unittest.TestCase):
         from sonic_bin.app import Session
         inst, g = group("ambient")
         votes = []
-        sess = types.SimpleNamespace(engine=types.SimpleNamespace(piece=inst), cfg={"nodes": {"combo_votes": 3}},
-                                     nodes_evo=types.SimpleNamespace(vote_combo=lambda g_, w: votes.append(w),
-                                                                     lineage_info=lambda gid: {"generation": 7}),
-                                     _combo_i={})
-        sess.load_combo = lambda g_, newest=False: Session.load_combo(sess, g_, newest)
+        sess = types.SimpleNamespace(console=Console(lambda: inst), cfg={"nodes": {"combo_votes": 3}},
+                                     nodes_evo=types.SimpleNamespace(vote_combo=lambda four, w, world: votes.append(w),
+                                                                     lineage_info=lambda gid: {"generation": 7}))
+        sess.load_combo = lambda newest=False: Session.load_combo(sess, newest)
         with mock.patch.object(C, "COMBOS", self.root):
             Session.nodes_key(sess, "load")
             self.assertIsNone(g.pending)                    # nothing saved in ambient yet
@@ -103,13 +103,13 @@ class TestCombos(unittest.TestCase):
 
     def test_a_save_votes_for_each_of_the_four(self):
         from sonic_bin.nodes.evolution import NodesEvolution
-        _, g = group()
+        from sonic_bin.evo.mailbox import QueueBox
+        inst, g = group()
         sent = []
-        ev = types.SimpleNamespace(inq=types.SimpleNamespace(put=sent.append), sync=None, _state=lambda: {},
-                                   _lineage=lambda: {gid: {} for gid in FOUNDERS.values()})   # all in the style's population
-        for name in ("vote_node", "_mine", "_send"):
-            setattr(ev, name, types.MethodType(getattr(NodesEvolution, name), ev))
-        NodesEvolution.vote_combo(ev, g, 2)
+        ev = NodesEvolution(Console(lambda: inst), {}, root=self.root)
+        ev.box = QueueBox(types.SimpleNamespace(put=sent.append))
+        ev._mine = lambda gid: True                         # all in the style's population
+        ev.vote_combo(ev.console.playing(), 2, g.style_name)
         self.assertEqual(sorted(m[1] for m in sent), sorted(FOUNDERS[r] for r in NODES))
         for m in sent:
             self.assertEqual((m[0], m[2], m[3]), ("vote", 2, "user"))

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import gc
 import logging
-import math
 import os
 import sys
 import time
@@ -115,7 +114,8 @@ class Session:
                                         events=self.engine.events))
         self.osc_in = None
         self.nodes_evo = None          # the four nodes' newcomers, from the style's population
-        self._combo_i: dict = {}       # L: which saved combination each style is on
+        from .nodes.console import Console
+        self.console = Console(lambda: self.engine.piece)   # the main thread's one hand on the group
         self.piece_name = piece
         self.seed = seed
         self.inst = None
@@ -163,7 +163,7 @@ class Session:
             from .nodes.evolution import NodesEvolution
             style = getattr(getattr(self.inst, "module", None), "STYLE", "ambient")
             nc = self.cfg.get("nodes", {})               # its own population; [nodes] breeder = "pi": bred there
-            self.nodes_evo = NodesEvolution(self, self.cfg.get("evolution", {}), style=style,
+            self.nodes_evo = NodesEvolution(self.console, self.cfg.get("evolution", {}), style=style,
                                             breeder=nc.get("breeder", "local"), pull_min=nc.get("pull_min", 10.0))
             self.nodes_evo.start()
 
@@ -308,83 +308,39 @@ class Session:
             "layers": [l.name for l in p.layers] if p else [],
             "warn": warn,
             "td": self.td_snapshot(cp) if cp is not None else None,
-            "nodes": self.nodes_view(p),
-            "meters": self.nodes_meters(p),
+            "nodes": self.console.view(),
+            "meters": self.console.meters(e.layer_meter),
             "mutes": sorted(self.muted_roles),
         }
 
     def nodes_key(self, op: str, *args):
-        """The four-node mode's own keys (Y: the next world, on the next bar line)."""
-        g = getattr(getattr(getattr(self.engine.piece, "ctx", None), "state", None), "group", None)
-        if g is None:
+        """The four-node mode's own keys and buttons: Y the next world, S save, L load, a vote on one node."""
+        c = self.console
+        playing = c.playing()
+        if playing is None:
             return
         if op == "style":
-            log.info("nodes: style %s from the next 4-bar line", g.cycle_style())
+            log.info("nodes: style %s from the next 4-bar line", c.next_world())
             if self.cfg.get("nodes", {}).get("favourite_with_style", False):
-                self.load_combo(g, newest=True)         # the style starts from its newest favourite
+                self.load_combo(newest=True)            # the style starts from its newest favourite
         elif op == "save":
             from .nodes import combos
-            from .nodes.group import NODES
-            path = combos.save(g)
-            g.combo = f"{g.style_name}/{path.stem}"
+            path, four, world = c.save()
             w = int(self.cfg.get("nodes", {}).get("combo_votes", combos.VOTES))
             if self.nodes_evo is not None and w > 0:
-                self.nodes_evo.vote_combo(g, w)
+                self.nodes_evo.vote_combo(four, w, world)
             log.info("nodes: saved %s (%d votes each for %s)", path, w if self.nodes_evo is not None else 0,
-                     ", ".join(g.nodes[r].gid for r in NODES))
+                     ", ".join(four.values()))
         elif op == "load":
-            self.load_combo(g)
+            self.load_combo()
         elif op == "vote" and self.nodes_evo is not None:      # the page's + / - on one node
             role, d = args
-            self.nodes_evo.vote_node(g.nodes[role].gid, int(d), f"{'+' if d > 0 else '-'} on the habitat page ({role})")
-            log.info("nodes: vote %+d for %s (%s)", d, g.nodes[role].gid, role)
+            self.nodes_evo.vote_node(playing[role], int(d), f"{'+' if d > 0 else '-'} on the habitat page ({role})")
+            log.info("nodes: vote %+d for %s (%s)", d, playing[role], role)
 
-    def load_combo(self, g, newest: bool = False):
-        """L: the newest saved combination in the style playing (or asked for), then each older
-        one, round and round. Its nodes are built here; the group plays them from the next 4-bar line."""
-        from .nodes import combos
-        from .nodes.group import NODES, load_genome
-        style = g.next_style or g.style_name
-        paths = combos.saved(style)
-        if not paths:
-            log.info("nodes: no saved combination in %s yet (S saves one)", style)
-            return
-        i = 0 if newest else (self._combo_i.get(style, -1) + 1) % len(paths)
-        self._combo_i[style] = i
-        try:
-            c = combos.load(paths[i])
-        except (OSError, ValueError) as ex:
-            log.warning("nodes: %s", ex)
-            return
-        built, info = {}, {}
-        for r in NODES:
-            gid = c["nodes"][r]
-            if gid == g.nodes[r].gid:
-                continue
-            try:
-                built[r] = (gid, g.spec.new_node(r, gid, load_genome(gid)))
-            except Exception as ex:                     # archived away, or no longer plays the part
-                log.warning("nodes: %s can't play %s (%s); the %s plays on", gid, r, ex, r)
-                continue
-            if self.nodes_evo is not None:
-                info[r] = self.nodes_evo.lineage_info(gid)
-        g.pending = {"style": c["style"], "chord": c["chord"], "nodes": built,
-                     "info": info, "name": f"{style}/{paths[i].stem}"}
-        log.info("nodes: %s from the next 4-bar line (%d of %d in %s)", paths[i].name, i + 1, len(paths), style)
-
-    def nodes_meters(self, p):
-        """Each voice's level right now, 0-1 (-60 dBFS -> 0), for the page's meters; None for other pieces."""
-        g = getattr(getattr(getattr(p, "ctx", None), "state", None), "group", None)
-        m = self.engine.layer_meter
-        if g is None or m is None:
-            return None
-        from .nodes.group import ROLES, SLOTS
-        out = {}
-        for r in ROLES:
-            e = sum(float(m.level[g.slot_index[n]]) for n in SLOTS[r] if n in g.slot_index)
-            v = (10.0 * math.log10(e) + 60.0) / 60.0 if e > 0 else 0.0
-            out[r] = round(min(1.0, max(0.0, v)), 2)
-        return out
+    def load_combo(self, newest: bool = False):
+        """L: the next saved combination (Console.queue_combo), from the next 4-bar line."""
+        return self.console.queue_combo(newest, self.nodes_evo.lineage_info if self.nodes_evo is not None else None)
 
     def mute_role(self, role: str, on: bool):
         """The page's mute button on one voice: silences its layers until pressed again (not saved)."""
@@ -393,12 +349,6 @@ class Session:
         for name in SLOTS[role]:
             self.engine.commands.push("mute", name, bool(on))
         log.info("nodes: %s %s", role, "muted" if on else "unmuted")
-
-    @staticmethod
-    def nodes_view(p):
-        """The four-node group's state for the window (rebuilt once a bar), or None for other pieces."""
-        g = getattr(getattr(getattr(p, "ctx", None), "state", None), "group", None)
-        return getattr(g, "view", None) or None
 
     def td_snapshot(self, cp) -> dict:
         """The window's feedback section: link and strength, one row per pairing, recent loop events."""

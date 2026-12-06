@@ -35,9 +35,10 @@ from pathlib import Path
 
 from ..config import ROOT
 from .population import Population
-from .review import drop_in
+from .view import home
+from .mailbox import InboxBox, line, vote
 
-EVO = ROOT / "evo" / "styles" / "ambient"     # the population the clips come from (config.toml [nursery] root)
+EVO = home()                                   # the population the clips come from (config.toml [nursery] root)
 CLIP_S = 25.0          # a clip (20-30 s)
 SKIP_S = 10.0          # the opening fade-in: never in a clip
 SEARCH_S = 55.0        # how far into a turn to look for its fullest moment
@@ -168,9 +169,8 @@ def ingest(folder: Path, root: Path = EVO, skip_ids=()) -> dict:
             counts["skip"] += 1
             continue
         counts["like" if v > 0 else "dislike"] += 1
-        lines.append(json.dumps({"op": "vote", "id": f.stem, "value": 1 if v > 0 else -1, "by": "user",
-                                 "why": "clip page", "t": time.time(), "mid": mid}))
-    drop_in(root, lines)                              # whole, so a breeder running meanwhile loses nothing
+        lines.append(line(vote(f.stem, 1 if v > 0 else -1, "user", "clip page"), mid=mid))
+    InboxBox(root).send_lines(lines)                  # whole, so a breeder running meanwhile loses nothing
     return counts
 
 
@@ -192,7 +192,7 @@ def apply_inbox(root: Path = EVO):
     """With no live session, pass the inbox to the population now (the breeder's own handling), so
     the taste model and the choice of clips already know the new ratings."""
     from .breeder import _handle
-    from .review import take_inbox
+    from .mailbox import take_inbox
     pop = Population(root)
     msgs = take_inbox(root, pop.state.setdefault("counted", []))
     for m in msgs:

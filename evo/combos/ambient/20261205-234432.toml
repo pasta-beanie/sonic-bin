@@ -1,0 +1,11 @@
+# sonic-bin four-node combination (ambient), saved with S
+style = "ambient"
+chord = 0
+chord_name = "I"
+saved = "2026-12-05T23:44:32"
+
+[nodes]
+drone = "a00716"
+pad = "a00724"
+texture = "a00557"
+accents = "a00715"

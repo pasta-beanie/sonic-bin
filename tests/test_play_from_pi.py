@@ -5,7 +5,6 @@ import json
 import shutil
 import tempfile
 import time
-import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,9 +13,10 @@ from sonic_bin.config import defaults
 from sonic_bin.engine.piece import PieceInstance
 from sonic_bin.evo import genome as GN
 from sonic_bin.evo import overnight as O
-from sonic_bin.evo.review import _message, take_inbox
+from sonic_bin.evo.mailbox import message as _message, take_inbox
 from sonic_bin.nodes import evolution as NE
 from sonic_bin.nodes import group as G
+from sonic_bin.nodes.console import Console
 from sonic_bin.nodes.group import NODES, build_group
 from sonic_bin.tools import pi_sync as PS
 
@@ -45,8 +45,8 @@ class TestPlayFromThePi(unittest.TestCase):
                         mock.patch.object(PS, "push", lambda: self.calls.append("push") or "sent")]
         for p in self.patches:
             p.start()
-        sess = types.SimpleNamespace(engine=types.SimpleNamespace(piece=self.inst), cfg={})
-        self.ev = NE.NodesEvolution(sess, {}, root=self.main, style="deep_space", breeder="pi", pull_min=10)
+        self.ev = NE.NodesEvolution(Console(lambda: self.inst), {}, root=self.main, style="deep_space", breeder="pi",
+                                    pull_min=10)
 
     def tearDown(self):
         if self.ev.sync is not None:
@@ -74,7 +74,7 @@ class TestPlayFromThePi(unittest.TestCase):
         for r, gid in (("pad", "a00002"), ("texture", "a00001")):
             g.nodes[r].gid = gid                                            # two of the Pi's organisms play
         self.ev.vote_node("a00001", -1, "- on the habitat page (texture)")
-        self.ev.vote_combo(g, 2)
+        self.ev.vote_combo(self.ev.console.playing(), 2, g.style_name)
         sent = self.outbox()
         self.assertEqual(sent[0], ("vote", "a00001", -1, "user", "- on the habitat page (texture)"))
         self.assertEqual(sorted(m[1] for m in sent[1:]), ["a00001", "a00002"])
@@ -87,7 +87,8 @@ class TestPlayFromThePi(unittest.TestCase):
         g = self.inst.ctx.state.group
         for r, gid in (("pad", "a00001"), ("texture", "a00002")):
             g.nodes[r].gid = gid                                            # both living ones play already
-        self.assertIsNone(self.ev.newcomer(g, "accents"))                   # nobody free to come in
+        here = self.ev.console.here()
+        self.assertIsNone(self.ev.newcomer("accents", g.nodes["accents"].gid, here))   # nobody free to come in
         newborn = dict(G.load_genome("ember"), id="a00003")                 # the Pi bred one; a pull brings it
         GN.save(newborn, self.root / "genomes" / "a00003.toml")
         st = json.loads((self.root / "state.json").read_text())
@@ -96,8 +97,8 @@ class TestPlayFromThePi(unittest.TestCase):
         lin = json.loads((self.root / "lineage.json").read_text())
         lin["a00003"] = {"parents": ["a00001"], "generation": 2, "born": 2, "fitness": [{"kind": "prelisten", "value": 0.6}]}
         (self.root / "lineage.json").write_text(json.dumps(lin))
-        self.ev.__dict__.pop("_cache", None)                               # as if a second had passed
-        gid, node, info = self.ev.newcomer(g, "accents")
+        self.ev.pop._files.clear()                                          # as if a second had passed
+        gid, genome, info = self.ev.newcomer("accents", g.nodes["accents"].gid, here)
         self.assertEqual((gid, info["parents"]), ("a00003", ["a00001"]))
 
     def test_the_session_opens_with_the_pulled_copy(self):
@@ -157,9 +158,8 @@ class TestPlayFromThePi(unittest.TestCase):
             self.assertFalse(s._soon.is_set())                              # back to every pull_min
 
     def test_every_world_plays_from_the_pi_s_population(self):
-        sess = types.SimpleNamespace(engine=types.SimpleNamespace(piece=self.inst), cfg={})
         for world in ("ambient", "dark_void"):
-            ev = NE.NodesEvolution(sess, {}, root=self.main, style=world, breeder="pi")
+            ev = NE.NodesEvolution(Console(lambda: self.inst), {}, root=self.main, style=world, breeder="pi")
             self.assertEqual(ev.root, self.root)
             self.assertIsNotNone(ev.sync)                                   # one population, bred on the Pi
             ev.sync = None

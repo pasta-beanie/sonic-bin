@@ -24,19 +24,16 @@ every part follows it, voice-led. Offline, with no breeder, newcomers come from 
 from __future__ import annotations
 
 import math
-import tomllib
 import types
-from pathlib import Path
 
 import numpy as np
 
 from ..evo.genome import validate
+from ..evo.population import EVO  # noqa: F401  (nodes/combos.py's)
+from ..evo.view import find_genome
 from ..evo.organism import BPM, CALIBRATE, LAYERS, PARTS, STEPS_PER_BAR, Soundscape, set_space
 from ..styles import ORDER, REGISTRY
 
-ROOT = Path(__file__).resolve().parents[2]
-EVO = ROOT / "evo"
-STYLE_POPS = EVO / "styles"                          # each world's population ([nursery] root: ambient)
 
 ROLES = NODES = ("drone", "pad", "texture", "accents")
 SLOTS = {r: LAYERS[r] for r in ROLES}                # the layers each node sounds on
@@ -60,15 +57,8 @@ def style_objects(overrides: dict | None = None) -> dict:
 
 
 def load_genome(gid: str) -> dict:
-    """An organism by id: in a world's population (living, bookmarked, archived, founders), or evo/'s."""
-    roots = [STYLE_POPS / "ambient", EVO] + [r for r in sorted(STYLE_POPS.glob("*")) if r.name != "ambient"]
-    for root in roots:
-        for folder in ("genomes", "bookmarks", "archive", "founders"):
-            p = root / folder / f"{gid}.toml"
-            if p.exists():
-                with open(p, "rb") as f:
-                    return tomllib.load(f)
-    raise FileNotFoundError(f"no organism {gid!r} under evo/")
+    """An organism by id: in the home population (living, bookmarked, archived, founders), or evo/'s."""
+    return find_genome(gid)
 
 
 STRETCH_VOICE = {"wave": "saw", "bright": 0.55}    # the wash's source voice (lumen's pad, iter15k)

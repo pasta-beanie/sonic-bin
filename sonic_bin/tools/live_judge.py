@@ -17,8 +17,10 @@ import json
 import time
 from pathlib import Path
 
+from ..evo.view import home
+
 ROOT = Path(__file__).resolve().parents[2]
-POP = ROOT / "evo" / "styles" / "ambient"
+POP = home()                                   # config.toml [nursery] root
 LOG = ROOT / "docs" / "overnight" / "claude-live-votes.md"
 CHUNK_S = 45.0
 SIDE = 2                         # chunks before and after a swap
@@ -74,8 +76,8 @@ def calls(chunks: list[dict]) -> list[dict]:
 
 
 def cast(call: dict) -> str:
-    from .pi_sync import to_outbox
-    mid = to_outbox(POP, ("vote", call["id"], call["value"], "claude", "live judge: " + call["why"]))
+    from ..evo.mailbox import OutboxBox
+    mid = OutboxBox(POP).vote(call["id"], call["value"], "claude", "live judge: " + call["why"])
     new = not LOG.exists()
     with open(LOG, "a") as f:
         if new:

@@ -170,7 +170,8 @@ class TestGroupView(unittest.TestCase):
         pushed = []
         s = SimpleNamespace(engine=SimpleNamespace(layer_meter=meter, commands=SimpleNamespace(push=lambda *a: pushed.append(a))),
                             muted_roles=set())
-        lv = Session.nodes_meters(s, inst)
+        from sonic_bin.nodes.console import Console
+        lv = Console(lambda: inst).meters(meter)
         self.assertAlmostEqual(lv["drone"], 0.8, places=2)
         self.assertEqual(lv["texture"], 0.0)
         Session.mute_role(s, "texture", True)
@@ -183,8 +184,8 @@ class TestGroupView(unittest.TestCase):
         m = build_group(FOUNDERS, candidates={r: [] for r in ROLES})
         inst = PieceInstance(m, 1, 48000, defaults()["safety"])
         render(inst, 20.0, sr=48000, capture_pre=False)
-        from sonic_bin.app import Session
-        v = json.loads(json.dumps(Session.nodes_view(inst)))
+        from sonic_bin.nodes.console import Console
+        v = json.loads(json.dumps(Console(lambda: inst).view()))
         self.assertEqual(set(v["nodes"]), {"drone", "pad", "texture", "accents"})
         for n in v["nodes"].values():
             self.assertTrue(0.0 <= n["energy"] <= 1.0)                  # where its swell is
@@ -195,7 +196,7 @@ class TestGroupView(unittest.TestCase):
         self.assertIn(v["style"], v["styles"])
         self.assertEqual(len(v["chord"]), 3)                              # degree, name, mode
         self.assertNotIn("tempo_range", v)                                # no tempo: a soundscape
-        self.assertIsNone(Session.nodes_view(None))
+        self.assertIsNone(Console(lambda: None).view())
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ from . import genome as G
 from .fitness import evaluate
 from .operators import crossover, mutate
 from .population import Population
-from .review import take_inbox
+from .mailbox import take_inbox
 
 DEFAULTS = {"population": 16, "min_fitness": 0.3, "interval_s": 2.0, "duty": 0.5, "max_disk_mb": 300.0,
             "crossover": 0.35, "tournament": 3, "seed": 1, "prelisten_s": 70.0, "quick_s": 10.0, "workers": 2,

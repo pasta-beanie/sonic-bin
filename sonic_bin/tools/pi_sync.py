@@ -34,14 +34,14 @@ import time
 from pathlib import Path
 
 from ..config import ROOT, load
-from ..evo.review import inbox_line
+from ..evo.mailbox import OUTBOX
 
 log = logging.getLogger("sonic-bin")
 
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
 TIMEOUT_S = 300
 PULL = ["genomes/", "bookmarks/", "founders/", "fossils/", "state.json", "lineage.json", "taste.md"]
-OUTBOX, SENDING = "outbox.jsonl", "outbox.sending"
+SENDING = "outbox.sending"
 SEP = "==sonic-bin=="
 WARN_S = 30 * 60                # the page warns when the Pi hasn't been reached for this long
 HEARTBEAT_S = 300.0             # the four are sent again this often, so the page knows the set still plays
@@ -167,15 +167,6 @@ def status() -> str:
         births = "no population found on the Pi"
     log = log[:157] + "..." if len(log) > 160 else log
     return f"nursery: {active or 'unknown'}{temp}. {births}.\nlast log line: {log or '(none)'}"
-
-
-def to_outbox(root, m: tuple) -> str:
-    """sonic-bin's message for the Pi's breeder (block 6), in the inbox format; push sends it.
-    Returns its message id, which the Pi's state.json lists once the breeder has counted it."""
-    line = inbox_line(m)
-    with open(Path(root) / OUTBOX, "a") as f:
-        f.write(line + "\n")
-    return json.loads(line)["mid"]
 
 
 class Syncer:

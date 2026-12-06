@@ -42,7 +42,6 @@ from __future__ import annotations
 import heapq
 import itertools
 import logging
-import math
 import threading
 import time
 
@@ -286,13 +285,13 @@ class EventPump(threading.Thread):
 
     def _node_levels(self):
         """Each component's level from the layer meter (live: as the audio is made, ~a block ahead of the speakers)."""
+        from ..nodes.console import meter
         m = getattr(self.engine, "layer_meter", None)
         if m is None:
             return
         for r, idx in self.node_slots.items():
             e = sum(float(m.level[i]) for i in idx) if idx else 0.0
-            v = (10.0 * math.log10(e) + 60.0) / 60.0 if e > 0 else 0.0     # -60 dBFS -> 0, 0 dBFS -> 1
-            self._sb(f"/sb/node/{r}", round(min(1.0, max(0.0, v)), 3))
+            self._sb(f"/sb/node/{r}", round(meter(e), 3))
 
     def _resend_state(self, now):
         """Repeat piece / section / bits every few seconds so a TouchDesigner

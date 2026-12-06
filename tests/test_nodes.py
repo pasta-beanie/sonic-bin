@@ -176,21 +176,29 @@ class TestPopulation(unittest.TestCase):
         self.assertNotEqual(NE.part_key(a, "drone"), NE.part_key(c, "drone"))   # the drone carries the key
 
     def test_a_newcomer_is_living_sounds_different_and_is_not_already_playing(self):
-        root = NE.style_root("ambient", self.main)
+        from sonic_bin.nodes.console import Console
+        NE.style_root("ambient", self.main)
         inst, g = group(donors={"drone": "nebula", "pad": "moss", "texture": "abyss", "accents": "moss"})
-        ev = types.SimpleNamespace(root=root, heard={r: set() for r in ROLES}, _parts={}, main_root=self.main,
-                                   _main_lin={}, _cache={})
-        ev._state = lambda: json.loads((root / "state.json").read_text())
-        ev._lineage = lambda: json.loads((root / "lineage.json").read_text())
-        ev._load = lambda gid: GN.load(root / "genomes" / f"{gid}.toml")
-        ev.choose = lambda exclude, among, played: sorted(among)[0] if among else None
-        for name in ("parts", "newcomer", "lineage_info", "_near"):
-            setattr(ev, name, types.MethodType(getattr(NE.NodesEvolution, name), ev))
-        self.assertIsNone(ev.newcomer(g, "pad"))             # all three living already play somewhere
+        c = Console(lambda: inst)
+        ev = NE.NodesEvolution(c, {}, root=self.main)
+        self.assertIsNone(ev.newcomer("pad", "moss", c.here()))   # all three living already play somewhere
         g.nodes["texture"].gid = "x"                        # abyss leaves the texture: free to come in
-        gid, node, info = ev.newcomer(g, "pad")
+        gid, genome, info = ev.newcomer("pad", "moss", c.here())
         self.assertEqual(gid, "abyss")
-        self.assertEqual(node.role, "pad")
+        self.assertTrue(c.offer("pad", gid, genome, info))  # the console builds it, off the audio thread
+        self.assertEqual(g.offers["pad"][0], "abyss")
+        self.assertEqual(g.offers["pad"][1].role, "pad")
+        self.assertIn("abyss", c.here())                    # offered: no longer free elsewhere
+
+    def test_a_part_the_same_or_nearly_is_no_change(self):
+        from sonic_bin.evo.view import same_part
+        a = load_genome("nebula")
+        c = json.loads(json.dumps(a))
+        self.assertTrue(same_part(a, c, "pad"))
+        c["pad"]["bright"] = float(c["pad"]["bright"]) + 0.001             # a hair's difference: still the same
+        self.assertTrue(same_part(a, c, "pad"))
+        self.assertFalse(same_part(a, load_genome("abyss"), "pad"))
+        self.assertFalse(same_part(None, a, "pad"))
 
 
 if __name__ == "__main__":

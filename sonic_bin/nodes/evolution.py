@@ -5,12 +5,14 @@ genomes, each with all four components. The first time it is used it is seeded f
 founders in evo/founders/*.toml (the old chip founders stay in evo/founders/chip/, unused). Breed
 it overnight with `python -m sonic_bin.evo.overnight --root evo/styles/ambient`, or let the Pi.
 
-When a node is due to leave (its lifespan is over: Group.want), this picks its newcomer the way
-evolve mode picks its next organism (Evolution.choose: the newest unheard offspring half the time,
-else fitter and liked ones likelier), among the living whose component sounds different from the
-one playing and that are not already playing (or offered) elsewhere in the group, builds its node
-here (never on the audio thread) and offers it to the group (Group.offers). The group takes it at
+When a node is due to leave (its lifespan is over: Console.due), this picks its newcomer
+(Evolution.choose: the newest unheard offspring half the time, else fitter and liked ones likelier),
+among the living whose part sounds different from the one playing (view.same_part) and that are not
+already playing (or offered) elsewhere in the group, and offers it through the group's console
+(nodes/console.py), which builds its node here, never on the audio thread. The group takes it at
 the next bar line; with nothing offered, the old organism plays on.
+
+It reads the population through evo/view.py and tells the breeder through evo/mailbox.py.
 
 With [nodes] breeder = "pi" the Raspberry Pi breeds the population and this Mac only plays: no
 breeder process starts here; a thread pulls the Pi's copy at start and every pull_min minutes and
@@ -18,8 +20,6 @@ pushes this side's votes, which wait in outbox.jsonl.
 """
 from __future__ import annotations
 
-import copy
-import json
 import logging
 import queue
 import re
@@ -30,23 +30,22 @@ from pathlib import Path
 import numpy as np
 
 from ..evo import genome as G
-from ..evo.live import Evolution, likelier
-from ..evo.population import EVO, Population, history, read_json
-from ..evo.review import INBOX
-from .group import NODES, load_genome
+from ..evo.live import Evolution
+from ..evo.mailbox import InboxBox, OutboxBox, QueueBox
+from ..evo.population import EVO, Population, history
+from ..evo.view import PopulationView, find_genome, home, part_key, same_part  # noqa: F401  (part_key: tests)
+from .group import NODES
 
 log = logging.getLogger("sonic-bin")
 
-NEAR = 0.05                # a part this close to the one playing (mean gene difference) is no change: skip it
 TRY_EVERY_S = 2.0          # a node that is due but has no one to offer looks again this often
-POPULATION = "ambient"     # every world plays from this one population
+POPULATION = "ambient"     # every world plays from this one population (main/styles/ambient)
 FOUNDERS = EVO / "founders"
 
 
 def nursery_root() -> Path:
     """The population the Pi breeds (config.toml [nursery] root)."""
-    from ..config import ROOT, load
-    return ROOT / load()["nursery"]["root"]
+    return home()
 
 
 def _ambient(path: Path) -> dict | None:
@@ -59,29 +58,18 @@ def _ambient(path: Path) -> dict | None:
 
 def opening(style: str, donors: dict, main=EVO, rng=None) -> dict:
     """The four nodes' first organisms, from the population (for the Pi's: its pulled copy), chosen
-    as evolve mode chooses its next organism: fitter and liked ones likelier, a different one for
-    each node where there are enough. A node keeps its donor only if the population is empty."""
-    root = style_root(style, main)
-    st, lin = read_json(root / "state.json", {}), read_json(root / "lineage.json", {})
+    as the next organism is chosen: fitter and liked ones likelier, a different one for each node
+    where there are enough. A node keeps its donor only if the population is empty."""
+    view = PopulationView(style_root(style, main))
     rng = rng or np.random.default_rng()
-    living = [gid for gid in st.get("living", []) if gid not in st.get("unhealthy", [])
-              and _ambient(root / "genomes" / f"{gid}.toml") is not None]
+    living = [gid for gid in view.living() if _ambient(view.root / "genomes" / f"{gid}.toml") is not None]
     out, taken = dict(donors), set()
     for r in NODES:
         among = [gid for gid in living if gid not in taken] or living
         if among:
-            out[r] = among[int(rng.choice(len(among), p=likelier(among, lin, st)))]
+            out[r] = among[int(rng.choice(len(among), p=view.likelier(among)))]
             taken.add(out[r])
     return out
-
-
-def part_key(g: dict, role: str) -> str:
-    """What a node of this role would play, as text: two organisms with the same key sound the same
-    in that role (the drone's also carries the tuning)."""
-    part = {role: g.get(role, {})}
-    if role == "drone":
-        part["tuning"] = g.get("tuning", {})
-    return json.dumps(part, sort_keys=True, default=str)
 
 
 def style_root(style: str = POPULATION, main=EVO) -> Path:
@@ -111,21 +99,26 @@ def style_root(style: str = POPULATION, main=EVO) -> Path:
 
 
 class NodesEvolution(Evolution):
-    """The breeder (started and stopped as in evolve mode) on the style's own population, plus
-    the four nodes' newcomers. root: the main population it is seeded from (default evo/)."""
+    """The breeder (started and stopped here, or on the Pi) on the population, plus the four nodes'
+    newcomers. console: the group's (nodes/console.py). root: the main population it is seeded from
+    (default evo/)."""
 
-    def __init__(self, session, cfg: dict, root=None, style: str = POPULATION, breeder: str = "local",
+    def __init__(self, console, cfg: dict, root=None, style: str = POPULATION, breeder: str = "local",
                  pull_min: float = 10.0):
         self.main_root = Path(root or EVO)
-        super().__init__(session, cfg, style_root(style, self.main_root))
+        super().__init__(None, cfg, style_root(style, self.main_root))
+        self.console = console
         self.sync = None                            # the Pi breeds this population (block 6)
         if breeder == "pi" and Path(self.root).resolve() == nursery_root().resolve():
             from ..tools.pi_sync import Syncer
             self.sync = Syncer(float(pull_min) * 60)
+        # the breeder's mailbox: its queue, or for the Pi the outbox; a donor from evo/ hears through evo/'s inbox
+        self.box = QueueBox(self.inq) if self.sync is None else OutboxBox(self.root, on_vote=self.sync.voted)
+        self.donor_box = InboxBox(self.main_root)
         self._main_lin = None                       # evo/'s family tree, for donors from there
+        self._donors: dict = {}                     # donors from evo/, read once
         self.heard = {r: set() for r in NODES}      # who has played each part this session
         self.tried = {r: 0.0 for r in NODES}
-        self._parts: dict = {}                      # gid -> {role: part key} (a genome never changes under an id)
         self.rate = None                            # set by the window's slider; None: the config's
 
     def start(self):
@@ -140,36 +133,24 @@ class NodesEvolution(Evolution):
             return super().stop()
         self.sync.finish()
 
-    def _send(self, m: tuple) -> None:
-        """A message for this population's breeder: on its queue, or for the Pi in the outbox."""
-        if self.sync is None:
-            self.inq.put(m)
-        else:
-            from ..tools.pi_sync import to_outbox
-            mid = to_outbox(self.root, m)
-            if m[0] == "vote":
-                self.sync.voted(mid)
-
     def _mine(self, gid: str) -> bool:
         """Does this organism belong to this population (not a donor from evo/)? Its record says so,
         or its id: a newborn on the Pi may not have reached this copy yet."""
-        prefix = self._state().get("prefix")
-        return gid in self._lineage() or bool(prefix and re.fullmatch(re.escape(prefix) + r"\d{5}", gid))
+        prefix = self.pop.state().get("prefix")
+        return gid in self.pop.lineage() or bool(prefix and re.fullmatch(re.escape(prefix) + r"\d{5}", gid))
 
-    def group(self):
-        p = self.sess.engine.piece
-        return getattr(getattr(getattr(p, "ctx", None), "state", None), "group", None)
-
-    def parts(self, gid: str) -> dict:
-        if gid not in self._parts:
-            g = self._load(gid)
-            if g is None:                           # a donor from evo/, outside this population
+    def genome(self, gid: str) -> dict | None:
+        """An ambient organism's genome: from the population, or (a donor) from evo/; None if neither."""
+        g = self.pop.genome(gid)
+        if g is None:
+            if gid not in self._donors:
                 try:
-                    g = load_genome(gid)
-                except FileNotFoundError:
+                    g = G.validate(find_genome(gid))[0]
+                except (FileNotFoundError, G.GenomeError):
                     g = None
-            self._parts[gid] = {r: part_key(g, r) for r in NODES} if g is not None and g.get("kind") == G.KIND else {}
-        return self._parts[gid]
+                self._donors[gid] = g
+            g = self._donors[gid]
+        return g if g is not None and g.get("kind") == G.KIND else None
 
     def poll(self):
         while True:                                 # the breeder's news, for the log
@@ -184,90 +165,62 @@ class NodesEvolution(Evolution):
                 log.info("evolution: %s born (%s, fitness %.2f) from %s", gid, status, fit, " x ".join(parents) or "founder")
             elif m[0] == "log":
                 log.info("evolution: %s", m[1])
-        g = self.group()
-        if g is None:
+        c = self.console
+        playing = c.playing()
+        if playing is None:
             return
         if self.sync is None:
-            g.breeder = self.proc.is_alive()
+            c.set_breeder(self.proc.is_alive())
         else:
-            g.breeder = True
-            g.breeder_note, g.breeder_warn = self.sync.note()
-            self.sync.playing({r: g.nodes[r].gid for r in NODES})     # the Nursery page marks them
+            c.set_breeder(True, *self.sync.note())
+            self.sync.playing(playing)              # the Nursery page marks them
         if self.rate is not None:
-            g.rate = self.rate
+            c.set_rate(self.rate)
+        for r, gid in playing.items():
+            self.heard[r].add(gid)
+        c.fill_info(self.lineage_info)              # the donors: where they come from, for the window
         now = time.time()
-        for r in NODES:
-            self.heard[r].add(g.nodes[r].gid)
-            if not g.info[r]:                       # the donors: where they come from, for the window
-                g.info[r] = self.lineage_info(g.nodes[r].gid)
-            if not g.want[r] or g.offers[r] is not None or now - self.tried[r] < TRY_EVERY_S:
+        for r in c.due():
+            if now - self.tried[r] < TRY_EVERY_S:
                 continue
             self.tried[r] = now
-            offer = self.newcomer(g, r)
-            if offer is not None:
-                if r == "drone" and offer[1] is not None:
-                    g.key_move(offer[1])            # its related key and washes, here (not on the audio thread)
-                g.offers[r] = offer
+            pick = self.newcomer(r, playing[r], c.here())
+            if pick is not None:
+                gid, genome, info = pick
+                if c.offer(r, gid, genome, info):
+                    log.info("evolution: %s ready for %s (child of %s)", gid, r, " x ".join(info["parents"]) or "a founder")
 
-    def vote_combo(self, g, weight: int) -> None:
-        """A saved combination: `weight` votes for each of the four (the breeder records them,
-        as it records evolve mode's + and -). A donor from evo/ gets its votes there."""
+    def vote_combo(self, playing: dict, weight: int, world: str) -> None:
+        """A saved combination: `weight` votes for each of the four (part -> id), as the breeder
+        records any vote. A donor from evo/ gets its votes there."""
         for r in NODES:
-            self.vote_node(g.nodes[r].gid, int(weight), f"saved in a combination ({g.style_name})")
+            self.vote_node(playing[r], int(weight), f"saved in a combination ({world})")
 
     def vote_node(self, gid: str, weight: int, why: str) -> None:
         """Votes for one organism, in the population it lives in (a donor from evo/: in evo/'s
         inbox, which its breeder takes at its next start)."""
-        if self._mine(gid):
-            self._send(("vote", gid, int(weight), "user", why))
-        else:
-            with open(self.main_root / INBOX, "a") as f:
-                f.write(json.dumps({"op": "vote", "id": gid, "value": int(weight), "by": "user",
-                                    "why": why, "t": time.time()}) + "\n")
+        (self.box if self._mine(gid) else self.donor_box).vote(gid, int(weight), "user", why)
 
     def lineage_info(self, gid: str) -> dict:
         """Parents and generation for the window; organisms from evo/ (the donors, and the
         style's founders) show their family there."""
         if self._main_lin is None:
             self._main_lin = history(self.main_root)          # donors may be fossils there
-        lin = self._main_lin.get(gid) or self._lineage().get(gid, {})
+        lin = self._main_lin.get(gid) or self.pop.lineage().get(gid, {})
         return {"parents": list(lin.get("parents", [])), "generation": lin.get("generation", 0)}
 
-    def _near(self, now_g, gid: str, r: str) -> bool:
-        cache = self.__dict__.setdefault("_genomes", {})
-        if gid not in cache:
-            cache[gid] = self._load(gid)            # its genes never change after birth
-        cand = cache[gid]
-        if now_g is None or cand is None:
-            return False
-        d = G.part_distance(now_g, cand, r)
-        if r == "drone":                            # the drone also carries the key
-            d = max(d, G.part_distance(now_g, cand, "tuning"))
-        return d < NEAR
-
-    def newcomer(self, g, r: str):
-        """(id, node, info) for this part, or None if no living organism can play it differently."""
-        st = self._state()
-        playing = self.parts(g.nodes[r].gid).get(r)
-        here = {n.gid for n in g.nodes.values()} | {o[0] for o in g.offers.values() if o is not None}
-        now_g = self._load(g.nodes[r].gid)
-        among = {gid for gid in st.get("living", []) if gid not in here      # one organism, one place
-                 and r in self.parts(gid) and self.parts(gid)[r] != playing
-                 and not self._near(now_g, gid, r)}
-        heard = {self.parts(h).get(r) for h in self.heard[r]}
-        played = {gid for gid in among if self.parts(gid)[r] in heard}      # its part was heard (maybe from another)
-        gid = self.choose(exclude=g.nodes[r].gid, among=among, played=played)
+    def newcomer(self, r: str, now_gid: str, here: set):
+        """(id, genome, info) for part r, where now_gid plays it, or None if no living organism
+        outside `here` can play it differently."""
+        now_g = self.genome(now_gid)
+        among = {gid for gid in self.pop.living() if gid not in here          # one organism, one place
+                 and self.genome(gid) is not None and not same_part(now_g, self.genome(gid), r)}
+        heard = {part_key(self.genome(h), r) for h in self.heard[r] if self.genome(h) is not None}
+        played = {gid for gid in among if part_key(self.genome(gid), r) in heard}   # its part was heard (maybe from another)
+        gid = self.choose(exclude=now_gid, among=among, played=played)
         if gid is None:
             return None
-        genome = self._load(gid)
-        try:
-            node = g.spec.new_node(r, gid, copy.deepcopy(genome))
-        except Exception:
-            log.exception("evolution: %s could not be built as %s", gid, r)
-            return None
-        info = self.lineage_info(gid)
-        log.info("evolution: %s ready for %s (child of %s)", gid, r, " x ".join(info["parents"]) or "a founder")
-        return gid, node, info
+        return gid, self.genome(gid), self.lineage_info(gid)
 
 
 def seed(main=EVO, seconds: float | None = None, out=print) -> Path:
