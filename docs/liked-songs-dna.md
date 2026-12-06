@@ -66,3 +66,9 @@ Slow, sub-heavy harmony on the flat minor side, stepped at the bass every ten se
   1. **A throbbing or falling sub** as the only pulse: slow amplitude pulsing (~1/s) or a pitch-drop boom every few seconds, with no drums.
   2. **Bass-led harmonic steps:** keep the upper stack and move only the bass root, every ~10 s.
 - **The "beats" taste and the "no beat in ambient" taste are one taste:** the dnb shows what Ben likes is a drone that a fast beat lands on, not a beat with chords added. That points to a separate world rather than a pulse inside the ambient ones.
+
+## Read again after the 6 Dec evening listening session
+Ben asked for musical-dna on the liked tracks at the end of the session; this profile was already made that morning, so it was re-read against what the session found rather than measured twice.
+- **Slow beating is part of the taste, fast smear is not.** The liked tracks' stacked partials beat 0.3-1.8 times a second, 80-98 % deep. Ben called a02020 "great, very interesting": a wash of three copies detuned 19 cents, moving over two minutes. He called a02015's texture "out of tune": 120 ms grains smearing each note into side tones. *Evidence:* both reactions and their Ears measures (docs/overnight/2026-12-06-live-session-notes.md). *Reading:* detune is welcome when it is slow and wide, unwelcome as fast fuzz.
+- **The songs' clouds are made of long notes.** ambient1's soft bell cloud is notes a few seconds long. That backs the 250 ms grain floor (commit 2ae3f44) and suggests longer still for the texture's character.
+- **Still not in sonic-bin:** the throbbing or falling sub as the only pulse, and bass-led root steps every ~10 s (the two items above). The quiet, still bed Ben found "nice and relaxing" (centroid ~100 Hz, 63 % under 60 Hz) is already the songs' floor.
