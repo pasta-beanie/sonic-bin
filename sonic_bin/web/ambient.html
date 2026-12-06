@@ -153,6 +153,43 @@
   .toggle { justify-content: flex-start; width: 100%; }
   @media (max-width: 1000px) { body.pro .grid { grid-template-columns: 1fr; } }
 
+  /* ---------- pro: parts, log, footer ---------- */
+  .parts, .log { margin-top: 22px; }
+  .parts-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .part { padding: 12px 16px 16px; display: grid; gap: 4px; align-content: start; min-width: 0; }
+  .part + .part { border-left: 1px solid var(--line); }
+  .part .top { display: flex; justify-content: space-between; gap: 10px; }
+  .part .nm { font-weight: 600; }
+  .part .where { color: var(--text-3); text-align: right; }
+  .lvl { white-space: pre; color: var(--text-2); font-variant-numeric: tabular-nums; overflow: hidden; }
+  .part .meta, .part .note { color: var(--text-3); }
+  .part .note { min-height: 1.55em; }
+  .part .acts { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .part .acts output { min-width: 3ch; text-align: center; font-variant-numeric: tabular-nums; }
+  .part .acts .mute { margin-left: auto; min-height: 34px; padding: 4px 12px; }
+  .btn.mute[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .part.muted .lvl, .part.muted .meta { opacity: .45; }
+  .log-lines { list-style: none; margin: 0; padding: 10px 16px 0; max-height: 15.5em; overflow-y: auto; }
+  .log-lines li { display: grid; grid-template-columns: 6ch 9ch minmax(0, 1fr); gap: 14px; color: var(--text-2); }
+  .log-lines .t { color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .log-lines .who { color: var(--text); }
+  .log-lines .empty { color: var(--text-3); display: block; }
+  .prompt { padding: 2px 16px 12px; color: var(--text-2); }
+  .pro-foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; margin-top: 18px; color: var(--text-3); }
+  .pro-foot a { color: var(--text-2); }
+  .pro-foot a:hover { color: var(--text); }
+  @media (max-width: 1000px) {
+    .parts-grid { grid-template-columns: 1fr 1fr; }
+    .part:nth-child(3) { border-left: 0; }
+    .part:nth-child(n+3) { border-top: 1px solid var(--line); }
+  }
+  @media (max-width: 560px) {
+    .parts-grid { grid-template-columns: 1fr; }
+    .part + .part { border-left: 0; border-top: 1px solid var(--line); }
+    .log-lines li { grid-template-columns: 6ch minmax(0, 1fr); }
+    .log-lines .what { grid-column: 1 / -1; }
+  }
+
   /* the two modes: one page */
   body:not(.pro) .pro-only { display: none !important; }
   body.pro .simple-only { display: none !important; }
@@ -294,6 +331,23 @@
     </aside>
   </main>
 
+  <!-- PRO: the four parts, the log, the keys -->
+  <section class="panel parts pro-only" aria-labelledby="hParts">
+    <div class="panel-head"><span class="b" id="hParts">[ parts ]</span><span class="r">− less like this · + more like this</span></div>
+    <div class="parts-grid" id="parts"></div>
+  </section>
+
+  <section class="panel log pro-only" aria-labelledby="hLog">
+    <div class="panel-head"><span class="b" id="hLog">[ log ]</span><span class="r">arrivals · chords · nursery</span></div>
+    <ol class="log-lines" id="log"></ol>
+    <div class="prompt" aria-hidden="true">›</div>
+  </section>
+
+  <footer class="pro-foot pro-only">
+    <span>space play · S save · L load · Y world · C td · [ ] coupling · P silence · D simple</span>
+    <span><a href="/classic">/classic</a> · <a href="http://raspberrypi.local:8770/nursery" target="_blank" rel="noopener">pi nursery</a> · <a href="http://raspberrypi.local:8770/" target="_blank" rel="noopener">clip ratings</a></span>
+  </footer>
+
   <!-- SIMPLE: play/stop, world, volume, one row of votes -->
   <section class="simple-ctl simple-only" aria-label="Player">
     <div class="row2">
@@ -384,7 +438,7 @@ function demoSnap() {
   ROLES.forEach((r, i) => {
     const e = swellOf(r, t);
     nodes[r] = { id: d.ids[r], state: "playing", age: d.age[r], energy: +e.toFixed(3),
-                 level_db: -30 + 14 * e, busy: r === "texture" ? 0.6 : 0.15, life: 120, gen: 30 + i * 3,
+                 level_db: STYLES[d.styleIdx] === "ambient" && r === "pad" ? -60 : -30 + 14 * e, busy: r === "texture" ? 0.6 : 0.15, life: 120, gen: 30 + i * 3,
                  parents: ["g0" + (1100 + i * 7), "g0" + (1090 + i * 5)], ready: false };
   });
   const level = r => STYLES[d.styleIdx] === "ambient" && r === "pad" ? 0 : Math.min(1, 0.3 + 0.35 * nodes[r].energy + 0.35 * Math.exp(-(now() - lastHit[r]) / 0.6));
@@ -433,7 +487,7 @@ function demoTick() {
 function setText(el, s) { if (el._t !== s) { el._t = s; el.textContent = s; } }
 function stateOf(n) { return n.state !== "playing" ? "waiting" : n.age < NEW_BARS ? "new" : "playing"; }
 function mmss(s) { s = Math.max(0, Math.floor(s)); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); }
-function isMuted(r) { return ((snap && snap.mutes) || []).includes(r); }
+function isMuted(r) { return now() - mutedAt < 1.5 ? !!mutedNow[r] : ((snap && snap.mutes) || []).includes(r); }
 function isPlaying() { return !!(snap && snap.playing) && (DEMO || connected); }
 
 // the two modes: simple is the default; the choice is remembered
@@ -468,6 +522,8 @@ function vote(role, d) {
   sessionVotes[id] = (sessionVotes[id] || 0) + d;
   post("vote", { role, value: d });
   say(`${d > 0 ? "+" : "−"} ${role} · ${id} · ${d > 0 ? "more" : "less"} like this`);
+  logAdd(view.t, role, `vote ${d > 0 ? "+" : "−"} ${id}`);
+  render();
 }
 // a short line where the keys are, then back to the keys
 let sayTimer = null;
@@ -506,6 +562,7 @@ function render() {
   setText($("coreChord"), view.chord[1]);
   setText($("coreMode"), view.chord[2]);
   setText($("proLine"), ` · bar ${view.bar} · ${mmss(view.t)}` + (view.breeder_note ? ` · ${view.breeder_note}` : ""));
+  watch();
   renderPro();
 }
 
@@ -515,6 +572,104 @@ const SPARK = "▁▂▃▄▅▆▇█", swellHist = []; let swellAt = -99;
 function lifeMin(rt) { const [slow, fast] = view.life_range || [700, 22]; return slow * Math.pow(fast / slow, rt) * (view.steps || 4) * STEP_S / 60; }
 function lifeText(rt) { const m = lifeMin(rt); return m < 2.5 ? "~" + Math.round(m * 6) * 10 + " s" : "~" + Math.round(m) + " min"; }
 function roomOf(w) { const r = (view.rooms || {})[w] ?? ROOM[w]; return r === undefined ? "" : `${Math.round(r)} s room`; }
+
+/* ---------------- pro: the four parts ---------------- */
+const WHERE = { drone: "below · wide, slow", pad: "left · soft shape", texture: "right · grain cloud", accents: "above · a clear point" };
+const parts = {};
+for (const r of ROLES) {
+  const el = document.createElement("div");
+  el.className = "part";
+  el.innerHTML = `<div class="top"><span class="nm">${r}</span><span class="where">${WHERE[r]}</span></div>
+    <div class="lvl" title="${r}'s level now"></div><div class="meta"></div><div class="note"></div>
+    <div class="acts" role="group" aria-label="${r}">
+      <button class="btn sq" data-v="-1" aria-label="less like this ${r}">−</button>
+      <output aria-live="polite">0</output>
+      <button class="btn sq" data-v="1" aria-label="more like this ${r}">+</button>
+      <button class="btn mute" aria-pressed="false">mute</button>
+    </div>`;
+  el.querySelectorAll("[data-v]").forEach(b => b.onclick = () => { vote(r, +b.dataset.v); flashBtn(b); });
+  el.querySelector(".mute").onclick = () => mute(r);
+  $("parts").appendChild(el);
+  parts[r] = { el, lvl: el.querySelector(".lvl"), meta: el.querySelector(".meta"), note: el.querySelector(".note"),
+               count: el.querySelector("output"), mute: el.querySelector(".mute") };
+}
+function levelBar(v) { const n = Math.max(0, Math.min(10, Math.round(v * 10))); return "█".repeat(n) + "░".repeat(10 - n) + "  " + Math.round(v * 100) + "%"; }
+function lastSwap(r, id) { const s = (view.swaps || []).filter(w => w[1] === r && w[3] === id); return s.length ? s[s.length - 1] : null; }
+function noteOf(r, nd) {
+  const s = stateOf(nd);
+  if (isMuted(r)) return "muted · mute again to bring it back";
+  if (s === "waiting") return "waiting to come in";
+  if (s === "new") { const w = lastSwap(r, nd.id); return "just arrived" + (w ? ` · ${w[4]}` : ""); }
+  if (nd.level_db !== undefined && nd.level_db <= -55) return r === "pad" ? "silent here · a wash carries its voice" : "silent here";
+  if (nd.ready) return "a newcomer is ready";
+  return "";
+}
+function renderParts() {
+  const meters = snap.meters || {}, playing = isPlaying();
+  for (const r of ROLES) {
+    const nd = view.nodes[r], P = parts[r], m = isMuted(r);
+    setText(P.lvl, levelBar(m || !playing ? 0 : (meters[r] || 0)));
+    setText(P.meta, `${nd.id} · gen ${nd.gen ?? "–"} · ${nd.age} bars`);
+    setText(P.note, noteOf(r, nd));
+    const v = sessionVotes[nd.id] || 0;
+    setText(P.count, v > 0 ? "+" + v : String(v));
+    P.el.classList.toggle("muted", m);
+    P.mute.setAttribute("aria-pressed", String(m));
+    P.mute.setAttribute("aria-label", (m ? "unmute " : "mute ") + r);
+  }
+}
+// the page's idea of the mutes, until sonic-bin's status confirms them
+let mutedNow = {}, mutedAt = -9;
+function mute(r) {
+  for (const q of ROLES) mutedNow[q] = isMuted(q);
+  mutedNow[r] = !mutedNow[r]; mutedAt = now();
+  post("mute", { role: r, on: mutedNow[r] });
+  logAdd(view ? view.t : 0, r, mutedNow[r] ? "muted from the page" : "unmuted");
+  render();
+}
+
+/* ---------------- pro: the log (newest first) ---------------- */
+const logLines = [], seenSwaps = new Set(), seenTd = new Set();
+let prev = null, logDirty = true;
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+function logAdd(t, who, what) {
+  logLines.push({ t, who, what, n: logLines.length });
+  logLines.sort((a, b) => b.t - a.t || b.n - a.n);
+  if (logLines.length > 80) logLines.pop();
+  logDirty = true;
+}
+function watch() {
+  if (!view) return;
+  const T = view.t, td = snap.td;
+  for (const w of view.swaps || []) {
+    const k = w[3] + "@" + w[1];
+    if (seenSwaps.has(k)) continue;
+    seenSwaps.add(k);
+    logAdd(w[0], w[1], `arrival  ${w[2]} → ${w[3]} · ${w[4]}` + (w[5] && w[5].length ? ` · parents ${w[5].join(" ")}` : ""));
+  }
+  for (const [ago, text] of (td && td.events) || []) {
+    const at = T - ago, k = text + "@" + Math.round(at / 10);
+    if (seenTd.has(k)) continue;
+    seenTd.add(k); logAdd(at, "td", text);
+  }
+  const p = prev; prev = { chord: view.chord[1], style: view.style, next: view.next_style, note: view.breeder_note,
+                           combo: view.combo, pending: view.pending, playing: !!snap.playing };
+  if (!p) { logAdd(T, "habitat", `listening · ${view.style} · ${view.chord[1]} (${view.chord[2]})`); return; }
+  if (p.chord !== prev.chord) logAdd(T, "harmony", `chord drift → ${prev.chord} (${view.chord[2]})`);
+  if (p.style !== prev.style) logAdd(T, "world", `→ ${prev.style}`);
+  else if (prev.next && p.next !== prev.next) logAdd(T, "world", `${prev.next} at the next bar line`);
+  if (prev.note && p.note !== prev.note) logAdd(T, "nursery", prev.note);
+  if (prev.pending && p.pending !== prev.pending) logAdd(T, "player", `loading ${prev.pending}`);
+  else if (prev.combo && p.combo !== prev.combo) logAdd(T, "player", `save ${prev.combo}`);
+  if (p.playing !== prev.playing) logAdd(T, "player", prev.playing ? "play" : "stop");
+}
+function renderLog() {
+  if (!logDirty) return;
+  logDirty = false;
+  $("log").innerHTML = logLines.length
+    ? logLines.map(l => `<li><span class="t">${mmss(l.t)}</span><span class="who">${esc(l.who)}</span><span class="what">${esc(l.what)}</span></li>`).join("")
+    : `<li class="empty">nothing yet</li>`;
+}
 
 const worldBtns = {};
 function renderPro() {
@@ -559,6 +714,8 @@ function renderPro() {
   setText($("tdTxt"), !td ? "○ not available" : td.on ? "◉ loop on" : "○ loop off");
   $("tdDown").disabled = $("tdUp").disabled = !td || !(DEMO || connected);
   setText($("cplVal"), td ? (+td.coupling).toFixed(2) : "–");
+  renderParts();
+  renderLog();
 }
 
 let volTouched = -9;
@@ -578,7 +735,7 @@ $("panicBtn").onclick = () => post("panic");
 $("tdBtn").onclick = () => post("td_toggle");
 $("tdUp").onclick = () => post("td_up");
 $("tdDown").onclick = () => post("td_down");
-function saveFour() { post("save"); say("saved these four"); }
+function saveFour() { post("save"); say("saved these four"); if (view) { logAdd(view.t, "nursery", "save · these four, two votes each"); render(); } }
 const rateEl = $("evoRate"); let rateTouched = -9, rateTimer = null;
 rateEl.oninput = () => {
   rateTouched = now(); rateEl.style.setProperty("--p", (100 * rateEl.value) + "%");
