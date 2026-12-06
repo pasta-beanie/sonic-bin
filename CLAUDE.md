@@ -16,3 +16,13 @@ Current target: keep building sonic-bin as a musical ecosystem. The 60-second am
 - Against the reference: `.venv/bin/python -m sonic_bin.tools.style_profile compare ambient <file>.wav` gives each feature's gap to the liked tracks (0 = inside their range). Compare like with like: a 60 s clip can't show a whole track's slow swell.
 - `media/liked-songs/` holds other people's music and stay out of git (the repo is public). So do secrets: those go in `config.local.toml`.
 - Ben doesn't read code. Report in plain words what it sounds like and what Ears measured, and commit each change he accepts.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for pasta-beanie/sonic-bin (via the `gh` CLI). See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
