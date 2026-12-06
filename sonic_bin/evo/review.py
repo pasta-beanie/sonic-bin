@@ -86,12 +86,9 @@ def report(root=EVO, listen: int = 2, seconds: float = 60.0) -> str:
 
 
 def _listen(pop, gid, seconds):
-    from ..config import defaults
-    from ..ears import capture, session
-    from ..engine.piece import PieceInstance
-    from .organism import build_module
-    inst = PieceInstance(build_module(pop.genome(gid)), None, 48000, defaults()["safety"])
-    return session.save(capture.from_offline(inst, seconds), f"review_{gid}")
+    from ..ears import session
+    from . import audition
+    return session.save(audition.capture(pop.genome(gid), seconds), f"review_{gid}")
 
 
 def _one_breath(folder) -> str:

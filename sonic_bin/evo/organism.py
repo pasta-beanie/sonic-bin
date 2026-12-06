@@ -19,17 +19,17 @@ degree, and the weather: two slow waves (swell_s) that swell each part's level, 
 brightness and how often clouds and accents come, each part a little after the other.
 
 The four-node group (sonic_bin/nodes/group.py) plays four parts from four organisms on one Soundscape,
-in a world. build_module(genome) plays one genome's four parts the same way, in the ambient world
+in a world. evo/audition.py plays one genome's four parts the same way, in the ambient world
 (the pre-listen, the clips): what the breeder judges is what is heard live (6 Dec; until then it
 played the genome on its own, in its own room, with the pad the ambient world mutes).
 """
 from __future__ import annotations
 
 import math
-import types
 
 import numpy as np
 
+from ..styles.base import PartWorld
 from .genome import COLOURS, MODES, validate
 
 STEP_S = 1.0                    # the clock: one step a second ...
@@ -128,19 +128,22 @@ class Soundscape:
 
 
 class Part:
-    """One component of one organism, played on the shared Soundscape. The group may scale its
-    level (gain: the style's level for the part, the node's fade) and swap it for another's."""
+    """One component of one organism, played on the shared Soundscape. The group tells it the world
+    it plays in (world: styles/base.PartWorld, its level, brightness, ceiling, throb and bell) and
+    may swap it for another's."""
     role = ""
 
     def __init__(self, g: dict, layer_names=None):
         self.g = g[self.role]
         self.genome = g
         self.layers = tuple(layer_names or LAYERS[self.role])
-        self.gain = 1.0                         # the world's level for this part
-        self.bright_add = 0.0                   # the world's brightness offset (the pad)
-        self.ceiling: dict = {}                 # the world's ceiling (Style.ceiling): texture_hz, accent_hz, shimmer, field_hz
-        self.throb: dict | None = None          # the world's throb on the drone (Style.throb): rate_hz, depth
+        self.world = PartWorld()                # as bred, until the group says which world
         self.held: list = []
+
+    @property
+    def gain(self) -> float:
+        """The world's level for this part (1 = as bred)."""
+        return self.world.gain
 
     def level(self, p, sc) -> float:
         return self.gain * sc.knob(p.now / p.sr, self.role)
@@ -181,8 +184,8 @@ class DronePart(Part):
         lv = self.level(p, sc)
         k = dict(warmth=d["warmth"], drift_cents=d["drift_cents"], drift_s=d["drift_s"], level=lv,
                  attack_ms=fade_s * 1000.0)
-        if self.throb:
-            k["throb"] = (float(self.throb["rate_hz"]), float(self.throb["depth"]))
+        if self.world.throb:
+            k["throb"] = (self.world.throb.rate_hz, self.world.throb.depth)
         a = d["level"] * CALIBRATE["drone"]
         self.held = [p.drone(self.layers[0], hz, amp=a, **k)]
         if d["fifth"] > 0.01:
@@ -255,7 +258,7 @@ class PadPart(Part):
                 for i, f in enumerate(hz)]
 
     def bright(self, p, sc) -> float:
-        return min(1.0, max(0.0, self.g["bright"] + self.bright_add
+        return min(1.0, max(0.0, self.g["bright"] + self.world.bright
                             + 0.2 * sc.weather["depth"] * sc.swell(p.now / p.sr, "pad")))
 
     def begin(self, p, sc, fade_s):
@@ -306,7 +309,7 @@ class TexturePart(Part):
         d = self.g
         self.held = []
         if d["field"] and d["field_level"] > 0:
-            top = min(FIELD_TOP_HZ, self.ceiling.get("field_hz", FIELD_TOP_HZ))    # the world's ceiling for the bed
+            top = min(FIELD_TOP_HZ, self.world.ceiling.field_hz or FIELD_TOP_HZ)    # the world's ceiling for the bed
             lo, hi = d["field_band"]
             lo = min(lo, top / 2)
             self.held = [p.field(self.layers[1], d["field"], amp=d["field_level"] * CALIBRATE["field"], band=(lo, min(hi, top)),
@@ -324,8 +327,9 @@ class TexturePart(Part):
         self.n += 1
         tones = sc.tones(self.genome["pad"]["colour"], sc.root * REGISTER["texture"] * 2 ** d["octave"])
         hz = tones[int(sc.rng.integers(len(tones)))]
-        hz = fold_under(hz, self.ceiling.get("texture_hz"), reach=max(d["pitch_ratios"]))
-        shimmer = min(d["shimmer"], self.ceiling.get("shimmer", d["shimmer"]))
+        c = self.world.ceiling
+        hz = fold_under(hz, c.texture_hz, reach=max(d["pitch_ratios"]))
+        shimmer = d["shimmer"] if c.shimmer is None else min(d["shimmer"], c.shimmer)
         p.granular(self.layers[0], hz, ms=d["cloud_s"] * 1000.0, amp=d["level"] * CALIBRATE["texture"] * self.level(p, sc),
                    pan=float(sc.rng.uniform(-0.3, 0.3)), grain_ms=d["grain_ms"], density_hz=d["density_hz"],
                    scan_jitter=d["scan_jitter"], reverse=d["reverse"], shimmer=shimmer,
@@ -337,7 +341,6 @@ class TexturePart(Part):
 
 class AccentPart(Part):
     role = "accents"
-    bell_spec = None             # the world's softer bell (Style.bell), set by the group; None: as bred
 
     def tick(self, p, sc):
         d = self.g
@@ -346,20 +349,19 @@ class AccentPart(Part):
         if d["level"] <= 0 or sc.rng.random() >= rate:
             return
         tones = sc.tones(self.genome["pad"]["colour"], sc.root * REGISTER["accents"] * 2 ** (d["octave"] - 1))
-        hz = fold_under(tones[int(sc.rng.integers(len(tones)))], self.ceiling.get("accent_hz"))
+        hz = fold_under(tones[int(sc.rng.integers(len(tones)))], self.world.ceiling.accent_hz)
         amp = d["level"] * CALIBRATE["accents"] * self.level(p, sc)
         pan = float(sc.rng.uniform(-0.6, 0.6))
         delay = int(sc.rng.integers(0, p.sr))       # anywhere in the second: no grid to be heard
         dec = d["decay_s"] * 1000.0
+        b = self.world.bell
+        soft = db(b.db)                             # the world's bell level for every accent (5 Dec: plucks were 18 dB over)
         if d["timbre"] == "bell":
-            b = self.bell_spec or {}
-            p.bell(self.layers[0], hz, ms=dec * 4, amp=amp * 0.8 * db(float(b.get("db", 0.0))), pan=pan, delay=delay,
-                   decay_ms=dec, attack_ms=float(b.get("attack_ms", 0.0)), top_hz=b.get("top_hz"))
-        elif d["timbre"] == "pluck":                # the world's bell level for every accent (5 Dec: plucks were 18 dB over)
-            soft = db(float((self.bell_spec or {}).get("db", 0.0)))
+            p.bell(self.layers[0], hz, ms=dec * 4, amp=amp * 0.8 * soft, pan=pan, delay=delay,
+                   decay_ms=dec, attack_ms=b.attack_ms, top_hz=b.top_hz)
+        elif d["timbre"] == "pluck":
             p.pluck(self.layers[0], hz, ms=dec * 4, amp=amp * soft, pan=pan, delay=delay, decay_ms=dec)
         else:                                       # a short reversed swell into its tone
-            soft = db(float((self.bell_spec or {}).get("db", 0.0)))
             p.granular(self.layers[0], hz, ms=max(1500.0, dec * 1.5), amp=amp * 1.2 * soft, pan=pan, delay=delay,
                        grain_ms=90.0, density_hz=30.0, reverse=True, shimmer=0.3)
 
@@ -376,20 +378,3 @@ def set_space(p, depth: dict) -> None:
     if d is not None and hasattr(d, "set_space"):
         d.set_space(depth)
         d.on_step(p.now, 0, p._engine.transport)
-
-
-JUDGE_WORLD = "ambient"      # organisms are judged in the world they are heard in most (6 Dec, fitness s5)
-
-
-def build_module(genome: dict, world: str = JUDGE_WORLD, sr: int = 48000) -> types.ModuleType:
-    """One genome as a playable piece, as it is heard live: all four parts played by the four-node
-    group (nodes/group.py) in a world (its levels, ceiling, bell, bed and washes, weather and room),
-    together from the first bar. The pre-listen, the clips and Ears' --genome all hear this.
-    sr: the sample rate it will be played at (the world's washes are made for it)."""
-    from ..nodes.group import ROLES, build_group
-    g, _ = validate(genome)
-    m = build_group({r: g["id"] for r in ROLES}, style=world, seed=int(g["seed"]), genomes={g["id"]: g},
-                    sr=sr, judge=True)
-    m.GENOME = g
-    m.NAME = g["id"]
-    return m

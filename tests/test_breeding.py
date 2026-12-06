@@ -11,13 +11,12 @@ from pathlib import Path
 
 import numpy as np
 
-from sonic_bin.config import ROOT, defaults
-from sonic_bin.engine.piece import PieceInstance
+from sonic_bin.config import ROOT
 from sonic_bin.evo import genome as G
 from sonic_bin.evo.breeder import DEFAULTS, accept_child, evaluate_staged, make_child, make_fresh, seed_population
 from sonic_bin.evo.fitness import evaluate
 from sonic_bin.evo.operators import mutate
-from sonic_bin.evo.organism import build_module
+from sonic_bin.evo import audition
 from sonic_bin.evo.population import Population
 from sonic_bin.evo.taste import (CLAUDE_WEIGHT, FEATURES, MAX_WEIGHT, MIN_ACCURACY, TasteModel, factor,
                                   gate, refresh, votes)
@@ -52,7 +51,7 @@ def few_founders(dest: Path) -> Path:
 
 
 def play(g, secs, **kw):
-    return render(PieceInstance(build_module(g), None, SR, defaults()["safety"]), secs, capture_pre=False, **kw)
+    return render(audition.instance(g), secs, capture_pre=False, **kw)
 
 
 class TestFaster(unittest.TestCase):

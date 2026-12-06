@@ -9,13 +9,12 @@ from pathlib import Path
 
 import numpy as np
 
-from sonic_bin.config import ROOT, defaults
-from sonic_bin.engine.piece import PieceInstance
+from sonic_bin.config import ROOT
 from sonic_bin.evo import genome as G
 from sonic_bin.evo.breeder import DEFAULTS, breed_one, disk_over, seed_population
 from sonic_bin.evo.fitness import evaluate
 from sonic_bin.evo.operators import crossover, mutate
-from sonic_bin.evo.organism import build_module
+from sonic_bin.evo import audition
 from sonic_bin.evo.population import Population
 from sonic_bin.tools.offline import render
 
@@ -29,7 +28,7 @@ def founders():
 
 
 def play(g, secs=8.0, **kw):
-    return render(PieceInstance(build_module(g), None, SR, defaults()["safety"]), secs, capture_pre=False, **kw)
+    return render(audition.instance(g), secs, capture_pre=False, **kw)
 
 
 class TestGenomes(unittest.TestCase):
@@ -79,19 +78,31 @@ class TestGenomes(unittest.TestCase):
         from sonic_bin.nodes.group import db
         from sonic_bin.styles import REGISTRY
         world = REGISTRY["ambient"]
-        inst = PieceInstance(build_module(founders()[0]), None, SR, defaults()["safety"])
+        inst = audition.instance(founders()[0])
         render(inst, 2.0, capture_pre=False)
         grp = inst.ctx.state.group
         self.assertEqual(grp.style_name, "ambient")
         self.assertEqual(set(grp.entered.values()), {0})                          # all in, no opening build
         self.assertAlmostEqual(grp.nodes["pad"].part.gain, db(world.gains_db["pad"]))
-        self.assertEqual(grp.nodes["texture"].part.ceiling, dict(world.ceiling))
+        self.assertEqual(grp.nodes["texture"].part.world.ceiling, world.ceiling)
         self.assertEqual(list(grp.spec.styles), ["ambient"])                     # only its world's washes are made
+
+    def test_the_judge_hears_configs_world_overrides_as_live_does(self):
+        """config.toml's [nodes] gains_db and [nodes.styles] reach the audition, as they reach the live set."""
+        from sonic_bin.nodes.group import db
+        from sonic_bin.styles import REGISTRY
+        cfg = {"nodes": {"gains_db": {"pad": -2.0}, "styles": {"ambient": {"gains_db": {"pad": -5.0}, "bright": 0.3}}}}
+        inst = audition.instance(founders()[0], cfg=cfg)
+        render(inst, 1.0, capture_pre=False)
+        grp = inst.ctx.state.group
+        self.assertAlmostEqual(grp.nodes["pad"].part.gain, db(-5.0 - 2.0))
+        self.assertEqual(grp.style.bright, 0.3)
+        self.assertNotEqual(REGISTRY["ambient"].bright, 0.3)
 
     def test_any_genome_hot_swaps_on_a_bar_line(self):
         fs = founders()
-        a = PieceInstance(build_module(fs[0]), None, SR, defaults()["safety"])
-        b = PieceInstance(build_module(fs[2]), None, SR, defaults()["safety"])
+        a = audition.instance(fs[0])
+        b = audition.instance(fs[2])
         r = render(a, 10.0, preroll=0.0, capture_pre=False, commands=[(1.0, ("swap", b))])
         swaps = [e for e in r.events if e[1] == "piece"]
         self.assertEqual(swaps[1][2], fs[2]["id"])
@@ -131,7 +142,7 @@ class TestVariation(unittest.TestCase):
             g["id"] = f"t{i}"
             v, rep = G.validate(tomllib.loads(G.dumps(g)))
             self.assertEqual(rep, [], f"offspring {i} needed repair: {rep}")
-            build_module(v)
+            audition.piece(v)
 
     def test_mutation_takes_small_steps(self):
         rng = np.random.default_rng(5)
@@ -145,7 +156,7 @@ class TestVariation(unittest.TestCase):
                 changed = [s for s in G.SCHEMA if g[s] != old[s]]
                 self.assertLessEqual(len(changed), 2, notes)          # one change (and its repair) at a time
                 keys.add(round(g["tuning"]["root_hz"], 1))
-            build_module(g)
+            audition.piece(g)
         self.assertGreater(len(keys), 5)                               # keys wander by fourths and fifths
 
     def test_crossover_takes_whole_sections_from_each_parent(self):

@@ -32,7 +32,7 @@ import numpy as np
 PRELISTEN_S = 70.0
 SKIP_S = 3.0                    # not judged: the room filling and the parts fading in
 SCORING_VERSION = "s4w"         # bump on any change to the rules; recorded with every pre-listen
-                                # (s4w, 6 Dec: s4's rules, the organism heard in its world: evo/organism.build_module)
+                                # (s4w, 6 Dec: s4's rules, the organism heard in its world: evo/audition.py)
 WEIGHTS = {"warmth": 0.25, "swell": 0.25, "drift": 0.20, "space": 0.15, "calm": 0.10, "cohesion": 0.05}
 ORDER = tuple(WEIGHTS)
 
@@ -181,28 +181,21 @@ def score(F: dict, seconds: float | None = None, role: str | None = None) -> dic
 def evaluate(genome: dict, seconds: float = PRELISTEN_S, role: str | None = None) -> dict:
     """Pre-listen to an organism in its room and judge it. Returns seconds, components, gate,
     notes, version, descriptors, metrics, total (and role, if one was judged alone)."""
-    from ..config import defaults
     from ..ears.features import analyse
-    from ..engine.piece import PieceInstance
-    from ..tools.offline import render
+    from . import audition
     from .genome import GenomeError
-    from .organism import LAYERS, build_module
-    sr = 48000
-    cfg = defaults()
     out = {"seconds": seconds, "components": {}, "gate": 1.0, "notes": [], "version": SCORING_VERSION}
     if role:
         out["role"] = role
     try:
-        inst = PieceInstance(build_module(genome), None, sr, cfg["safety"])
+        heard = audition.hear(genome, seconds, role=role)
     except GenomeError as ex:                         # unplayable (silent, an old chip genome): rejected, not a crash
         out.update(gate=0.0, total=0.0)
         out["notes"].append(f"unhealthy: {ex}")
         return out
-    r = render(inst, seconds, capture_pre=False, preroll=0.1, cfg=cfg, depth=True,
-               solo=list(LAYERS[role]) if role else None)
-    skip = int((0.1 + min(SKIP_S, seconds / 4)) * sr)
-    audio = np.asarray(r.audio[skip:], np.float64)
-    if not np.isfinite(audio).all() or r.engine.bus.muted:
+    sr = heard.sr
+    audio = heard.audio[int(min(SKIP_S, seconds / 4) * sr):]
+    if not heard.healthy:
         out.update(gate=0.0, total=0.0)
         out["notes"].append("unhealthy: non-finite output or safety mute")
         return out

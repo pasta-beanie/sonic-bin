@@ -93,7 +93,7 @@ class TestGroup(unittest.TestCase):
         self.assertAlmostEqual(g.sc.root, g.nodes["drone"].genome["tuning"]["root_hz"], places=3)
 
     def test_a_new_drone_moves_the_key_by_a_fourth_or_a_fifth(self):
-        from sonic_bin.nodes.group import on_grid, related_root
+        from sonic_bin.nodes.key import on_grid, related_root
         self.assertAlmostEqual(related_root(41.2, 65.41), 61.8, delta=0.1)      # 5 Dec: 41 -> 65 Hz became a fifth
         self.assertAlmostEqual(related_root(49.0, 47.5), 49.0)                  # a quarter tone away: stays
         self.assertAlmostEqual(on_grid(47.5), 46.25, places=2)
@@ -110,6 +110,58 @@ class TestGroup(unittest.TestCase):
         v = json.loads(json.dumps(g.view))                   # what the page and TouchDesigner read
         self.assertEqual(set(v["nodes"]), set(ROLES))
         self.assertEqual(set(v["layers"]), {n for r in ROLES for n in SLOTS[r]})
+
+
+class TestWorldBeds(unittest.TestCase):
+    """The world's field bed and washes (nodes/beds.py), with a stand-in player: no render."""
+
+    class Voice:
+        def __init__(self, log, what):
+            self.log, self.what = log, what
+
+        def release(self, now, n):
+            self.log.append(("release", self.what))
+
+        def level_to(self, now, lv, sr):
+            pass
+
+    def player(self, log):
+        V = TestWorldBeds.Voice
+        return types.SimpleNamespace(
+            now=0, sr=8000,
+            field=lambda layer, name, amp, attack_ms: (log.append(("bed", name)), V(log, "bed"))[1],
+            held_buffer=lambda layer, buf, amp, band, attack_ms, delay, drift: (
+                log.append(("wash", layer, delay)), V(log, "wash"))[1])
+
+    def test_the_bed_comes_and_goes_with_the_world_and_the_texture(self):
+        from sonic_bin.nodes.beds import WorldBeds
+        from sonic_bin.styles import REGISTRY
+        log = []
+        b = WorldBeds(self.player(log), 1, 8.0)
+        plain = GN.validate(load_genome("frost"))[0]                 # no recording of its own
+        own = {**plain, "texture": {**plain["texture"], "field": "forest", "field_level": 0.3}}
+        drone = GN.validate(load_genome("nebula"))[0]
+        b.apply(REGISTRY["organic_rain"], drone, plain, lambda r: 0)
+        b.apply(REGISTRY["organic_rain"], drone, plain, lambda r: 0)     # nothing changed: nothing new
+        self.assertEqual(log, [("bed", "forest")])
+        b.apply(REGISTRY["organic_rain"], drone, own, lambda r: 0)       # the texture brings its own
+        self.assertEqual(log[-1], ("release", "bed"))
+        self.assertIsNone(b.bed)
+
+    def test_a_wash_waits_for_the_part_it_follows(self):
+        from sonic_bin.nodes.beds import WorldBeds, prepare
+        from sonic_bin.styles import REGISTRY
+        log = []
+        b = WorldBeds(self.player(log), 1, 8.0)
+        drone = GN.validate(load_genome("nebula"))[0]
+        amb = {"ambient": REGISTRY["ambient"]}
+        prepare(amb, drone, 8000, 1)
+        b.apply(amb["ambient"], drone, GN.validate(load_genome("frost"))[0], lambda r: 1234 if r == "pad" else 0)
+        self.assertEqual(log, [("wash", "pad", 1234)])                  # ambient's wash follows the pad in
+        moved = {**drone, "tuning": {**drone["tuning"], "root_hz": drone["tuning"]["root_hz"] * 1.5}}
+        prepare(amb, moved, 8000, 1)
+        b.apply(amb["ambient"], moved, GN.validate(load_genome("frost"))[0], lambda r: 0)
+        self.assertEqual(log[1:], [("release", "wash"), ("wash", "pad", 0)])   # a new drone: a new wash
 
 
 class TestPicture(unittest.TestCase):

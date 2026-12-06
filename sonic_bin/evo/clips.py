@@ -80,21 +80,16 @@ def candidates(pop: Population, n: int, exclude=()) -> list:
 
 
 def make(out: Path, n: int = 60, only: list | None = None, exclude=(), write_list: bool = True, root: Path = EVO) -> list:
-    from ..config import defaults
-    from ..engine.piece import PieceInstance
-    from ..tools.offline import render
     from ..tools.safe_render import write as safe_write
+    from . import audition
     from . import genome as G
-    from .organism import build_module
     pop = Population(root)
     (out / "clips").mkdir(parents=True, exist_ok=True)
     items = []
     chosen = [(0, gid, pop.genome(gid)) for gid in only] if only else candidates(pop, n, exclude)
-    cfg = defaults()
     for _, gid, g in chosen:
         v = G.validate(g)[0]
-        r = render(PieceInstance(build_module(v), None, 48000, cfg["safety"]), SEARCH_S, capture_pre=False,
-                   cfg=cfg, depth=True)
+        r = audition.hear(v, SEARCH_S)
         t0 = window(r.audio, r.sr)
         a, b = int(t0 * r.sr), int((t0 + CLIP_S) * r.sr)
         wav = Path(tempfile.gettempdir()) / f"{gid}.wav"

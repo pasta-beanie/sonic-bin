@@ -54,18 +54,15 @@ def _one(args) -> dict:
     """Aspects of one organism, rendered alone (run in a worker process)."""
     path, seconds = args
     os.nice(10)
-    from ..config import defaults
     from ..ears.aspects import aspects, note_starts
-    from ..ears.capture import from_offline
     from ..ears.features import analyse
-    from ..engine.piece import PieceInstance
+    from ..evo import audition
     from ..evo import genome as G
-    from ..evo.organism import build_module
     try:
         g = G.validate(G.load(Path(path)))[0]
     except G.GenomeError as ex:
         return {"_skipped": str(ex)}
-    cap = from_offline(PieceInstance(build_module(g), None, 48000, defaults()["safety"]), seconds, depth=True)
+    cap = audition.capture(g, seconds)
     F = analyse(cap.audio, cap.sr, cap.events)
     A = aspects(F, seconds, cap.events, cap.audio, cap.sr)
     A["_onsets"] = [round(o["t"], 4) for o in F["onsets"]]      # so the beat can be re-judged without a render

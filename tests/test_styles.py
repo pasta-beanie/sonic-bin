@@ -49,11 +49,30 @@ class Worlds(unittest.TestCase):
     def test_each_world_sets_its_mode_room_and_bed(self):
         dv = self.play("dark_void")
         self.assertEqual(dv.sc.mode, __import__("sonic_bin.evo.organism", fromlist=["MODES"]).MODES["aeolian"])
-        self.assertEqual(dv.nodes["pad"].part.bright_add, REGISTRY["dark_void"].bright)
+        self.assertEqual(dv.nodes["pad"].part.world.bright, REGISTRY["dark_void"].bright)
         rain = self.play("organic_rain")
-        self.assertIsNotNone(rain.bed)                       # frost brings no recording: the world's bed
-        self.assertEqual(rain.bed_spec["name"], REGISTRY["organic_rain"].bed["name"])
-        self.assertIsNone(self.play("ambient").bed)
+        self.assertIsNotNone(rain.beds.bed)                  # frost brings no recording: the world's bed
+        self.assertEqual(rain.beds.bed_spec.name, REGISTRY["organic_rain"].bed.name)
+        self.assertIsNone(self.play("ambient").beds.bed)
+
+    def test_each_part_hears_its_world_through_one_record(self):
+        from sonic_bin.styles.base import Bell, Ceiling, PartWorld
+        amb = REGISTRY["ambient"]
+        acc = amb.for_part("accents", -1.0)
+        self.assertIsInstance(acc, PartWorld)
+        self.assertAlmostEqual(acc.gain, 10 ** ((amb.gains_db["accents"] - 1.0) / 20))
+        self.assertEqual(acc.bell, amb.bell)
+        self.assertEqual(acc.ceiling.texture_hz, 800.0)
+        plain = REGISTRY["deep_space"].for_part("accents")
+        self.assertEqual((plain.bell, plain.ceiling, plain.throb), (Bell(), Ceiling(), None))   # as bred
+
+    def test_a_mistyped_world_setting_is_an_error_not_a_silent_default(self):
+        for block in ({"ceiling": {"texure_hz": 500.0}}, {"bell": {"dB": -3.0}},
+                      {"stretch": [{"with": "pad", "levl": 0.2}]}, {"throb": {"rate_hz": 1.0}}):
+            with self.assertRaises((ValueError, TypeError), msg=block):
+                style_objects({"ambient": block})
+        w = style_objects({"ambient": {"stretch": [{"with": "pad", "level": 0.1, "band": [80, 900]}]}})["ambient"]
+        self.assertEqual((w.stretch[0].with_, w.stretch[0].band), ("pad", (80.0, 900.0)))
 
 
 if __name__ == "__main__":
@@ -74,11 +93,11 @@ class FieldCeiling(unittest.TestCase):
         p = SimpleNamespace(sr=48000, now=0, field=lambda layer, name, amp, band, attack_ms, level: bands.append(band))
         sc = SimpleNamespace(knob=lambda t, role: 1.0)
         part = TexturePart(g)
-        part.ceiling = dict(get("ambient").ceiling)
+        part.world = get("ambient").for_part("texture")
         part.begin(p, sc, 4.0)
         lo, hi = bands[-1]
         self.assertLessEqual(hi, 1200.0)
         self.assertLess(lo, hi)
-        part.ceiling = {}                                                  # a world without one: the old top
+        part.world = get("deep_space").for_part("texture")                # a world without one: the old top
         part.begin(p, sc, 4.0)
         self.assertEqual(bands[-1], (1500.0, 3500.0))

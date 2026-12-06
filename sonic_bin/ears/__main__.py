@@ -44,18 +44,15 @@ def main(argv=None):
         if args.wav:
             cap = capture.from_wav(args.wav)
         elif args.genome:
-            from ..config import defaults
-            from ..engine.piece import PieceInstance
+            from ..evo import audition
             from ..evo.genome import GenomeError, validate
-            from ..evo.organism import build_module
             from ..nodes.group import load_genome
             try:
                 g = validate(load_genome(args.genome))[0]
             except (FileNotFoundError, GenomeError) as ex:
                 print(f"ears: no ambient genome {args.genome!r} ({ex})")
                 return 1
-            inst = PieceInstance(build_module(g), args.seed, 48000, defaults()["safety"])
-            cap = capture.from_offline(inst, args.seconds, skip=args.skip, depth=not args.dry)
+            cap = audition.capture(g, args.seconds, seed=args.seed, skip=args.skip, depth=not args.dry)
         elif args.offline:
             solo = args.solo.split(",") if args.solo else None
             mutes = args.mute.split(",") if args.mute else ()

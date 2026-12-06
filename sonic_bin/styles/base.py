@@ -52,6 +52,96 @@ def _freeze(obj) -> None:
             object.__setattr__(obj, f.name, MappingProxyType(dict(v)))
 
 
+def db(x: float) -> float:
+    return 10.0 ** (x / 20.0)
+
+
+# --- a world's settings for its parts (6 Dec: typed, checked when the world is made) ----------
+@dataclass(frozen=True)
+class Bell:
+    """A softer bell for accents (and every accent's level): a slower strike, partials above top_hz
+    left out, db its level."""
+    attack_ms: float = 0.0
+    top_hz: float | None = None
+    db: float = 0.0
+
+
+@dataclass(frozen=True)
+class Ceiling:
+    """The world's top for the high parts (None: no top): a cloud's highest grain, an accent's note,
+    the most shimmer a cloud may have, a field bed's top."""
+    texture_hz: float | None = None
+    accent_hz: float | None = None
+    shimmer: float | None = None
+    field_hz: float | None = None
+
+
+@dataclass(frozen=True)
+class Throb:
+    """The drone's pulse: swells a second, how far each dip goes (0-1)."""
+    rate_hz: float
+    depth: float
+
+
+@dataclass(frozen=True)
+class Bed:
+    """A field recording under the world (dsp/field.py's name), for textures that bring none."""
+    name: str
+    level: float = 0.2
+
+
+@dataclass(frozen=True)
+class Wash:
+    """A Paulstretched bed (dsp/paulstretch.py) on the drone's root: source "pad" or "bell", its level,
+    stretch factor and window, band (Hz), octave above the drone, copies of each tone, spread (0 mono ..
+    1 independent), drift; with_: whose layer, weather and entry it shares ("drone" or "pad";
+    written "with" in a world's file or config.toml)."""
+    source: str = "pad"
+    level: float = 0.2
+    factor: float = 12.0
+    window_s: float = 0.35
+    band: tuple = (40.0, 250.0)
+    octave: float = 0.0
+    copies: int = 1
+    spread: float = 1.0
+    drift: float = 0.0
+    with_: str = "drone"
+
+
+@dataclass(frozen=True)
+class PartWorld:
+    """Everything one part hears of the world it plays in (Style.for_part)."""
+    gain: float = 1.0                       # its level, linear (the world's and config.toml's dB)
+    bright: float = 0.0                     # added to a pad's brightness
+    ceiling: Ceiling = Ceiling()
+    throb: Throb | None = None              # the drone's
+    bell: Bell = Bell()                     # the accents'
+
+
+_NUM = {"attack_ms": float, "top_hz": float, "db": float, "texture_hz": float, "accent_hz": float, "shimmer": float,
+        "field_hz": float, "rate_hz": float, "depth": float, "level": float, "factor": float, "window_s": float,
+        "octave": float, "copies": int, "spread": float, "drift": float}
+
+
+def _record(cls, v, world: str, what: str):
+    """A setting as its record: None stays None, a record stays, a dict (a world's file, config.toml) is
+    checked: a name the record doesn't have is an error, not a silent default."""
+    if v is None or isinstance(v, cls):
+        return v
+    if not isinstance(v, (dict, MappingProxyType)):
+        raise ValueError(f"world {world!r}: {what} must be a table, not {v!r}")
+    names = {f.name for f in fields(cls)}
+    kw = {}
+    for k, x in v.items():
+        a = "with_" if k == "with" else k
+        if a not in names:
+            raise ValueError(f"world {world!r}: {what} has no setting {k!r} (it has: "
+                             f"{', '.join(n.rstrip('_') for n in sorted(names))})")
+        kw[a] = (tuple(float(b) for b in x) if a == "band" else
+                 None if x is None else _NUM[a](x) if a in _NUM else x)
+    return cls(**kw)
+
+
 @dataclass(frozen=True)
 class Weather:
     swell_s: tuple = (180.0, 300.0)
@@ -92,17 +182,29 @@ class Style:
     space: Space = field(default_factory=Space)
     mode: str | None = None
     bright: float = 0.0
-    bed: dict | None = None
-    stretch: tuple = ()
-    bell: dict | None = None
-    ceiling: dict | None = None
-    throb: dict | None = None
+    bed: Bed | None = None
+    stretch: tuple = ()                     # of Wash
+    bell: Bell | None = None
+    ceiling: Ceiling = Ceiling()
+    throb: Throb | None = None
     enter: dict = field(default_factory=dict)
     fade_bars: int = 3
     hidden: bool = False
 
     def __post_init__(self):
+        n, put = self.name, lambda k, v: object.__setattr__(self, k, v)
+        put("bed", _record(Bed, self.bed, n, "bed"))
+        put("bell", _record(Bell, self.bell, n, "bell"))
+        put("throb", _record(Throb, self.throb, n, "throb"))
+        put("ceiling", _record(Ceiling, self.ceiling, n, "ceiling") or Ceiling())
+        put("stretch", tuple(_record(Wash, s, n, "stretch") for s in (self.stretch or ())))
         _freeze(self)
+
+    def for_part(self, role: str, extra_db: float = 0.0) -> PartWorld:
+        """What a part (drone, pad, texture, accents) hears of this world; extra_db: config.toml's
+        [nodes] gains_db for it."""
+        return PartWorld(gain=db(self.gains_db.get(role, 0.0) + float(extra_db)), bright=self.bright,
+                         ceiling=self.ceiling, throb=self.throb, bell=self.bell or Bell())
 
     def from_block(self, block: dict) -> "Style":
         """This world with config.toml's [nodes.styles.<name>] laid over it: gains_db, mode, bright,

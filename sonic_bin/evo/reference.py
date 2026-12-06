@@ -109,15 +109,18 @@ def synth(name: str, seconds: float = SECONDS) -> np.ndarray:
 
 
 def render(kind: str, ident: str, seconds: float = SECONDS) -> np.ndarray:
+    """A reference piece (by name) or genome (evo/reference/genomes/), from its first heard sample."""
     from ..config import defaults
+    from . import audition
+    from . import genome as G
+    if kind != "piece":
+        return audition.hear(G.validate(G.load(REF / "genomes" / f"{ident}.toml"))[0], seconds).audio
     from ..engine.piece import PieceInstance
     from ..tools.offline import render as offline
-    from . import genome as G
-    from .organism import build_module
     cfg = defaults()
-    piece = ident if kind == "piece" else build_module(G.validate(G.load(REF / "genomes" / f"{ident}.toml"))[0])
-    r = offline(PieceInstance(piece, None, SR, cfg["safety"]), seconds, capture_pre=False, preroll=0.1, cfg=cfg, depth=True)
-    return np.asarray(r.audio, np.float64)
+    r = offline(PieceInstance(ident, None, SR, cfg["safety"]), seconds, capture_pre=False, preroll=audition.PREROLL_S,
+                cfg=cfg, depth=True)
+    return np.asarray(r.audio[int(audition.PREROLL_S * SR):], np.float64)
 
 
 def clip(name: str, seconds: float = SECONDS) -> np.ndarray:
@@ -129,7 +132,7 @@ def clip(name: str, seconds: float = SECONDS) -> np.ndarray:
                 return song(src, start, seconds)[int(SKIP_S * SR):]
             if kind == "synth":
                 return synth(src, seconds)[int(SKIP_S * SR):]
-            return render(kind, src, seconds)[int((0.1 + SKIP_S) * SR):]
+            return render(kind, src, seconds)[int(SKIP_S * SR):]
     raise KeyError(name)
 
 
