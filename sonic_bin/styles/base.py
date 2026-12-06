@@ -24,6 +24,8 @@ drifts, what room they share, and how the set opens:
              top_hz (its partials above this left out), db (its level)
   ceiling    None, or the world's top for the high parts (5 Dec live session): texture_hz (a cloud's highest
              grain), accent_hz (an accent's note), shimmer (the most a cloud's shimmer may be); pitches fold down by octaves
+  throb      None, or the drone's pulse (6 Dec, from the liked songs): rate_hz (swells a second), depth
+             (0-1: how far each dip goes); the drone's root and fifth only, the rumble under it stays steady
   enter      component -> the bar (4 s) it comes in on; fade_bars: how long it fades in
 
 One file per world in this package, each defining STYLE; the registry (__init__.py) finds them.
@@ -94,6 +96,7 @@ class Style:
     stretch: tuple = ()
     bell: dict | None = None
     ceiling: dict | None = None
+    throb: dict | None = None
     enter: dict = field(default_factory=dict)
     fade_bars: int = 3
     hidden: bool = False
@@ -124,7 +127,7 @@ class Style:
                 ch["space"] = Space(cur)
             elif k in ("gains_db", "enter") and isinstance(v, dict):
                 ch[k] = {**getattr(self, k), **v}
-            elif k in ("mode", "bright", "bed", "stretch", "bell", "ceiling", "fade_bars", "about"):
+            elif k in ("mode", "bright", "bed", "stretch", "bell", "ceiling", "throb", "fade_bars", "about"):
                 ch[k] = v
         if wx:
             ch["weather"] = replace(self.weather, **wx)

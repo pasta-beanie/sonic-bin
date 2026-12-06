@@ -288,13 +288,13 @@ class Context:
         return np.random.default_rng((int(hz * 100) * 7919 + start) & 0xFFFFFFFF)   # its own: the piece's rng untouched
 
     def drone(self, layer, hz, amp=0.3, attack_ms=8000.0, warmth=0.3, drift_cents=5.0, drift_s=60.0, delay=0,
-              level=1.0):
-        """A held low drone (dsp/drone.py), mono and centred. Returns the voice."""
+              level=1.0, throb=None):
+        """A held low drone (dsp/drone.py), mono and centred; throb=(rate_hz, depth) pulses it. Returns the voice."""
         L = self._inst.layer(layer)
         start = self.now + int(delay)
         a = self._inst.level_for(hz, float(amp))
         v = Drone(start, L, 1.0, 1.0, float(hz), self.sr, a * math.sqrt(0.5), self.ms(attack_ms), warmth,
-                  drift_cents, drift_s, self._rng(hz, start), level)
+                  drift_cents, drift_s, self._rng(hz, start), level, throb)
         self._add(v, amp)
         self._engine.events.emit((v.start, "freq", L.index, float(hz)))
         return v

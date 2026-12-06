@@ -60,3 +60,43 @@ class HeldVoices(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Throb(unittest.TestCase):
+    """The drone's throb (6 Dec): a pulse at its rate, dipping by its depth, on the engine's clock."""
+
+    def render(self, throb, start=0, block=512, seconds=4):
+        v = Drone(start, None, 1, 1, 55.0, SR, 0.5, attack=1, warmth=0.0, drift_cents=0, rng=np.random.default_rng(1),
+                  throb=throb)
+        n = SR * seconds
+        out, s1, s2 = np.zeros(n), np.zeros(8192), np.zeros(8192)
+        for t0 in range(0, n, block):
+            m = min(block, n - t0)
+            v.render(s1, t0, m, s2)
+            out[t0:t0 + m] = s1[:m]
+        return out
+
+    def envelope(self, x):
+        w = SR // 55                                    # one cycle of the 55 Hz tone
+        return np.array([np.abs(x[i:i + w]).max() for i in range(0, len(x) - w, w)])
+
+    def test_it_pulses_at_its_rate_and_dips_by_its_depth(self):
+        e = self.envelope(self.render((1.0, 0.9)))
+        self.assertAlmostEqual(e.min() / e.max(), 0.1, delta=0.03)
+        x = e - e.mean()
+        ac = np.correlate(x, x, "full")[len(x) - 1:]
+        lag = np.argmax(ac[30:80]) + 30                  # in 55 Hz cycles: a pulse a second is 55
+        self.assertAlmostEqual(lag, 55, delta=2)
+
+    def test_none_is_the_drone_as_it_was_and_any_block_size_is_the_same(self):
+        e = self.envelope(self.render(None))
+        self.assertGreater(e.min() / e.max(), 0.99)
+        self.assertLess(np.abs(self.render((0.9, 0.9), block=512) - self.render((0.9, 0.9), block=97)).max(), 1e-9)
+
+    def test_two_drones_started_apart_throb_together(self):
+        a = self.render((0.9, 0.9), start=0)
+        b = self.render((0.9, 0.9), start=SR // 3)
+        ea, eb = self.envelope(a), self.envelope(b)
+        # b's own time t is engine time t + SR/3: its pulse is a's, a third of a second on
+        shift = round(55 / 3)
+        self.assertGreater(np.corrcoef(ea[shift:], eb[:-shift])[0, 1], 0.95)

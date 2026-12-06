@@ -23,6 +23,11 @@ with a field recording (suburban, office) up to 3.5 kHz: alone, 10 % of their lo
 0.76 acum. Under 1.2 kHz the recording stays, as if heard through a wall: 1.3 % and 0.61 acum (dark
 ambient's way with field recordings, docs/ambient-styles.md).
 
+The throb (6 Dec, Ben's pick of three renders: "The 90% throb"): the drone swells and dips 0.9 times a
+second, each dip to a tenth, like the drone in the liked edge_universe track (docs/liked-songs-dna.md).
+Ears on the same minute: the drone's band swings 18.5 dB a throb (0.5 before), the whole mix 4.7 dB
+(3.1); the rumble floor under it is untouched; beat 0.01, calm 1.00, ease 1.00.
+
 The bell (5 Dec, Ben: "too sharp, dampen it quite a bit"): accents that strike a bell strike it
 softly here, rising over 200 ms, only its partials under 3 kHz, 18 dB down (iter19: at -6 its note
 still sat 13-17 dB over the mix; now 4-7 dB, Ben: "That's good").
@@ -43,6 +48,7 @@ STYLE = Style(
     stretch=({"with": "pad", "source": "pad", "octave": 1, "level": 0.22, "factor": 12, "window_s": 0.8, "spread": 0.15,
               "band": (90.0, 1500.0)},),
     bell={"attack_ms": 200.0, "top_hz": 3000.0, "db": -18.0},
+    throb={"rate_hz": 0.9, "depth": 0.9},
     ceiling={"texture_hz": 800.0, "accent_hz": 1000.0, "shimmer": 0.3, "field_hz": 1200.0},
     enter={"drone": 0, "texture": 0, "pad": 2, "accents": 6},
     fade_bars=3,
