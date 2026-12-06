@@ -169,7 +169,6 @@ class Group:
             part.gain = db(self.style.gains_db.get(r, 0.0) + float(g.get(r, 0.0)))
             part.bright_add = self.style.bright
             part.ceiling = dict(self.style.ceiling or {})
-            part.throb = dict(self.style.throb) if self.style.throb else None
             if r == "accents":
                 part.bell_spec = self.style.bell
 
