@@ -334,8 +334,9 @@ class TexturePart(Part):
         c = self.world.ceiling
         hz = fold_under(hz, c.texture_hz, reach=max(d["pitch_ratios"]))
         shimmer = d["shimmer"] if c.shimmer is None else min(d["shimmer"], c.shimmer)
+        grain_ms = d["grain_ms"] if c.grain_ms is None else max(d["grain_ms"], c.grain_ms)   # short grains sound out of tune
         p.granular(self.layers[0], hz, ms=d["cloud_s"] * 1000.0, amp=d["level"] * CALIBRATE["texture"] * self.level(p, sc),
-                   pan=float(sc.rng.uniform(-0.3, 0.3)), grain_ms=d["grain_ms"], density_hz=d["density_hz"],
+                   pan=float(sc.rng.uniform(-0.3, 0.3)), grain_ms=grain_ms, density_hz=d["density_hz"],
                    scan_jitter=d["scan_jitter"], reverse=d["reverse"], shimmer=shimmer,
                    pitch_ratios=tuple(d["pitch_ratios"]))
 

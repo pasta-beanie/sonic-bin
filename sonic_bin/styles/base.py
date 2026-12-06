@@ -23,7 +23,8 @@ drifts, what room they share, and how the set opens:
   bell       None, or a softer bell for accents that strike one (5 Dec): attack_ms (a slower strike),
              top_hz (its partials above this left out), db (its level)
   ceiling    None, or the world's top for the high parts (5 Dec live session): texture_hz (a cloud's highest
-             grain), accent_hz (an accent's note), shimmer (the most a cloud's shimmer may be); pitches fold down by octaves
+             grain), accent_hz (an accent's note), shimmer (the most a cloud's shimmer may be); pitches fold down by octaves;
+             grain_ms (a cloud's shortest grain: shorter grains smear each note into side tones, heard as out of tune)
   throb      None, or the drone's pulse (6 Dec, from the liked songs): rate_hz (swells a second), depth
              (0-1: how far each dip goes); the drone's root and fifth only, the rumble under it stays steady
   enter      component -> the bar (4 s) it comes in on; fade_bars: how long it fades in
@@ -70,11 +71,12 @@ class Bell:
 @dataclass(frozen=True)
 class Ceiling:
     """The world's top for the high parts (None: no top): a cloud's highest grain, an accent's note,
-    the most shimmer a cloud may have, a field bed's top."""
+    the most shimmer a cloud may have, a field bed's top; and a cloud's shortest grain (ms)."""
     texture_hz: float | None = None
     accent_hz: float | None = None
     shimmer: float | None = None
     field_hz: float | None = None
+    grain_ms: float | None = None
 
 
 @dataclass(frozen=True)

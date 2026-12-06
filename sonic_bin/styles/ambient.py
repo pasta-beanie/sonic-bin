@@ -30,6 +30,8 @@ tone swaying slowly (0.3-1.5 times a second), centred and a little wide. 3.8 dB 
 The ceiling (6 Dec, after the live session: "way too high pitched"): a cloud's highest grain stays
 under 800 Hz and an accent's note under 1 kHz, whatever the key; shimmer at most 0.3; any field
 recording under 1.2 kHz (dark ambient's way with field recordings, docs/ambient-styles.md).
+Grains at least 250 ms (6 Dec live session, Ben: "it's out of tune"): a cloud of 120 ms grains at random
+phases smeared each note into side tones a few Hz away; 250 ms keeps the notes on the key. The gene stays free.
 
 The throb (6 Dec, Ben's pick of three renders: "The 90% throb"): the drone swells and dips 0.9 times a
 second, each dip to a tenth, like the drone in the liked edge_universe track (docs/liked-songs-dna.md).
@@ -56,7 +58,7 @@ STYLE = Style(
     bed={"name": "forest", "level": 0.22},
     bell={"attack_ms": 200.0, "top_hz": 3000.0, "db": -18.0},
     throb={"rate_hz": 0.9, "depth": 0.9},
-    ceiling={"texture_hz": 800.0, "accent_hz": 1000.0, "shimmer": 0.3, "field_hz": 1200.0},
+    ceiling={"texture_hz": 800.0, "accent_hz": 1000.0, "shimmer": 0.3, "field_hz": 1200.0, "grain_ms": 250.0},
     enter={"drone": 0, "texture": 0, "pad": 2, "accents": 7},
     fade_bars=4,
     loudness=-18.8,       # Ben's pick (goal loop iter16, 5 Dec)
