@@ -88,7 +88,8 @@
     background: transparent; border: 1px solid var(--line-2); color: var(--text);
     transition: background-color .15s, border-color .15s;
   }
-  .btn:hover { border-color: var(--text-3); }
+  .btn:hover:not(:disabled) { border-color: var(--text-3); }
+  .btn:disabled, input:disabled { opacity: .35; cursor: default; }
   .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
   .btn.primary:hover { background: #fff; }
   .btn.hit { background: #1d1d1d; border-color: var(--text); }
@@ -224,7 +225,7 @@
     </div>
     <div class="votes" id="votes" role="group" aria-label="Votes: less or more like this"></div>
   </section>
-  <p class="keys-line simple-only">space play · Y world</p>
+  <p class="keys-line simple-only" id="keysLine" aria-live="polite">space play · Y world</p>
 </div>
 
 <script>
@@ -380,12 +381,23 @@ function vote(role, d) {
   const id = view.nodes[role].id;
   sessionVotes[id] = (sessionVotes[id] || 0) + d;
   post("vote", { role, value: d });
+  say(`${d > 0 ? "+" : "−"} ${role} · ${id} · ${d > 0 ? "more" : "less"} like this`);
 }
+// a short line where the keys are, then back to the keys
+let sayTimer = null;
+function say(s) {
+  const el = $("keysLine"); setText(el, s);
+  clearTimeout(sayTimer); sayTimer = setTimeout(() => setText(el, KEYS_LINE), 3000);
+}
+const KEYS_LINE = "space play · Y world";
 
 function render() {
   const playing = isPlaying();
+  const live = DEMO || connected;
   $("playState").classList.toggle("off", !playing);
-  setText($("playWord"), playing ? "playing" : "stopped");
+  setText($("playWord"), !live ? "waiting" : playing ? "playing" : "stopped");
+  // lost stream: nothing to command, so the controls rest until sonic-bin is back
+  for (const b of document.querySelectorAll(".simple-ctl button, .simple-ctl input")) b.disabled = !live || (!view && b.id !== "playBtn");
   $("playIco").className = playing ? "ico-stop" : "ico-play";
   setText($("playTxt"), playing ? "stop" : "play");
   $("playBtn").setAttribute("aria-label", playing ? "stop (space)" : "play (space)");
@@ -435,7 +447,7 @@ addEventListener("keydown", e => {
   else if (k === "]") post("td_up");
   else if (k === "p" || k === "P") post("panic");
   else if (k === "y" || k === "Y") post("style");
-  else if (k === "s" || k === "S") post("save");
+  else if (k === "s" || k === "S") { post("save"); say("saved these four"); }
   else if (k === "l" || k === "L") post("load");
 });
 addEventListener("pointerup", e => { const b = e.target.closest && e.target.closest("button"); if (b && !b.matches(":focus-visible")) b.blur(); });

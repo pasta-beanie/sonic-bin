@@ -68,6 +68,13 @@ class TestWebBridge(unittest.TestCase):
         self.assertEqual(self.req("GET", "/classic", host="example.com")[0], 403)
         self.assertEqual(self.req("GET", "/nothing")[0], 404)
 
+    def test_the_page_sends_only_commands_the_bridge_takes(self):
+        import re
+        from sonic_bin.web.bridge import COMMANDS, PAGE
+        sent = set(re.findall(r'post\("([a-z_]+)"', PAGE.read_text()))
+        self.assertTrue({"play_toggle", "style", "vote", "volume"} <= sent)       # the simple player
+        self.assertLessEqual(sent, set(COMMANDS) | {"evo_rate", "volume", "vote", "mute"})
+
     def test_the_volume_slider_sends_a_value_between_0_and_1(self):
         h = {"X-Sonicbin": "1"}
         self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "volume", "value": 0.4}), h)[0], 204)
