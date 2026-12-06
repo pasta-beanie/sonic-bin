@@ -72,23 +72,23 @@ class TestPlayFromThePi(unittest.TestCase):
     def test_the_four_node_mode_s_messages_go_to_the_outbox(self):
         g = self.inst.ctx.state.group
         for r, gid in (("pad", "a00002"), ("texture", "a00001")):
-            g.nodes[r].gid = gid                                            # two of the Pi's organisms play
+            g.seats[r].node.gid = gid                                            # two of the Pi's organisms play
         self.ev.vote_node("a00001", -1, "- on the habitat page (texture)")
         self.ev.vote_combo(self.ev.console.playing(), 2, g.style_name)
         sent = self.outbox()
         self.assertEqual(sent[0], ("vote", "a00001", -1, "user", "- on the habitat page (texture)"))
         self.assertEqual(sorted(m[1] for m in sent[1:]), ["a00001", "a00002"])
         self.assertEqual({m[2] for m in sent[1:]}, {2})
-        donors = sorted(g.nodes[r].gid for r in NODES if g.nodes[r].gid not in ("a00001", "a00002"))
+        donors = sorted(g.seats[r].node.gid for r in NODES if g.seats[r].node.gid not in ("a00001", "a00002"))
         self.assertEqual(sorted(m[1] for m in take_inbox(self.main)), donors)   # evo/'s own, as before
         self.assertTrue(self.ev.inq.empty())                                # nothing for a local breeder
 
     def test_a_newcomer_comes_from_the_pulled_copy(self):
         g = self.inst.ctx.state.group
         for r, gid in (("pad", "a00001"), ("texture", "a00002")):
-            g.nodes[r].gid = gid                                            # both living ones play already
+            g.seats[r].node.gid = gid                                            # both living ones play already
         here = self.ev.console.here()
-        self.assertIsNone(self.ev.newcomer("accents", g.nodes["accents"].gid, here))   # nobody free to come in
+        self.assertIsNone(self.ev.newcomer("accents", g.seats["accents"].node.gid, here))   # nobody free to come in
         newborn = dict(G.load_genome("ember"), id="a00003")                 # the Pi bred one; a pull brings it
         GN.save(newborn, self.root / "genomes" / "a00003.toml")
         st = json.loads((self.root / "state.json").read_text())
@@ -98,7 +98,7 @@ class TestPlayFromThePi(unittest.TestCase):
         lin["a00003"] = {"parents": ["a00001"], "generation": 2, "born": 2, "fitness": [{"kind": "prelisten", "value": 0.6}]}
         (self.root / "lineage.json").write_text(json.dumps(lin))
         self.ev.pop._files.clear()                                          # as if a second had passed
-        gid, genome, info = self.ev.newcomer("accents", g.nodes["accents"].gid, here)
+        gid, genome, info = self.ev.newcomer("accents", g.seats["accents"].node.gid, here)
         self.assertEqual((gid, info["parents"]), ("a00003", ["a00001"]))
 
     def test_the_session_opens_with_the_pulled_copy(self):

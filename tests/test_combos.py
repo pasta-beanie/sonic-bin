@@ -61,13 +61,13 @@ class TestCombos(unittest.TestCase):
         inst, g = group("ambient")
         render(inst, 2.0, sr=SR, capture_pre=False)
         built = {r: (gid, g.build(r, gid, load_genome(gid))) for r, gid in c["nodes"].items()
-                 if gid != g.nodes[r].gid}
+                 if gid != g.seats[r].node.gid}
         g.queue(Pending(style=c["style"], chord=c["chord"], nodes=built, name="dark_void/test"))
         r = render(inst, 8.0, sr=SR, capture_pre=False)
         loaded = [e for e in r.events if e[1] == "combo"]
         self.assertEqual(len(loaded), 1)
         self.assertEqual(round(loaded[0][0] / SR), 4)       # the next bar line (bars are 4 s)
-        self.assertEqual({r: g.nodes[r].gid for r in ROLES}, OTHERS)
+        self.assertEqual({r: g.seats[r].node.gid for r in ROLES}, OTHERS)
         self.assertEqual(g.style_name, "dark_void")
         self.assertIsNone(g.pending)
         swaps = [w for w in g.swaps if w.why == "loaded"]
@@ -87,7 +87,7 @@ class TestCombos(unittest.TestCase):
             Session.nodes_key(sess, "save")
             self.assertEqual(votes, [3])                    # [nodes] combo_votes
             self.assertEqual(len(C.saved("ambient", self.root)), 1)
-            g.nodes["pad"] = g.build("pad", "orbit", load_genome("orbit"))   # then the group moves on ...
+            g.seats["pad"].node = g.build("pad", "orbit", load_genome("orbit"))   # then the group moves on ...
             Session.nodes_key(sess, "load")                 # ... and L brings the save back
             self.assertEqual(list(g.pending.nodes), ["pad"])
             self.assertEqual(g.pending.nodes["pad"][0], "lumen")

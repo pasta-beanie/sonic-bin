@@ -54,21 +54,21 @@ class TestGroup(unittest.TestCase):
     def test_the_drone_is_a_pedal_and_the_pad_stays_above_it(self):
         inst, g = group(seed=3)
         r = render(inst, 30.0, sr=SR, capture_pre=False)
-        drone_voices = list(g.nodes["drone"].part.held)
+        drone_voices = list(g.seats["drone"].node.part.held)
         chords = [e for e in r.events if e[1] == "chord"]
         self.assertGreaterEqual(len(chords), 1)
         p = g.p
         for _ in range(3):
             g.sc.move(p.now / p.sr)
             g._chord_change(4.0)
-        self.assertEqual(g.nodes["drone"].part.held, drone_voices)       # the same voices: held through
-        self.assertAlmostEqual(g.nodes["drone"].part.hz, g.sc.root * 2 ** g.nodes["drone"].genome["drone"]["octave"])
-        self.assertTrue(all(f >= PadPart.FLOOR_HZ for f in g.nodes["pad"].part.hz))
+        self.assertEqual(g.seats["drone"].node.part.held, drone_voices)       # the same voices: held through
+        self.assertAlmostEqual(g.seats["drone"].node.part.hz, g.sc.root * 2 ** g.seats["drone"].node.genome["drone"]["octave"])
+        self.assertTrue(all(f >= PadPart.FLOOR_HZ for f in g.seats["pad"].node.part.hz))
 
     def test_a_shared_chord_tone_holds_through_a_change(self):
         inst, g = group(seed=2)
         render(inst, 20.0, sr=SR, capture_pre=False)
-        pad = g.nodes["pad"].part
+        pad = g.seats["pad"].node.part
         kept = 0
         for _ in range(6):
             old = {id(v) for v in pad.held}
@@ -90,7 +90,7 @@ class TestGroup(unittest.TestCase):
         # 6 Dec: the new drone's key is its own moved to the nearest related one (same, a fourth or a fifth)
         steps = round(12 * math.log2(g.sc.root / root0)) % 12
         self.assertIn(steps, (0, 5, 7))
-        self.assertAlmostEqual(g.sc.root, g.nodes["drone"].genome["tuning"]["root_hz"], places=3)
+        self.assertAlmostEqual(g.sc.root, g.seats["drone"].node.genome["tuning"]["root_hz"], places=3)
 
     def test_a_new_drone_moves_the_key_by_a_fourth_or_a_fifth(self):
         from sonic_bin.nodes.key import on_grid, related_root
@@ -257,12 +257,12 @@ class TestPopulation(unittest.TestCase):
         c = Console(lambda: inst)
         ev = NE.NodesEvolution(c, {}, root=self.main)
         self.assertIsNone(ev.newcomer("pad", "moss", c.here()))   # all three living already play somewhere
-        g.nodes["texture"].gid = "x"                        # abyss leaves the texture: free to come in
+        g.seats["texture"].node.gid = "x"                        # abyss leaves the texture: free to come in
         gid, genome, info = ev.newcomer("pad", "moss", c.here())
         self.assertEqual(gid, "abyss")
         self.assertTrue(c.offer("pad", gid, genome, info))  # the console builds it, off the audio thread
-        self.assertEqual(g.offers["pad"].gid, "abyss")
-        self.assertEqual(g.offers["pad"].node.role, "pad")
+        self.assertEqual(g.seats["pad"].offer.gid, "abyss")
+        self.assertEqual(g.seats["pad"].offer.node.role, "pad")
         self.assertIn("abyss", c.here())                    # offered: no longer free elsewhere
 
     def test_a_part_the_same_or_nearly_is_no_change(self):

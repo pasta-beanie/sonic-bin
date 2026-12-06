@@ -49,7 +49,7 @@ class Worlds(unittest.TestCase):
     def test_each_world_sets_its_mode_room_and_bed(self):
         dv = self.play("dark_void")
         self.assertEqual(dv.sc.mode, __import__("sonic_bin.evo.organism", fromlist=["MODES"]).MODES["aeolian"])
-        self.assertEqual(dv.nodes["pad"].part.world.bright, REGISTRY["dark_void"].bright)
+        self.assertEqual(dv.seats["pad"].node.part.world.bright, REGISTRY["dark_void"].bright)
         rain = self.play("organic_rain")
         self.assertIsNotNone(rain.beds.bed)                  # frost brings no recording: the world's bed
         self.assertEqual(rain.beds.bed_spec.name, REGISTRY["organic_rain"].bed.name)

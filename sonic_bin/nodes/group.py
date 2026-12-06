@@ -112,10 +112,27 @@ class Snapshot(NamedTuple):
     nodes: dict                 # role -> id
 
 
+@dataclass(eq=False)
+class Seat:
+    """One part of the group: the node playing it, when it came in, how long it lives, where it comes
+    from, and the newcomer on offer for it. A node is due a newcomer once its age reaches its lifespan
+    (Group.lifespan)."""
+    node: Node
+    life: float                                 # its share of a lifespan (the opening four: less, apart)
+    entered: int | None = None                  # the bar it came in on (None: it waits to come in)
+    age: int = 0                                # bars since it came in or arrived
+    info: dict = field(default_factory=dict)    # where it comes from: parents, generation
+    offer: Offer | None = None                  # a newcomer, taken once this one is due
+
+    @property
+    def playing(self) -> bool:
+        return self.entered is not None
+
+
 class Group:
-    """The running group: who plays, the soundscape, the world. It plays on the audio thread; the
-    main thread (nodes/console.py) reads it and hands it things only through the methods under
-    "the main thread's", and what they hand over is taken at the next bar line."""
+    """The running group: who plays (a Seat for each part), the soundscape, the world. It plays on
+    the audio thread; the main thread (nodes/console.py) reads it and hands it things only through
+    the methods under "the main thread's", and what they hand over is taken at the next bar line."""
 
     def __init__(self, p, spec):
         self.p, self.spec = p, spec
@@ -127,18 +144,13 @@ class Group:
         self.next_style = None                      # asked for (Y): from the next bar line
         self.pending: Pending | None = None         # a saved combination (L), built by the main thread
         self.combo = None
-        self.nodes = {r: spec.make_node(r, spec.donors[r]) for r in ROLES}
-        d = self.nodes["drone"]
+        self.seats = {r: Seat(spec.make_node(r, spec.donors[r]), life=float(self.rng.uniform(*FIRST_LIFE)))
+                      for r in ROLES}               # the opening four leave early, apart
+        d = self.seats["drone"].node
         d.genome = with_root(d.genome, on_grid(float(d.genome["tuning"]["root_hz"])))
         prepare_washes(spec.styles, d.genome, p.sr, spec.seed)     # its washes on that root, now
         self.sc = Soundscape(self._tuning(), self.style.weather.genome(), spec.seed)
-        self.entered = {r: None for r in ROLES}     # the bar each came in on (None: not yet)
-        self.age = {r: 0 for r in ROLES}
-        self.life = {r: float(self.rng.uniform(*FIRST_LIFE)) for r in ROLES}   # the opening four leave early, apart
         self.rate = float(spec.rate)
-        self.info = {r: {} for r in ROLES}
-        self.want = {r: False for r in ROLES}
-        self.offers: dict = {r: None for r in ROLES}    # role -> Offer
         self.breeder = False
         self.breeder_note, self.breeder_warn = "", False
         self.used = {r: [spec.donors[r]] for r in ROLES}
@@ -148,16 +160,20 @@ class Group:
         self.started = False
         self.view: dict = {}
 
+    def _in(self) -> list:
+        """The parts playing now, as (part, seat)."""
+        return [(r, s) for r, s in self.seats.items() if s.playing]
+
     # --- the harmony and the world -------------------------------------------------------
     def _tuning(self) -> dict:
-        t = dict(self.nodes["drone"].genome["tuning"])
+        t = dict(self.seats["drone"].node.genome["tuning"])
         if self.style.mode:
             t["mode"] = self.style.mode
         return t
 
     def _gains(self) -> None:
-        for r in ROLES:
-            self.nodes[r].part.world = self.style.for_part(r, self.spec.gains_db.get(r, 0.0))
+        for r, s in self.seats.items():
+            s.node.part.world = self.style.for_part(r, self.spec.gains_db.get(r, 0.0))
 
     def _space(self) -> None:
         set_space(self.p, dict(self.style.space.depth))
@@ -167,17 +183,16 @@ class Group:
         p = self.p
 
         def wait(r):                                # samples until r comes in (0 once it plays)
-            return 0 if self.entered.get(r) is not None else self.enter(r) * STEPS_PER_BAR * p.sr * 60.0 / BPM
-        self.beds.apply(self.style, self.nodes["drone"].genome, self.nodes["texture"].genome, wait)
+            return 0 if self.seats[r].playing else self.enter(r) * STEPS_PER_BAR * p.sr * 60.0 / BPM
+        self.beds.apply(self.style, self.seats["drone"].node.genome, self.seats["texture"].node.genome, wait)
 
     def _xfade(self) -> float:
-        return min(12.0, max(4.0, self.nodes["pad"].genome["pad"]["attack_s"]))
+        return min(12.0, max(4.0, self.seats["pad"].node.genome["pad"]["attack_s"]))
 
     def _chord_change(self, xfade_s: float) -> None:
         p = self.p
-        for r in ROLES:
-            if self.entered[r] is not None:
-                self.nodes[r].part.chord(p, self.sc, xfade_s)
+        for _, s in self._in():
+            s.node.part.chord(p, self.sc, xfade_s)
         self.chords = (self.chords + [(p.now, self.sc.degree)])[-12:]
         p._engine.events.emit((p.now, "chord", self.sc.degree, self.sc.name()))
 
@@ -199,9 +214,8 @@ class Group:
         elif self.sc.due(t):
             self.sc.move(t)
             self._chord_change(self._xfade())
-        for r in ROLES:
-            if self.entered[r] is not None:
-                self.nodes[r].part.tick(p, self.sc)
+        for _, s in self._in():
+            s.node.part.tick(p, self.sc)
         self.beds.tick(self.sc, t)
         self._picture()
         self.levels()
@@ -220,7 +234,7 @@ class Group:
         """For TouchDesigner (osc/sender.py), every step: the layers each node sounds on (none while
         it waits to come in). The pump reads their levels from the layer meter as they are heard."""
         p = self.p
-        slots = {r: tuple(self.slot_index[n] for n in SLOTS[r]) if self.entered[r] is not None else () for r in ROLES}
+        slots = {r: tuple(self.slot_index[n] for n in SLOTS[r]) if s.playing else () for r, s in self.seats.items()}
         p._engine.events.emit((p.now, "nodestep", slots))
 
     # --- once a bar (4 s) ---------------------------------------------------------------
@@ -239,28 +253,27 @@ class Group:
             self._chord_change(self._xfade())
         sw = {r: round((self.sc.swell(t, r) + 1) / 2, 3) for r in ROLES}
         p._engine.events.emit((p.now, "nodes", {r: (round(20 * math.log10(max(1e-6, self.level(r))), 1), sw[r],
-                                                     self.state(r), self.nodes[r].gid) for r in ROLES},
+                                                     self.state(r), s.node.gid) for r, s in self.seats.items()},
                                round(sum(sw.values()) / 4, 3)))
         self._publish()
 
     def level(self, r: str) -> float:
         """The node's level now (its world gain x the weather), 1 = as bred; 0 while it waits to come in."""
-        if self.entered[r] is None:
-            return 0.0
-        return self.nodes[r].part.gain * self.sc.knob(self.p.now / self.p.sr, r)
+        s = self.seats[r]
+        return s.node.part.gain * self.sc.knob(self.p.now / self.p.sr, r) if s.playing else 0.0
 
     def state(self, r: str) -> str:
-        return "waiting" if self.entered[r] is None else "playing"
+        return "playing" if self.seats[r].playing else "waiting"
 
     def _build(self, bar: int) -> None:
         """The opening: each component comes in on its bar (the world's enter), rising over fade_bars."""
         p = self.p
-        for r in ROLES:
-            if self.entered[r] is None and bar >= self.enter(r):
-                self.entered[r] = bar
+        for r, s in self.seats.items():
+            if not s.playing and bar >= self.enter(r):
+                s.entered = bar
                 fade = OPEN_S if bar == 0 else self.style.fade_bars * STEPS_PER_BAR
-                self.nodes[r].part.begin(p, self.sc, fade)
-                p._engine.events.emit((p.now, "enter", r, self.nodes[r].gid))
+                s.node.part.begin(p, self.sc, fade)
+                p._engine.events.emit((p.now, "enter", r, s.node.gid))
 
     def enter(self, r: str) -> int:
         """The bar this part comes in on: the world's opening build (judged: all at once)."""
@@ -268,67 +281,70 @@ class Group:
 
     def lifespan(self, r: str) -> float:
         slow, fast = LIFE_BARS
-        return slow * (fast / slow) ** max(0.0, min(1.0, self.rate)) * self.life[r]
+        return slow * (fast / slow) ** max(0.0, min(1.0, self.rate)) * self.seats[r].life
+
+    def _is_due(self, r: str) -> bool:
+        s = self.seats[r]
+        return s.playing and s.age >= self.lifespan(r)
 
     def _lives(self) -> None:
         """Ages, and one newcomer a bar at most: the one longest past its span."""
         due = []
-        for r in ROLES:
-            if self.entered[r] is None:
-                continue
-            self.age[r] += 1
-            over = self.age[r] - self.lifespan(r)
-            self.want[r] = over >= 0
-            if not self.want[r] and self.offers[r] is not None:
-                self.offers[r] = None               # no longer due (the rate moved)
+        for r, s in self._in():
+            s.age += 1
+            over = s.age - self.lifespan(r)
             if over >= 0:
                 due.append((over, r))
+            else:
+                s.offer = None                      # no longer due (the rate moved)
         for _, r in sorted(due, reverse=True):
             if self._swap(r, "lifespan"):
                 break
 
     def _swap(self, r: str, why: str) -> bool:
         """The newcomer the breeder offered (else, offline, the next on the fixed list) crossfades in."""
-        old = self.nodes[r]
-        offer, self.offers[r] = self.offers[r], None
-        if offer is not None:
-            gid, node, info = offer.gid, offer.node, offer.info
+        s = self.seats[r]
+        if s.offer is not None:
+            gid, node, info = s.offer.gid, s.offer.node, s.offer.info
         else:
-            pool = [g for g in self.spec.candidates.get(r, []) if g != old.gid]
+            pool = [g for g in self.spec.candidates.get(r, []) if g != s.node.gid]
             if not pool:
                 return False
             fresh = [g for g in pool if g not in self.used[r]]
             if not fresh:                           # everyone has played: round again
-                self.used[r] = [old.gid]
+                self.used[r] = [s.node.gid]
                 fresh = pool
             gid, node, info = fresh[0], None, {}
             self.used[r].append(gid)
-        self._arrive(r, gid, node, info)
-        self.swaps.append(Swap(self.p.now, r, old.gid, gid, why, list(self.info[r].get("parents", []))))
-        self.p._engine.events.emit((self.p.now, "swap", r, old.gid, gid, why))
+        self._arrive(r, gid, node, info, why)
         return True
 
-    def _arrive(self, r: str, gid: str, node=None, info=None) -> None:
+    def _arrive(self, r: str, gid: str, node, info, why: str) -> None:
+        """gid takes part r over (why: lifespan, loaded): a fresh seat, crossfading in if r plays."""
         p = self.p
-        old = self.nodes[r]
+        s = self.seats[r]
+        old = s.node
         node = node or self.spec.make_node(r, gid)
         if node is old:
             node = self.spec.new_node(r, gid, old.genome)   # a fresh part: the old one is still fading
-        self.nodes[r] = node
-        self.age[r], self.want[r] = 0, False
-        self.life[r] = float(self.rng.uniform(1 - LIFE_JITTER, 1 + LIFE_JITTER))
-        self.info[r] = dict(info or {})
+        s.node, s.age, s.offer, s.info = node, 0, None, dict(info or {})
+        s.life = float(self.rng.uniform(1 - LIFE_JITTER, 1 + LIFE_JITTER))
         self._gains()
-        if self.entered[r] is None:
-            return                                  # it comes in on its own bar
+        if s.playing:                               # (else it comes in on its own bar)
+            self._crossfade(r, old, node)
+        self.swaps.append(Swap(p.now, r, old.gid, gid, why, list(s.info.get("parents", []))))
+        p._engine.events.emit((p.now, "swap", r, old.gid, gid, why))
+
+    def _crossfade(self, r: str, old: Node, node: Node) -> None:
+        p = self.p
         old.part.end(p, XFADE_S)
         if r == "drone":                            # a new drone brings its mode, and a related root: everyone follows
             self.key_move(node)                     # live, the offer did this on the main thread already
             self.sc.retune(self._tuning())
             node.part.begin(p, self.sc, XFADE_S)
-            for o in ROLES:
-                if o != "drone" and self.entered[o] is not None:
-                    self.nodes[o].part.chord(p, self.sc, XFADE_S)
+            for o, s in self._in():
+                if o != "drone":
+                    s.node.part.chord(p, self.sc, XFADE_S)
         else:
             node.part.begin(p, self.sc, XFADE_S)
         if r in ("texture", "drone"):
@@ -373,13 +389,8 @@ class Group:
         p = self.p
         self.pending = None
         for r, (gid, node) in c.nodes.items():
-            old = self.nodes[r]
-            if gid == old.gid or node is None:
-                continue
-            self._arrive(r, gid, node, c.info.get(r))
-            self.offers[r] = None
-            self.swaps.append(Swap(p.now, r, old.gid, gid, "loaded", list(self.info[r].get("parents", []))))
-            p._engine.events.emit((p.now, "swap", r, old.gid, gid, "loaded"))
+            if gid != self.seats[r].node.gid and node is not None:
+                self._arrive(r, gid, node, c.info.get(r), "loaded")
         if c.style in self.spec.styles and c.style != self.style_name:
             self._set_style(c.style)
         self.next_style = None
@@ -389,15 +400,15 @@ class Group:
     # --- the main thread's: what it reads, and what it hands over ----------------------
     def playing(self) -> dict:
         """Who plays each part now (part -> id)."""
-        return {r: self.nodes[r].gid for r in ROLES}
+        return {r: s.node.gid for r, s in self.seats.items()}
 
     def due(self) -> list:
         """The parts whose organism has lived its span and that have no newcomer on offer yet."""
-        return [r for r in ROLES if self.want[r] and self.offers[r] is None]
+        return [r for r, s in self.seats.items() if s.offer is None and self._is_due(r)]
 
     def here(self) -> set:
         """Everyone playing or on offer: one organism, one place."""
-        return {n.gid for n in self.nodes.values()} | {o.gid for o in self.offers.values() if o is not None}
+        return {s.node.gid for s in self.seats.values()} | {s.offer.gid for s in self.seats.values() if s.offer}
 
     def world(self) -> str:
         """The world playing, or the one asked for next."""
@@ -416,7 +427,7 @@ class Group:
         node = self.build(r, gid, genome)
         if r == "drone":
             self.key_move(node)
-        self.offers[r] = Offer(gid, node, dict(info or {}))
+        self.seats[r].offer = Offer(gid, node, dict(info or {}))
 
     def queue(self, combo: Pending) -> None:
         """A saved combination, from the next bar line."""
@@ -436,9 +447,9 @@ class Group:
     def fill_info(self, info) -> None:
         """Where each organism playing comes from (info(id): parents, generation), for those not told
         yet (the opening four)."""
-        for r in ROLES:
-            if not self.info[r]:
-                self.info[r] = info(self.nodes[r].gid)
+        for s in self.seats.values():
+            if not s.info:
+                s.info = info(s.node.gid)
 
     # --- what the window and TouchDesigner see ----------------------------------------
     def _publish(self) -> None:
@@ -448,14 +459,14 @@ class Group:
         sp = self.style.space.depth
         self.view = {
             "t": t, "bar": p.bar, "steps": STEPS_PER_BAR,
-            "nodes": {r: {"id": self.nodes[r].gid, "state": self.state(r),
+            "nodes": {r: {"id": s.node.gid, "state": self.state(r),
                           "level_db": round(20 * math.log10(max(1e-6, self.level(r))), 1),
                           "energy": round((self.sc.swell(t, r) + 1) / 2, 3),
-                          "busy": round(self.nodes[r].part.busy(), 3),
-                          "age": self.age[r], "life": round(self.lifespan(r)),
-                          "gen": self.info[r].get("generation"), "parents": self.info[r].get("parents", []),
-                          "ready": self.offers[r] is not None}
-                      for r in ROLES},
+                          "busy": round(s.node.part.busy(), 3),
+                          "age": s.age, "life": round(self.lifespan(r)),
+                          "gen": s.info.get("generation"), "parents": s.info.get("parents", []),
+                          "ready": s.offer is not None}
+                      for r, s in self.seats.items()},
             "swell": round(sum((self.sc.swell(t, r) + 1) / 2 for r in ROLES) / 4, 3),
             "motion": dict(self.motion),
             "rate": round(self.rate, 3), "life_range": list(LIFE_BARS), "breeder": self.breeder,
@@ -474,9 +485,8 @@ class Group:
         }
 
     def status(self) -> str:
-        on = sum(1 for r in ROLES if self.entered[r] is not None)
         return (f"{self.style_name}  chord {self.sc.name()} of {self._tuning()['mode']} on {self.sc.root:.0f} Hz  "
-                f"playing {on}/4  swaps {len(self.swaps)}")
+                f"playing {len(self._in())}/4  swaps {len(self.swaps)}")
 
 
 class Spec(types.SimpleNamespace):

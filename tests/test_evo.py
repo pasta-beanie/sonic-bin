@@ -82,9 +82,9 @@ class TestGenomes(unittest.TestCase):
         render(inst, 2.0, capture_pre=False)
         grp = inst.ctx.state.group
         self.assertEqual(grp.style_name, "ambient")
-        self.assertEqual(set(grp.entered.values()), {0})                          # all in, no opening build
-        self.assertAlmostEqual(grp.nodes["pad"].part.gain, db(world.gains_db["pad"]))
-        self.assertEqual(grp.nodes["texture"].part.world.ceiling, world.ceiling)
+        self.assertEqual({s.entered for s in grp.seats.values()}, {0})                          # all in, no opening build
+        self.assertAlmostEqual(grp.seats["pad"].node.part.gain, db(world.gains_db["pad"]))
+        self.assertEqual(grp.seats["texture"].node.part.world.ceiling, world.ceiling)
         self.assertEqual(list(grp.spec.styles), ["ambient"])                     # only its world's washes are made
 
     def test_the_judge_hears_configs_world_overrides_as_live_does(self):
@@ -95,7 +95,7 @@ class TestGenomes(unittest.TestCase):
         inst = audition.instance(founders()[0], cfg=cfg)
         render(inst, 1.0, capture_pre=False)
         grp = inst.ctx.state.group
-        self.assertAlmostEqual(grp.nodes["pad"].part.gain, db(-5.0 - 2.0))
+        self.assertAlmostEqual(grp.seats["pad"].node.part.gain, db(-5.0 - 2.0))
         self.assertEqual(grp.style.bright, 0.3)
         self.assertNotEqual(REGISTRY["ambient"].bright, 0.3)
 
