@@ -83,6 +83,7 @@ class WebBridge:
         self._gone_at = None          # ... and when the last one left (None while one is open)
         self.notes_root = cfg.get("notes_root")   # where the notes are kept (None: the population, evo/view.home())
         self.verdicts = None          # evo/verdicts.Verdicts, set by the app; None: built from notes_root on first use
+        self.on_reaction = None       # the app's react(kind, id, role, **extra): each verdict's moment is kept
 
     # --- the server ----------------------------------------------------------------------
     def start(self) -> None:
@@ -161,6 +162,10 @@ class WebBridge:
                     return self._json({"error": str(ex)}, 500)
                 log.info("habitat: verdict on %s (%s)", d["id"], "kicked out" if d["kicked"]
                          else f"{d['vote']:+d}" + (" with a note" if d["note"] else ""))
+                if bridge.on_reaction is not None:
+                    kind = "kick" if d["kicked"] else ("vote" if d["vote"] else "note")
+                    bridge.on_reaction(kind, d["id"], role, vote=d["vote"] or None, text=text or None,
+                                       note_t=(d["note"] or {}).get("t"))
                 return self._json(d)
 
             def _json(self, obj, code: int = 200):

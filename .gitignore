@@ -8,6 +8,7 @@ renders/
 media/liked-songs/
 ears/sessions/
 ears/compare/
+ears/moments/
 # evolution runtime state (founders are tracked; bookmarks can be committed on purpose)
 evo/genomes/
 evo/archive/

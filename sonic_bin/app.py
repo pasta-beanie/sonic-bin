@@ -198,6 +198,11 @@ class Session:
         except Exception:
             log.exception("Ears live tap unavailable")
             self.ears = None
+        self.moments = None             # the sound around each of Ben's reactions (ears/moments.py)
+        if self.ears is not None:
+            from .ears.moments import Moments
+            self.moments = Moments(self.ears.ring, self.engine.sr, playing=self.console.playing,
+                                   world=lambda: self.console.world() or "")
 
     def _start_td(self):
         """Phase 7: /td/... from TouchDesigner on port 7001 -> coupling wires -> target shifts."""
@@ -293,6 +298,7 @@ class Session:
         from .web.bridge import WebBridge
         self.gui = WebBridge(self.cfg.get("web", {}))
         self.gui.verdicts = self.verdicts
+        self.gui.on_reaction = self.react
         self.gui.start()
         self.pump.listeners.append(self.gui.on_event)
         print(f"habitat: {self.gui.url}")
@@ -334,6 +340,7 @@ class Session:
                 self.verdicts.saved(four, world, w)
             log.info("nodes: saved %s (%d votes each for %s)", path, w if self.verdicts is not None else 0,
                      ", ".join(four.values()))
+            self.react("save", "", "", four=dict(four))
         elif op == "load":
             self.load_combo()
         elif op == "new" and self.nodes_evo is not None:          # the page's "new sound": all four at once
@@ -347,6 +354,14 @@ class Session:
         """L: the next saved combination (Console.queue_combo), from the next 4-bar line."""
         return self.console.queue_combo(newest, self.nodes_evo.lineage_info if self.nodes_evo is not None else None)
 
+    def react(self, kind: str, gid: str = "", role: str = "", **extra) -> None:
+        """One of Ben's reactions (a vote, note, kick-out, mute or save): its moment is kept (ears/moments.py)."""
+        if getattr(self, "moments", None) is not None:
+            try:
+                self.moments.mark(kind, gid, role, **extra)
+            except Exception:
+                log.exception("moments: could not mark %s", kind)
+
     def mute_role(self, role: str, on: bool):
         """The page's mute button on one voice: silences its layers until pressed again (not saved)."""
         from .nodes.group import SLOTS
@@ -354,6 +369,7 @@ class Session:
         for name in SLOTS[role]:
             self.engine.commands.push("mute", name, bool(on))
         log.info("nodes: %s %s", role, "muted" if on else "unmuted")
+        self.react("mute" if on else "unmute", (self.console.playing() or {}).get(role, ""), role)
         if self.nodes_evo is not None:
             self.nodes_evo.muted(role, on)          # timed for the breeder (nodes/mutetime.py)
 
@@ -498,6 +514,8 @@ class Session:
             self.nodes_evo.stop()
         if self.osc_in is not None:
             self.osc_in.stop()
+        if getattr(self, "moments", None) is not None:
+            self.moments.flush()                                # before the ring goes
         if getattr(self, "ears", None) is not None:
             self.ears.stop()
         if self.gui is not None:

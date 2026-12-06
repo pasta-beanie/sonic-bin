@@ -131,7 +131,7 @@ def _last_reviewed(root) -> float:
 
 
 def mark_reviewed(root) -> float:
-    t = time.time()
+    t = max([time.time()] + [float(d.get("t", 0)) for d in read(root)])   # a note's t is rounded up to the ms
     (Path(root) / REVIEWED).write_text(json.dumps({"t": t}))
     return t
 
@@ -140,8 +140,55 @@ def _when(t) -> str:
     return time.strftime("%d %b %H:%M", time.localtime(float(t or 0)))
 
 
-def report(root, new_only: bool = False) -> str:
-    """Every organism with notes or a kick: Ben's words, how Ears heard it, its votes, where it is."""
+def _moment_line(gid: str, t, folder) -> str:
+    """What Ears heard in the moment of a reaction (ears/moments.py), and who was playing."""
+    from ..ears import moments as M
+    p = M.find(gid, float(t or 0), folder) if t else None
+    if p is None:
+        return "  - heard then: no moment kept (from before 7 Dec, or sonic-bin ran without its Ears tap)"
+    try:
+        m, d = M.load(p), M.heard(p)
+    except Exception as ex:                       # a broken clip must not cost the report
+        return f"  - heard then: moment {p.name} could not be read ({ex})"
+    four = ", ".join(f"{r} {i}" for r, i in (m.get("playing") or {}).items())
+    return f"  - heard then (the {d.get('seconds', 0):.0f} s before; moment {p.name}): {M.describe(d)}; playing: {four}"
+
+
+def other_moments(since: float, folder=None) -> list:
+    """Reactions with no note (votes, mutes, saves) since `since`: what Ears heard in each."""
+    from ..ears import moments as M
+    lines = []
+    for p in M.all_moments(folder or M.DIR):
+        try:
+            m = M.load(p)
+        except (OSError, ValueError):
+            continue
+        rs = [r for r in m.get("reactions", []) if float(r.get("t", 0)) > since and r.get("kind") in ("vote", "mute", "unmute", "save")
+              and not r.get("text")]
+        if not rs:
+            continue
+        what = []
+        for r in rs:
+            if r["kind"] == "vote":
+                what.append(f"{'+' if r.get('vote', 0) > 0 else '−'}1 {r.get('role', '')} {r.get('id', '')}")
+            elif r["kind"] == "save":
+                what.append("saved the four")
+            else:
+                what.append(f"{r['kind']}d {r.get('role', '')} {r.get('id', '')}")
+        try:
+            d = M.describe(M.heard(p))
+        except Exception as ex:
+            d = f"could not be read ({ex})"
+        counted = {w: what.count(w) for w in what}            # dict keeps their order
+        said = "; ".join(w + (f" ×{n}" if n > 1 else "") for w, n in counted.items())
+        lines.append(f"- {_when(rs[0]['t'])} {said}  — heard then: {d} (moment {p.name})")
+    return lines
+
+
+def report(root, new_only: bool = False, moments=None) -> str:
+    """Every organism with notes or a kick: Ben's words, how Ears heard it, its votes, where it is;
+    under each note and kick, what Ears heard in that moment (ears/moments.py); then the reactions
+    with no note. moments: the moments folder (default ears/moments)."""
     from .population import history, read_json, score
     root = Path(root)
     since = _last_reviewed(root) if new_only else 0.0
@@ -156,7 +203,8 @@ def report(root, new_only: bool = False) -> str:
     head = f"# Habitat notes ({len(by_id)} organisms"
     head += f", new since {_when(since)})" if new_only and since else ")"
     lines = [head, ""]
-    if not by_id:
+    others = other_moments(since, moments)
+    if not by_id and not others:
         lines.append("No notes yet." if not new_only else "Nothing new since the last review.")
         return "\n".join(lines)
     n_good = sum(1 for ds in by_id.values() for d in ds if d.get("tone") == "good")
@@ -191,7 +239,10 @@ def report(root, new_only: bool = False) -> str:
             else:
                 lines.append(f"- {_when(d.get('t'))} KICKED OUT" + (f" ({ctx})" if ctx else "")
                              + (f": {d['why']}" if d.get("why") else ""))
+            lines.append(_moment_line(g, d.get("t"), moments))
         lines.append("")
+    if others:
+        lines += ["## Other reactions (no note)", *others, ""]
     return "\n".join(lines)
 
 
