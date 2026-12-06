@@ -19,6 +19,8 @@ class ShortNames(unittest.TestCase):
             "ES_Water, Wave, Ocean, Wave Swells - Epidemic Sound.mp3": "wave_swells",
             "ES_Water, Wave, Waves Crashing On Rocks - Epidemic Sound (1).mp3": "waves_crashing_on_rocks",
             "ES_Ambience, Room Tone, Corridor Room Tone (Multimono) - Epidemic Sound.mp3": "corridor_room_tone",
+            "Windows 95 Startup Sound Extended with PaulStretch [FsJdplLB1Bs].mp3": "windows_95_startup_sound",
+            "ice_cold_wind.mp3": "ice_cold_wind",          # the Pi's copies are named by their short names
             "ES_Communications, Misc, Alien Transmission From Space - Epidemic Sound.mp3": "alien_transmission_from_space",
         }
         for f, want in cases.items():

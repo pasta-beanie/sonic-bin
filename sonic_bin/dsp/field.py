@@ -58,7 +58,7 @@ def available() -> list[str]:
 
 def short(p: Path) -> str:
     """A recording's short name: lower case, a-z 0-9 and _, at most 32 characters (a genome's name gene)."""
-    stem = re.sub(r"\s*\([^)]*\)", "", p.stem)                   # "(1)", "(Multimono)": not part of the name
+    stem = re.sub(r"\s*(\([^)]*\)|\[[^\]]*\])", "", p.stem)     # "(1)", "(Multimono)", "[a video id]": not the name
     stem = re.sub(r"\s*-\s*epidemic sound\s*$", "", stem, flags=re.I)
     words = [w.strip().lower() for w in stem.split(",")]
     if words and words[0].startswith("es_"):                           # Epidemic Sound: category, then tags
@@ -67,8 +67,10 @@ def short(p: Path) -> str:
     else:
         words = [w for w in words if w and w != "ambience"]
         pick = words[0] if words else stem.lower()
-    name = re.sub(r"[^a-z0-9]+", "_", pick).strip("_")[:32].strip("_")
-    return name or "recording"
+    parts = [w for w in re.split(r"[^a-z0-9]+", pick) if w]
+    while len(parts) > 1 and len("_".join(parts)) > 32:              # too long: whole words off the end
+        parts.pop()
+    return "_".join(parts)[:32] or "recording"
 
 
 def _file(name: str) -> Path | None:
