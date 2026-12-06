@@ -1,6 +1,5 @@
-"""Variety in the Pi's population (6 Dec, Ben): a selection bonus for sounding unlike the living,
-and the worlds taking turns as the one offspring are judged in. Temporary folders only."""
-import tempfile
+"""Variety in the Pi's population (6 Dec, Ben): the worlds take turns as the one offspring are
+judged in. (A selection bonus for sounding unlike the living was trialled and left out: no effect.)"""
 import types
 import unittest
 from pathlib import Path
@@ -8,55 +7,6 @@ from unittest import mock
 
 from sonic_bin.evo import breeder
 from sonic_bin.evo.fitness import SCORING_VERSION
-from sonic_bin.evo.population import Population
-
-
-def heard(pop, gid, brightness_hz, lra_lu, value=0.8, world="ambient"):
-    """A living organism known only by its pre-listen (no genome on disk: no part crowding)."""
-    pop.lineage[gid] = {"parents": [], "roots": [gid], "fitness": [{
-        "kind": "prelisten", "value": value, "version": SCORING_VERSION, "world": world,
-        "descriptors": {"brightness_hz": brightness_hz, "lra_lu": lra_lu, "width": 0.3, "noisiness": 0.05,
-                        "spectral_change": 0.08, "lufs": -24.0}}]}
-    pop.state["living"].append(gid)
-
-
-class TestDifference(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.pop = Population(Path(self.tmp.name))
-        for i, hz in enumerate((150, 152, 155, 158)):        # four near-copies, dark and still
-            heard(self.pop, f"dark{i}", hz, 3.0)
-        heard(self.pop, "bright", 1800, 9.0)                  # one that sounds like nothing else
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def test_the_different_get_the_bigger_bonus(self):
-        p = self.pop
-        self.assertGreater(p.novelty("bright"), p.novelty("dark0"))
-        self.assertLess(p.novelty_bonus("dark0"), 1.1)                       # a near-copy: hardly any
-        self.assertAlmostEqual(p.novelty_bonus("bright"), 1 + p.NOVELTY_WEIGHT)   # far away: all of it
-        self.assertEqual(p.niche("dark0"), "dark still")
-        self.assertEqual(p.niche("bright"), "bright moving")
-
-    def test_selection_lifts_a_different_sound_over_an_equally_fit_copy(self):
-        p = self.pop
-        self.assertGreater(p.selection("bright"), p.selection("dark0"))
-        p.novelty_on = False
-        bonus_off = p.selection("bright") / p.selection("dark0")
-        p.novelty_on = True
-        self.assertGreater(p.selection("bright") / p.selection("dark0"), bonus_off)
-
-    def test_the_cull_keeps_the_different_one(self):
-        p = self.pop
-        p.pop_max = 4
-        p.cull(set())
-        self.assertIn("bright", p.state["living"])
-        self.assertEqual(len(p.state["living"]), 4)
-
-    def test_no_prelisten_no_bonus(self):
-        self.pop.lineage["new"] = {"parents": [], "fitness": []}
-        self.assertEqual(self.pop.novelty_bonus("new"), 1.0)
 
 
 class TestWorldTurns(unittest.TestCase):
