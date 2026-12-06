@@ -154,7 +154,7 @@ class WebBridge:
                         d = bridge.verdicts_now().kick(body.get("id"), role, world)
                         bridge.put(("nodes", "kick", role, d["id"]))     # the group lets it go at the next bar line
                     else:
-                        if isinstance(vote, bool) or vote not in (-1, 0, 1):
+                        if isinstance(vote, bool):                      # true == 1: not a vote
                             raise ValueError("a vote is +1, -1 or 0")
                         d = bridge.verdicts_now().judge(body.get("id"), vote, role, world, text)
                 except (ValueError, AttributeError, TypeError) as ex:
