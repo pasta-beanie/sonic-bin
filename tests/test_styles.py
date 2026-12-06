@@ -58,3 +58,27 @@ class Worlds(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FieldCeiling(unittest.TestCase):
+    def test_the_ambient_world_keeps_a_field_bed_under_its_ceiling(self):
+        """6 Dec night: a field bed up to 3.5 kHz was what kept a texture bright after the ceiling;
+        in the ambient world it stays under 1.2 kHz (its bottom moves down if it must)."""
+        from types import SimpleNamespace
+        from sonic_bin.evo import genome as G
+        from sonic_bin.evo.organism import TexturePart
+        from sonic_bin.config import ROOT
+        g = G.validate(G.load(ROOT / "evo" / "founders" / "frost.toml"))[0]
+        g["texture"].update(field="suburban", field_level=0.2, field_band=[1500.0, 4000.0])
+        bands = []
+        p = SimpleNamespace(sr=48000, now=0, field=lambda layer, name, amp, band, attack_ms, level: bands.append(band))
+        sc = SimpleNamespace(knob=lambda t, role: 1.0)
+        part = TexturePart(g)
+        part.ceiling = dict(get("ambient").ceiling)
+        part.begin(p, sc, 4.0)
+        lo, hi = bands[-1]
+        self.assertLessEqual(hi, 1200.0)
+        self.assertLess(lo, hi)
+        part.ceiling = {}                                                  # a world without one: the old top
+        part.begin(p, sc, 4.0)
+        self.assertEqual(bands[-1], (1500.0, 3500.0))

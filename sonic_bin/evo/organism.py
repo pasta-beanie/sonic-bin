@@ -136,7 +136,7 @@ class Part:
         self.layers = tuple(layer_names or LAYERS[self.role])
         self.gain = 1.0                         # the world's level for this part
         self.bright_add = 0.0                   # the world's brightness offset (the pad)
-        self.ceiling: dict = {}                 # the world's ceiling (Style.ceiling): texture_hz, accent_hz, shimmer
+        self.ceiling: dict = {}                 # the world's ceiling (Style.ceiling): texture_hz, accent_hz, shimmer, field_hz
         self.held: list = []
 
     def level(self, p, sc) -> float:
@@ -301,8 +301,10 @@ class TexturePart(Part):
         d = self.g
         self.held = []
         if d["field"] and d["field_level"] > 0:
+            top = min(FIELD_TOP_HZ, self.ceiling.get("field_hz", FIELD_TOP_HZ))    # the world's ceiling for the bed
             lo, hi = d["field_band"]
-            self.held = [p.field(self.layers[1], d["field"], amp=d["field_level"] * CALIBRATE["field"], band=(lo, min(hi, FIELD_TOP_HZ)),
+            lo = min(lo, top / 2)
+            self.held = [p.field(self.layers[1], d["field"], amp=d["field_level"] * CALIBRATE["field"], band=(lo, min(hi, top)),
                                  attack_ms=max(fade_s, 6.0) * 1000.0, level=self.level(p, sc))]
         self.cloud_at = p.now / p.sr - self.g["cloud_s"] * self.g["gap"] * 0.6      # the first cloud soon
 
