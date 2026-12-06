@@ -48,7 +48,7 @@
   @keyframes blink { 50% { opacity: 0; } }
   .tag { color: var(--text-3); white-space: nowrap; }
   .grow { flex: 1; }
-  .state { color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .state { color: var(--text-2); font-variant-numeric: tabular-nums; min-width: 0; }
   .state .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text); margin-right: 8px; vertical-align: 1px; }
   .state.off .dot { background: transparent; border: 1px solid var(--text-3); }
   .seg { display: inline-flex; border: 1px solid var(--line-2); }
@@ -76,7 +76,8 @@
 
   /* the ecosystem field */
   .field svg { display: block; width: 100%; height: clamp(340px, 56vh, 760px); }
-  body.pro .field svg { height: clamp(420px, 62vh, 820px); }
+  body.pro .field { display: flex; flex-direction: column; }
+  body.pro .field svg { flex: 1 1 auto; height: auto; min-height: 420px; }
   .eco-label { fill: var(--text-3); font: 400 11px var(--mono); letter-spacing: .02em; }
   .eco-chord { fill: var(--text); font: 600 17px var(--mono); }
   .eco-mode { fill: var(--text-2); font: 400 10.5px var(--mono); }
@@ -123,6 +124,35 @@
   .vote-grp .who { color: var(--text-2); min-width: 8ch; }
   .keys-line { text-align: center; color: var(--text-3); margin-top: 14px; }
 
+  /* ---------- pro: the side column ---------- */
+  body.pro .grid { grid-template-columns: minmax(0, 1fr) 360px; align-items: stretch; }
+  .side { align-content: start; }
+  .side { display: grid; gap: 22px; }
+  .side .panel-head { border-bottom: 0; padding-bottom: 2px; }
+  .pbody { padding: 8px 16px 16px; display: grid; gap: 10px; }
+  .worlds { display: grid; gap: 8px; }
+  .wbtn {
+    display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 9px 12px;
+    background: transparent; border: 1px solid var(--line); cursor: pointer; color: var(--text-2);
+  }
+  .wbtn:hover:not(:disabled) { border-color: var(--text-3); color: var(--text); }
+  .wbtn .room { color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .wbtn[aria-current="true"] { border-color: var(--text); color: var(--text); background: #121212; }
+  .wbtn.next { border-style: dashed; border-color: var(--text-3); color: var(--text); }
+  .wbtn:disabled { opacity: .35; cursor: default; }
+  .hint { color: var(--text-3); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .k { color: inherit; opacity: .7; }
+  .kv { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; color: var(--text-2); }
+  .kv > :first-child { color: var(--text); }
+  .kv .v { color: var(--text-3); text-align: right; font-variant-numeric: tabular-nums; }
+  .btn.dashed { border-style: dashed; }
+  .spark { color: var(--text-3); letter-spacing: -.05em; white-space: pre; }
+  .stepper { display: inline-flex; align-items: center; gap: 8px; }
+  .stepper output { min-width: 7ch; text-align: center; font-variant-numeric: tabular-nums; }
+  .toggle { justify-content: flex-start; width: 100%; }
+  @media (max-width: 1000px) { body.pro .grid { grid-template-columns: 1fr; } }
+
   /* the two modes: one page */
   body:not(.pro) .pro-only { display: none !important; }
   body.pro .simple-only { display: none !important; }
@@ -145,8 +175,7 @@
     <span class="brand">sonic-bin<span class="path">~/habitat</span><span class="cursor" aria-hidden="true">_</span></span>
     <span class="tag">four organisms · one key · one room</span>
     <span class="grow"></span>
-    <span class="state pro-only" id="proLine"></span>
-    <span class="state" id="playState" aria-live="polite"><span class="dot"></span><span id="playWord">stopped</span></span>
+    <span class="state" id="playState" aria-live="polite"><span class="dot"></span><span id="playWord">stopped</span><span class="pro-only" id="proLine"></span></span>
     <span class="seg" role="group" aria-label="View">
       <button id="modeSimple" aria-pressed="true">simple</button>
       <button id="modePro" aria-pressed="false" aria-keyshortcuts="D">pro</button>
@@ -211,17 +240,69 @@
         </g>
       </svg>
     </section>
+
+    <!-- PRO: the side column -->
+    <aside class="side pro-only" aria-label="Controls">
+      <section class="panel" aria-labelledby="hWorld">
+        <div class="panel-head"><span><span class="b" id="hWorld">[ world ]</span> Y moves on at the next bar line</span></div>
+        <div class="pbody">
+          <div class="worlds" id="worldList"></div>
+          <span class="hint">pick a world, or press Y</span>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="hPlayer">
+        <div class="panel-head"><span class="b" id="hPlayer">[ player ]</span></div>
+        <div class="pbody">
+          <div class="grid2">
+            <button class="btn primary play-btn" aria-keyshortcuts="Space"><span class="ico-play"></span><span class="play-txt">play</span> <span class="k">space</span></button>
+            <button class="btn" id="nextBtn" aria-keyshortcuts="Y">next world <span class="k">Y</span></button>
+            <button class="btn" id="saveBtn" aria-keyshortcuts="S" title="Save these four: each gets two votes">save four <span class="k">S</span></button>
+            <button class="btn" id="loadBtn" aria-keyshortcuts="L" title="Play a saved combination; again for older ones">load <span class="k">L</span></button>
+          </div>
+          <div class="kv" style="margin-top:6px"><label for="evoRate">change</label><span class="v" id="evoLife">–</span></div>
+          <input id="evoRate" type="range" min="0" max="1" step="0.05" value="0.5" title="How long each organism lives before a newcomer takes its place">
+          <div class="kv"><label for="volume2">volume</label><span class="v"><span class="vol-val">100%</span> · turns down only</span></div>
+          <input id="volume2" class="vol-in" type="range" min="0" max="1" step="0.01" value="1" title="Master volume, before the limiter (it can only turn sonic-bin down)">
+          <button class="btn dashed" id="panicBtn" aria-keyshortcuts="P" title="Fade everything to silence now">silence <span class="k">P</span></button>
+          <span class="hint" id="comboLine"></span>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="hWeather">
+        <div class="panel-head"><span class="b" id="hWeather">[ weather ]</span></div>
+        <div class="pbody">
+          <div class="kv"><span>swell</span><span class="spark" id="swellSpark" aria-hidden="true"></span><span class="v" id="swellRange">–</span></div>
+          <div class="kv"><span>chord drift</span><span class="v" id="chordDrift">–</span></div>
+          <div class="kv"><span>room · echo</span><span class="v" id="roomEcho">–</span></div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="hTd">
+        <div class="panel-head"><span class="b" id="hTd">[ touchdesigner ]</span></div>
+        <div class="pbody">
+          <button class="btn toggle" id="tdBtn" aria-pressed="false" aria-keyshortcuts="C"><span id="tdTxt">○ loop off</span> <span class="k">C</span></button>
+          <div class="kv"><span id="cplLabel">coupling</span>
+            <span class="stepper" role="group" aria-labelledby="cplLabel">
+              <button class="btn sq" id="tdDown" aria-label="less coupling" aria-keyshortcuts="[">[</button>
+              <output id="cplVal" aria-live="polite">–</output>
+              <button class="btn sq" id="tdUp" aria-label="more coupling" aria-keyshortcuts="]">]</button>
+            </span>
+          </div>
+        </div>
+      </section>
+    </aside>
   </main>
 
   <!-- SIMPLE: play/stop, world, volume, one row of votes -->
   <section class="simple-ctl simple-only" aria-label="Player">
     <div class="row2">
-      <button class="btn primary" id="playBtn" aria-keyshortcuts="Space"><span id="playIco" class="ico-play"></span><span id="playTxt">play</span></button>
+      <button class="btn primary play-btn" aria-keyshortcuts="Space"><span class="ico-play"></span><span class="play-txt">play</span></button>
       <button class="btn" id="worldBtn" aria-keyshortcuts="Y" title="Next world, from the next bar line (Y)"><span id="worldTxt">–</span></button>
     </div>
     <div class="vol">
-      <label for="volume">volume · <span id="volVal">100%</span></label>
-      <input id="volume" type="range" min="0" max="1" step="0.01" value="1" title="Master volume, before the limiter (it can only turn sonic-bin down)">
+      <label for="volume">volume · <span class="vol-val">100%</span></label>
+      <input id="volume" class="vol-in" type="range" min="0" max="1" step="0.01" value="1" title="Master volume, before the limiter (it can only turn sonic-bin down)">
     </div>
     <div class="votes" id="votes" role="group" aria-label="Votes: less or more like this"></div>
   </section>
@@ -282,6 +363,7 @@ function demoCmd(cmd, extra) {
   const d = demo;
   if (cmd === "play_toggle") d.playing = !d.playing;
   else if (cmd === "panic") d.playing = false;
+  else if (cmd === "style" && extra.world) d.nextStyle = extra.world === STYLES[d.styleIdx] ? null : extra.world;
   else if (cmd === "style") d.nextStyle = STYLES[(STYLES.indexOf(d.nextStyle || STYLES[d.styleIdx]) + 1) % STYLES.length];
   else if (cmd === "save") { d.saves++; d.loadIdx = 0; }
   else if (cmd === "load") { if (d.saves) { d.combo = `${STYLES[d.styleIdx]}/save-${d.saves - d.loadIdx}`; d.loadIdx = (d.loadIdx + 1) % d.saves; } }
@@ -317,6 +399,9 @@ function demoSnap() {
       breeder: true, breeder_note: "pi · synced 2 min ago · 3 of 4 votes counted", breeder_warn: false,
       swaps: d.swaps, n_swaps: d.swaps.length, combo: d.combo, pending: null,
       chords: [[d.chordAt, d.ci]],
+      about: ["warm and wide", "vast and slow", "close and earthy", "low and heavy"][d.styleIdx] + ": a stand-in",
+      weather: { swell_s: [150, 330], depth: 0.6, chord_s: [30, 70] },
+      rooms: { ambient: 9, deep_space: 14, organic_rain: 6, dark_void: 12 },
       space: { reverb_s: [9, 14, 6, 12][d.styleIdx], delay_s: [0.32, 0.48], to_reverb: 0.35 },
       motion: { picture: 0.52, weight: d.tdOn ? d.coupling : 0, activity: d.tdOn ? 1.06 : 1.0 },
     },
@@ -357,6 +442,7 @@ function setMode(pro) {
   $("modeSimple").setAttribute("aria-pressed", String(!pro));
   $("modePro").setAttribute("aria-pressed", String(pro));
   try { localStorage.setItem("sonicbin.habitat.mode", pro ? "pro" : "simple"); } catch (e) {}
+  if (typeof renderPro === "function" && view) render();
 }
 $("modeSimple").onclick = () => setMode(false);
 $("modePro").onclick = () => setMode(true);
@@ -397,10 +483,13 @@ function render() {
   $("playState").classList.toggle("off", !playing);
   setText($("playWord"), !live ? "waiting" : playing ? "playing" : "stopped");
   // lost stream: nothing to command, so the controls rest until sonic-bin is back
-  for (const b of document.querySelectorAll(".simple-ctl button, .simple-ctl input")) b.disabled = !live || (!view && b.id !== "playBtn");
-  $("playIco").className = playing ? "ico-stop" : "ico-play";
-  setText($("playTxt"), playing ? "stop" : "play");
-  $("playBtn").setAttribute("aria-label", playing ? "stop (space)" : "play (space)");
+  for (const b of document.querySelectorAll(".simple-ctl button, .simple-ctl input, .side button, .side input"))
+    b.disabled = !live || (!view && !b.classList.contains("play-btn") && b.id !== "panicBtn");
+  for (const b of document.querySelectorAll(".play-btn")) {
+    b.querySelector("span").className = playing ? "ico-stop" : "ico-play";
+    setText(b.querySelector(".play-txt"), playing ? "stop" : "play");
+    b.setAttribute("aria-label", playing ? "stop (space)" : "play (space)");
+  }
 
   const warns = ((snap && snap.warn) || []).concat(view && view.breeder_warn ? [view.breeder_note] : []);
   let msg = warns.join(" · ");
@@ -408,28 +497,95 @@ function render() {
   else if (snap && !view) msg = "waiting for the first bar…";
   const n = $("notice"); setText(n, msg); n.classList.toggle("on", !!msg);
 
-  if (snap && typeof snap.volume === "number" && now() - volTouched > 2) {
-    volEl.value = snap.volume; volEl.style.setProperty("--p", (100 * snap.volume) + "%");
-    setText($("volVal"), Math.round(100 * snap.volume) + "%");
-  }
+  if (snap && typeof snap.volume === "number" && now() - volTouched > 2) showVolume(snap.volume);
   if (!view) return;
   const st = view.style, nx = view.next_style;
   setText($("worldName"), st);
-  setText($("worldAbout"), view.about || ABOUT[st] || "");
+  setText($("worldAbout"), (view.about || "").split(":")[0] || ABOUT[st] || "");
   setText($("worldTxt"), nx ? `${st} → ${nx}` : `${st} →`);
   setText($("coreChord"), view.chord[1]);
   setText($("coreMode"), view.chord[2]);
-  setText($("proLine"), `bar ${view.bar} · ${mmss(view.t)}   ${view.breeder_note || ""}`);
+  setText($("proLine"), ` · bar ${view.bar} · ${mmss(view.t)}` + (view.breeder_note ? ` · ${view.breeder_note}` : ""));
+  renderPro();
 }
 
-const volEl = $("volume"); let volTouched = -9;
-volEl.oninput = () => {
-  volTouched = now(); volEl.style.setProperty("--p", (100 * volEl.value) + "%");
-  setText($("volVal"), Math.round(100 * volEl.value) + "%");
-  post("volume", { value: +volEl.value });
+/* ---------------- pro: world, player, weather, touchdesigner ---------------- */
+const ROOM = { ambient: 9, deep_space: 14, organic_rain: 6, dark_void: 12 };      // if sonic-bin doesn't say
+const SPARK = "▁▂▃▄▅▆▇█", swellHist = []; let swellAt = -99;
+function lifeMin(rt) { const [slow, fast] = view.life_range || [700, 22]; return slow * Math.pow(fast / slow, rt) * (view.steps || 4) * STEP_S / 60; }
+function lifeText(rt) { const m = lifeMin(rt); return m < 2.5 ? "~" + Math.round(m * 6) * 10 + " s" : "~" + Math.round(m) + " min"; }
+function roomOf(w) { const r = (view.rooms || {})[w] ?? ROOM[w]; return r === undefined ? "" : `${Math.round(r)} s room`; }
+
+const worldBtns = {};
+function renderPro() {
+  if (!document.body.classList.contains("pro") || !view) return;
+  // [ world ]: the four, the one playing, the one queued
+  const list = $("worldList"), names = view.styles || [];
+  if (list._k !== names.join()) {
+    list._k = names.join(); list.textContent = "";
+    for (const w of names) {
+      const b = document.createElement("button");
+      b.className = "wbtn"; b.innerHTML = `<span class="nm"></span><span class="room"></span>`;
+      b.onclick = () => post("style", { world: w });
+      list.appendChild(b); worldBtns[w] = b;
+    }
+  }
+  for (const w of names) {
+    const b = worldBtns[w], cur = w === view.style, nx = w === view.next_style;
+    b.setAttribute("aria-current", String(cur)); b.classList.toggle("next", nx);
+    setText(b.querySelector(".nm"), (cur ? "◉ " : "○ ") + w);
+    setText(b.querySelector(".room"), (nx ? "next · " : "") + roomOf(w));
+    b.setAttribute("aria-label", `${w}, ${roomOf(w)}` + (cur ? ", playing now" : nx ? ", comes in at the next bar line" : ", play from the next bar line"));
+  }
+  // [ player ]
+  const rateEl = $("evoRate");
+  if (now() - rateTouched > 2) rateEl.value = view.rate;
+  rateEl.disabled = rateEl.disabled || !view.breeder;
+  rateEl.style.setProperty("--p", (100 * rateEl.value) + "%");
+  setText($("evoLife"), view.breeder ? "each lives " + lifeText(+rateEl.value) : "off");
+  setText($("comboLine"), view.pending ? `loading ${view.pending} on the next bar` : view.combo ? `playing save ${view.combo}` : "");
+  // [ weather ]
+  const wx = view.weather || {}, sp = view.space || {};
+  const t = now();
+  if (t - swellAt > 5 || !swellHist.length) { swellAt = t; swellHist.push(view.swell ?? 0.5); if (swellHist.length > 14) swellHist.shift(); }
+  setText($("swellSpark"), swellHist.map(v => SPARK[Math.max(0, Math.min(7, Math.round(v * 7)))]).join(""));
+  setText($("swellRange"), wx.swell_s ? `${(wx.swell_s[0] / 60).toFixed(1)}–${(wx.swell_s[1] / 60).toFixed(1)} min` : `${Math.round(100 * (view.swell ?? 0))}%`);
+  setText($("chordDrift"), wx.chord_s ? `every ${Math.round(wx.chord_s[0])}–${Math.round(wx.chord_s[1])} s` : `next in ~${Math.round(view.next_chord_s || 0)} s`);
+  setText($("roomEcho"), `${sp.reverb_s ? Math.round(sp.reverb_s) + " s room" : "–"} · ${(sp.delay_s || []).map(x => (+x).toFixed(2)).join(" / ") || "–"} s`);
+  // [ touchdesigner ]
+  const td = snap.td;
+  $("tdBtn").disabled = $("tdBtn").disabled || !td;
+  $("tdBtn").setAttribute("aria-pressed", String(!!(td && td.on)));
+  setText($("tdTxt"), !td ? "○ not available" : td.on ? "◉ loop on" : "○ loop off");
+  $("tdDown").disabled = $("tdUp").disabled = !td || !(DEMO || connected);
+  setText($("cplVal"), td ? (+td.coupling).toFixed(2) : "–");
+}
+
+let volTouched = -9;
+function showVolume(v) {
+  for (const el of document.querySelectorAll(".vol-in")) { if (el !== document.activeElement) el.value = v; el.style.setProperty("--p", (100 * v) + "%"); }
+  for (const el of document.querySelectorAll(".vol-val")) setText(el, Math.round(100 * v) + "%");
+}
+for (const el of document.querySelectorAll(".vol-in")) el.oninput = () => {
+  volTouched = now(); showVolume(+el.value); post("volume", { value: +el.value });
 };
-$("playBtn").onclick = () => post("play_toggle");
+for (const b of document.querySelectorAll(".play-btn")) b.onclick = () => post("play_toggle");
 $("worldBtn").onclick = () => post("style");
+$("nextBtn").onclick = () => post("style");
+$("saveBtn").onclick = () => saveFour();
+$("loadBtn").onclick = () => post("load");
+$("panicBtn").onclick = () => post("panic");
+$("tdBtn").onclick = () => post("td_toggle");
+$("tdUp").onclick = () => post("td_up");
+$("tdDown").onclick = () => post("td_down");
+function saveFour() { post("save"); say("saved these four"); }
+const rateEl = $("evoRate"); let rateTouched = -9, rateTimer = null;
+rateEl.oninput = () => {
+  rateTouched = now(); rateEl.style.setProperty("--p", (100 * rateEl.value) + "%");
+  if (view) setText($("evoLife"), "each lives " + lifeText(+rateEl.value));
+  if (!rateTimer) rateTimer = setTimeout(() => { rateTimer = null; post("evo_rate", { value: +rateEl.value }); }, 150);
+};
+rateEl.onchange = () => { rateTouched = now(); post("evo_rate", { value: +rateEl.value }); };
 
 addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -447,7 +603,7 @@ addEventListener("keydown", e => {
   else if (k === "]") post("td_up");
   else if (k === "p" || k === "P") post("panic");
   else if (k === "y" || k === "Y") post("style");
-  else if (k === "s" || k === "S") { post("save"); say("saved these four"); }
+  else if (k === "s" || k === "S") saveFour();
   else if (k === "l" || k === "L") post("load");
 });
 addEventListener("pointerup", e => { const b = e.target.closest && e.target.closest("button"); if (b && !b.matches(":focus-visible")) b.blur(); });

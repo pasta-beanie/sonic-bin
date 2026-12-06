@@ -352,6 +352,12 @@ class Group:
             self.next_style = None
         return self.next_style or self.style_name
 
+    def ask_style(self, name: str) -> str:
+        """A world by name (the page's list), from the next bar line, as Y does; an unknown name changes nothing."""
+        if name in self.spec.styles:
+            self.next_style = None if name == self.style_name else name
+        return self.next_style or self.style_name
+
     def _set_style(self, name: str) -> None:
         """Another world from this bar line: levels, weather, room, mode, bed. The organisms stay."""
         p = self.p
@@ -461,6 +467,8 @@ class Group:
             "rate": round(self.rate, 3), "life_range": list(LIFE_BARS), "breeder": self.breeder,
             "breeder_note": self.breeder_note, "breeder_warn": self.breeder_warn,
             "style": self.style_name, "styles": list(self.spec.order), "next_style": self.next_style,
+            "about": self.style.about, "weather": self.style.weather.genome(),
+            "rooms": {n: s.space.depth.get("reverb_seconds") for n, s in self.spec.styles.items()},
             "combo": self.combo, "pending": self.pending.name if self.pending else None,
             "chord": [self.sc.degree, self.sc.name(), self._tuning()["mode"]],
             "root_hz": round(self.sc.root, 2),
