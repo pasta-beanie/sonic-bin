@@ -6,6 +6,12 @@ Ben found its bright top "annoying to listen to"); in its place a Paulstretched 
 voice on the drone's root, fifth and octave, an octave up, 90-1500 Hz (dsp/paulstretch.py), each
 tone swaying slowly (0.3-1.5 times a second), centred and a little wide.
 
+The wash 3.8 dB down (6 Dec, Ben at 23:30: "drone is a bit too loud, I want a low pass on it"): the loud
+tones he heard (the drone's root, fifth and octave an octave up, 147-294 Hz) were this wash, not the drone
+(a render without the wash loses them, one without the drone keeps them); a low-pass on the drone changed
+nothing. Level 0.34 -> 0.22: the midrange 13 % -> 9 % of the energy. renders/night/c2_w_oct0.wav keeps
+the alternative (the wash an octave down) for Ben's ear.
+
 The ceiling (6 Dec, after the live session: "way too high pitched", five times about the texture): a
 cloud's highest grain stays under 800 Hz and an accent's note under 1 kHz, whatever the key (their pitch
 follows the root, so the same organism was lovely on 37 Hz and unlistenable on 65 Hz); shimmer at most
@@ -29,7 +35,7 @@ STYLE = Style(
     gains_db={"drone": 0.0, "pad": -60.0, "texture": 2.0, "accents": -2.0},
     weather=Weather(swell_s=(150.0, 330.0), depth=0.6, chord_s=(30.0, 70.0)),
     space=Space(room(reverb_s=9.0, delay=(0.32, 0.48), feedback=0.5, to_reverb=0.5, hpf=220.0, wet=0.6)),
-    stretch=({"with": "pad", "source": "pad", "octave": 1, "level": 0.34, "factor": 12, "window_s": 0.8, "spread": 0.15,
+    stretch=({"with": "pad", "source": "pad", "octave": 1, "level": 0.22, "factor": 12, "window_s": 0.8, "spread": 0.15,
               "band": (90.0, 1500.0)},),
     bell={"attack_ms": 200.0, "top_hz": 3000.0, "db": -18.0},
     ceiling={"texture_hz": 800.0, "accent_hz": 1000.0, "shimmer": 0.3},
