@@ -127,18 +127,11 @@ class Soundscape:
         return db(SWELL_DB * self.weather["depth"] * self.swell(t_s, part))
 
 
-# smooth swaps (6 Dec goal loop): a newcomer starts at the level of the one it replaces and drifts to its own
-MATCH_MAX_DB = 6.0           # at most this far from its own level (a much quieter or louder newcomer still changes the mix)
-MATCH_S = 60.0               # then it drifts to its own bred level over this long, so the change is slow, not a drop
-
-
 class Part:
     """One component of one organism, played on the shared Soundscape. The group tells it the world
     it plays in (world: styles/base.PartWorld, its level, brightness, ceiling, throb and bell) and
     may swap it for another's."""
     role = ""
-    match_db = 0.0              # a newcomer's start offset from its own level (Part.match), fading out over MATCH_S
-    match_from = 0              # the sample the offset starts fading from
 
     def __init__(self, g: dict, layer_names=None):
         self.g = g[self.role]
@@ -153,28 +146,7 @@ class Part:
         return self.world.gain
 
     def level(self, p, sc) -> float:
-        return self.gain * sc.knob(p.now / p.sr, self.role) * self.matched(p)
-
-    def matched(self, p) -> float:
-        """The level factor from a smooth swap: the start offset, fading out over MATCH_S (1 = as bred)."""
-        if not self.match_db:
-            return 1.0
-        done = min(1.0, max(0.0, (p.now - self.match_from) / (MATCH_S * p.sr)))
-        if done >= 1.0:
-            self.match_db = 0.0
-            return 1.0
-        return db(self.match_db * (1.0 - done))
-
-    def match(self, p, old: "Part") -> float:
-        """Start at the level of the part this one replaces (the bred levels compared, the old one's own
-        offset included), within MATCH_MAX_DB. Returns the offset in dB."""
-        mine, theirs = float(self.g.get("level", 0.0)), float(old.g.get("level", 0.0)) * old.matched(p)
-        if mine <= 0 or theirs <= 0:
-            return 0.0
-        off = 20.0 * math.log10(theirs / mine)
-        self.match_db = max(-MATCH_MAX_DB, min(MATCH_MAX_DB, off))
-        self.match_from = p.now
-        return self.match_db
+        return self.gain * sc.knob(p.now / p.sr, self.role)
 
     def begin(self, p, sc, fade_s: float) -> None:
         pass
