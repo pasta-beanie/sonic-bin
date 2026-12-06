@@ -1,9 +1,14 @@
 # Parked
 
-Ideas that wouldn't make the sound better right now (CLAUDE.md, "Rules for this phase"). Each gets a line: what, why it's parked, date. Nothing here gets built this phase.
+Ideas set aside, each with a line: what, why it's parked, date. Struck-through lines were unparked, with when and why.
 
-- **Work on the Pi nursery, the cyber ecosystem UI, live performance features, new TouchDesigner outputs:** paused for the whole phase (5 Dec 2026). The ambient cutover on the Pi was finished first (README, "The Pi nursery"), and the Pi keeps breeding (Ben's call).
-- **Polyrhythm / pendulum mode** (`docs/plan-polyrhythm.md`): a new mode, not a better sound for the clip (5 Dec 2026).
+The 60-second ambient clip phase finished on 5 Dec 2026, and with it the rule that parked anything that wouldn't make the clip sound better. The sound notes below (from that phase's goal loops) stay as notes for anyone tuning the ambient world again: they are not blocked, just not started.
+
+- ~~**Work on the Pi nursery, the cyber ecosystem UI, live performance features, new TouchDesigner outputs:** paused for the clip phase (5 Dec 2026).~~ **Unparked 6 Dec 2026: the clip phase is over and all four are open again (CLAUDE.md). The Pi keeps breeding throughout.**
+- ~~**Polyrhythm / pendulum mode** (`docs/plan-polyrhythm.md`): a new mode, not a better sound for the clip (5 Dec 2026).~~ **Unparked 6 Dec 2026 with the clip phase's end; it waits in IDEAS (48) as planned, not built.**
+
+## Sound notes from the clip phase
+
 - ~~**Critic note (goal loop, 5 Dec)**~~ (resolved by iter08: the rumble's left and right differ, 0.4, while the drone's tones stay mono): the profile's low_correlation range (0.02-0.82) rewards a smeared, partly out-of-phase bass. Ours is mono (0.99) on purpose, so that gap (+0.21 on every seed) is left open; the critic is frozen for the loop.
 - ~~**max_jump_db (goal loop, 5 Dec)**~~ (mostly closed by iter08: the jumps were in the tracks' noise-like low end): ours 1.1-3.5 dB, the liked tracks 4.2-7.8. Two attempts (the ambient world's accents +3 dB, then +5 dB) moved it by 0.2 dB at most, so the bells aren't where the tracks' level jumps come from. Parked; next idea, if any: find which events in the liked tracks make those jumps (Ears onsets on the reference windows) before changing anything.
 - ~~**The forest bed's steady 4.5-7 kHz insects (goal loop iter04, 5 Dec)**~~: unparked. Ben preferred the clip without them by ear (iter04b), so it was built as iter06 (listening log).
