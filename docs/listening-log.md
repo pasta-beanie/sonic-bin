@@ -351,3 +351,24 @@ The hypothesis holds only in part: the limiter works little even at -15 (at most
 **Ears:** the bells now sit +6, +7 and +4 dB over the mix, faint lines on the spectrogram; the rest measures the same (-16.2 LUFS, brightness 258 Hz, calm).
 **Tests:** none run: a number in the world file (test_styles and the snapshots don't cover the ambient bell's level).
 **Clip:** `renders/styles/ambient_iter19_seed3.wav` (= the iter19a Ben heard, bit-identical).
+
+## 5 Dec 2026, 23:23-23:57: live listening session with Ben (nodes, ambient world, Pi's population)
+
+Ears listened live in 45 s chunks (`ears/sessions/*_live_01` to `_live_39`, plus `_blind_01`): 30 min, 73 organism swaps (one every ~25 s), 38 chord changes, 0 dropouts. Ben's verdict: "overall way too high pitched ... very few ambient relaxing moments."
+
+**Satisfying**
+- 23:42 "relaxing" (36.7 Hz aeolian; drone a00720, texture a00713) and 23:44 "dorian on 41 Hz" (saved: `evo/combos/ambient/20261205-234432.toml`; texture a00557 low, soft shimmer 0.3, field recording "suburban" under it). Ears: brightness 180 Hz, no treble, swell 0.94-1.00 (best of the night), widest image (0.41).
+- the deep drone (a00707: on its 49 Hz root, octave 0), slow fade-ins, the rumble floor, clean signal throughout.
+
+**Would modify**
+1. Texture too high: five reactions ("way too high", "even worse", "too sharp as usual", "almost unlistenable"). Its pitch is root x 8 x 2^octave; 36/64 organisms carry octave 1, shimmer up to 0.6 adds a copy above 2.5 kHz. The same key can be lovely or unlistenable: a00713 (a00550's texture) on 36.7 Hz sat at 290-590 Hz; on 65 Hz the same genes go past 1-2 kHz. Rejected clouds came back in children four times (a00340 -> a00703; a00696 -> a00690; a00701 -> a00727 -> a00731): votes judge whole organisms, so a bad texture rides along.
+2. Accents: bells too frequent (~3/min), and plucks are ~18 dB louder than bells: the world's bell softening applies only to timbre "bell" (`organism.py:333`).
+3. Key changes: a new drone brings its own root; old and new keys overlap for the 8 s crossfade (247 vs 233 Hz, a semitone, at 23:27). Roots range 36.7-73.4 Hz, a few off the semitone grid.
+4. Drone "a bit too loud; I want a low-pass on it": its 2nd-4th harmonics (165-494 Hz) were the loudest steady tones; the drone has no filter.
+5. The pad is muted (-60 dB, iter15) in the ambient world, so pad votes judge something unheard.
+6. Too little variation: drone 25 distinct of 70 (top one in 13 organisms), texture 35, room 26; 3 founders behind most of the pool.
+7. UI: "make it clear which organism is playing": ids are only in the More drawer; one organism can play any role.
+
+**Taste pattern (Ears)**: the overall brightness doesn't separate likes from dislikes; the highest loud steady tone does: disliked 2.3-7 kHz, liked 0.6-1 kHz. That rule matches 11 of Ben's 15 reactions (dislikes 9/11, likes 2/4). Blind call 1: right.
+
+**Votes**: Ben -12 on a00701 (texture), -10 on a00696; Claude, at Ben's request via the page, -5 on a00703 and -10 on a00727; Claude's own (`by: claude`) -1 each on a00715, a00732, a00731.
