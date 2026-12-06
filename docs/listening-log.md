@@ -372,3 +372,21 @@ Ears listened live in 45 s chunks (`ears/sessions/*_live_01` to `_live_39`, plus
 **Taste pattern (Ears)**: the overall brightness doesn't separate likes from dislikes; the highest loud steady tone does: disliked 2.3-7 kHz, liked 0.6-1 kHz. That rule matches 11 of Ben's 15 reactions (dislikes 9/11, likes 2/4). Blind call 1: right.
 
 **Votes**: Ben -12 on a00701 (texture), -10 on a00696; Claude, at Ben's request via the page, -5 on a00703 and -10 on a00727; Claude's own (`by: claude`) -1 each on a00715, a00732, a00731.
+
+## 6 Dec 2026, 10:12-10:24: live session with Ben, Claude calls a verdict each minute (nodes, ambient world, Pi's population)
+
+Ears listened live in 45 s chunks (`ears/sessions/*_s6_01` to `_s6_14`): 12 min, 3 swaps, 0 dropouts. Each minute Claude gave a verdict from Ears (sharpness, share at 2-5 kHz, highest loud steady tone) and Ben said whether he agreed.
+
+**Agreement: 8 of 10.** Both misses were predictions from the genes before the sound was heard: texture a01415 (octave 1, shimmer 0.21: "borderline"; Ben: "good"; Ears then measured the darkest minute, 0.35 acum) and accents a01400 (pluck, 3/min, octave 2: "dislike"; Ben: "sparse, but I actually like them, good loudness"; Ears: one pluck in 45 s at velocity 0.03). On measured sound, no disagreement.
+
+**Satisfying**
+- 10:20-10:24, drone a01405 (36.7 Hz, octave 0, 12 s fade-in) + texture a01415 (300 ms grains, ~5/s, 13 s cloud) + accents a01400 (rare soft plucks): 0.35-0.42 acum, 0-1 % at 2-5 kHz, brightness 122-180 Hz. Ben: "darker and calmer", "like", "me too".
+- 10:12-10:15 (drone a01089, texture a00817): calm at 0.50-0.53 acum. Ben: "it's calm".
+
+**Would modify**
+1. Static: at rate 0.5 each organism lives 183-250 bars (12-16 min); no swap for 8 min, and the accents made one sound a minute. Ben: "getting static" by minute 4. The slider to 0.7 cut lives to 113-154 bars (~8-10 min); the first swap came at 10:20. Calm wants slow change: a swap every 2-4 min, or rare events inside a long life.
+2. Loudness drop on the swap: -21 to -27 LUFS when the quiet drone (level 0.08) faded in; it filled to -25.
+
+**Claude's rules, revised**: judge accents by measured loudness and rate, not timbre (a pluck can be a rare soft one); long slow grains keep an octave-1 texture dark; 0.50-0.53 acum still sounds calm to Ben (the 0.45 like line is strict).
+
+**Votes** (Claude, half weight): +1 a00817 (texture), +1 a01405 (drone), +1 a01415 (texture), +1 a01400 (accents). The first three counted on the Pi; the last was sent at close.
