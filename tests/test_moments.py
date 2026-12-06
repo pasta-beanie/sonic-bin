@@ -120,3 +120,25 @@ class TestNotesShowMoments(unittest.TestCase):
         finally:
             shutil.rmtree(root, ignore_errors=True)
             shutil.rmtree(folder, ignore_errors=True)
+
+
+class TestGentleSave(unittest.TestCase):
+    """Round 4: the save copies the ring in slices as 16-bit PCM and writes it with the standard library."""
+
+    def test_sliced_copy_matches_across_the_wrap_and_reads_back(self):
+        import tempfile
+        from types import SimpleNamespace
+        from scipy.io import wavfile
+        from sonic_bin.ears.moments import read_ring, write_wav
+        cap = 48000 * 3
+        r = np.random.default_rng(1).uniform(-1.2, 1.2, (cap, 2)).astype(np.float32)
+        ring = SimpleNamespace(capacity=cap, ring=r, written=cap * 2 + 1000)
+        f0, f1 = ring.written - cap + 10, ring.written - 5
+        want = (np.clip(read_ring(ring, f0, f1), -1, 1) * 32767.0).astype(np.int16)
+        got = read_ring(ring, f0, f1, pcm16=True, sr=48000)
+        np.testing.assert_array_equal(got, want)
+        with tempfile.TemporaryDirectory() as d:
+            write_wav(f"{d}/a.wav", 48000, got)
+            sr, back = wavfile.read(f"{d}/a.wav")
+        self.assertEqual(sr, 48000)
+        np.testing.assert_array_equal(back, got)

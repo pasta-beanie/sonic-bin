@@ -2,7 +2,7 @@
 
 Every vote, note, kick-out, mute and save is a moment worth hearing again: what was playing when
 he reacted? The engine already keeps its last minute of output for Ears (tap.py's ring, in this
-process), so a moment costs nothing on the audio thread: AFTER_S seconds after the reaction, a
+process), so a moment costs the audio thread almost nothing (the copy goes in small slices with rests): AFTER_S seconds after the reaction, a
 timer thread copies BEFORE_S + AFTER_S seconds out of the ring and writes
 
   ears/moments/<time>_<kind>_<id>/audio.wav      16-bit stereo, the speakers' signal
@@ -21,6 +21,7 @@ import logging
 import shutil
 import threading
 import time
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -36,14 +37,47 @@ KEEP = 120                  # moments kept (about 5.8 MB each)
 FILE = "moment.json"
 
 
-def read_ring(ring, f0: int, f1: int) -> np.ndarray | None:
-    """Frames f0..f1 of the engine's ring (tap.RingWriter), or None if they are not all there."""
+CHUNK_S = 0.25              # the save copies and converts this much at a time,
+PAUSE_S = 0.003             # then lets go for this long, so the audio thread never waits on it
+
+
+def read_ring(ring, f0: int, f1: int, pcm16: bool = False, sr: int = 0) -> np.ndarray | None:
+    """Frames f0..f1 of the engine's ring (tap.RingWriter), or None if they are not all there.
+    With pcm16 (and sr), the copy is made as 16-bit PCM in CHUNK_S slices with a PAUSE_S rest
+    between them: one big copy and conversion held the GIL long enough to make an audio block
+    run at twice its budget (goal loop round 4)."""
     cap = ring.capacity
     if f1 > ring.written or f0 < max(0, ring.written - cap) or f1 <= f0:
         return None
-    a, b = f0 % cap, f1 % cap
-    out = np.concatenate([ring.ring[a:], ring.ring[:b]]) if b <= a else ring.ring[a:b]
-    return np.array(out, dtype=np.float32)
+    if not pcm16:
+        a, b = f0 % cap, f1 % cap
+        out = np.concatenate([ring.ring[a:], ring.ring[:b]]) if b <= a else ring.ring[a:b]
+        return np.array(out, dtype=np.float32)
+    step = max(256, int(CHUNK_S * (sr or 48000)))
+    out = np.empty((f1 - f0,) + tuple(ring.ring.shape[1:]), dtype=np.int16)
+    f = f0
+    while f < f1:
+        n = min(step, f1 - f, cap - f % cap)        # never across the ring's wrap
+        x = ring.ring[f % cap: f % cap + n]
+        np.clip(x, -1.0, 1.0, out=(y := np.empty(x.shape, np.float32)))
+        y *= 32767.0
+        out[f - f0: f - f0 + n] = y
+        f += n
+        time.sleep(PAUSE_S)
+    if f0 < ring.written - cap:                        # overwritten while copying: not all there
+        return None
+    return out
+
+
+def write_wav(path, sr: int, pcm: np.ndarray) -> None:
+    """16-bit WAV with the standard library's writer: importing scipy's on the first save held the
+    GIL for ~0.2 s and made one audio block run at twice its budget (goal loop round 4)."""
+    pcm = np.ascontiguousarray(pcm, dtype="<i2")
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1 if pcm.ndim == 1 else pcm.shape[1])
+        w.setsampwidth(2)
+        w.setframerate(int(sr))
+        w.writeframes(pcm.tobytes())
 
 
 class Moments:
@@ -95,8 +129,8 @@ class Moments:
         sr = self.sr
         end = min(int(self.ring.written), m["frame"] + int(self.after_s * sr))
         start = max(m["frame"] - int(self.before_s * sr), int(self.ring.written) - self.ring.capacity + sr)
-        audio = read_ring(self.ring, start, end)
-        if audio is None or len(audio) < sr:
+        pcm = read_ring(self.ring, start, end, pcm16=True, sr=sr)
+        if pcm is None or len(pcm) < sr:
             log.warning("moments: nothing to keep for %s", m["reactions"][0])
             return None
         r0 = m["reactions"][0]
@@ -107,13 +141,11 @@ class Moments:
             out = out.with_name(f"{out.name.split('~')[0]}~{k}")
             k += 1
         try:
-            from scipy.io import wavfile
             out.mkdir(parents=True)
-            pcm = (np.clip(audio, -1.0, 1.0) * 32767.0).astype(np.int16)
-            wavfile.write(out / "audio.wav", sr, pcm)
+            write_wav(out / "audio.wav", sr, pcm)
             rec = {k: v for k, v in m.items() if k != "frame"}
             rec["reaction_at_s"] = round((m["frame"] - start) / sr, 2)     # where in the clip he reacted
-            rec["seconds"] = round(len(audio) / sr, 2)
+            rec["seconds"] = round(len(pcm) / sr, 2)
             (out / FILE).write_text(json.dumps(rec, indent=1, ensure_ascii=False))
         except OSError:
             log.exception("moments: could not write %s", out)
