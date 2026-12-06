@@ -4,6 +4,7 @@ Suggestions and thoughts that come up mid-phase are logged here with where they 
 
 | # | Idea | From | Fits in | Status |
 |---|------|------|---------|--------|
+| 50 | **Next up.** New sound sources as building blocks organisms can inherit: granular samples (field recordings, Ben's own material), FM voices, and noise-resonator bodies (noise exciting tuned resonators). Each becomes a new gene choice a part can carry, mutate and pass on, so the population gains raw material it can't reach today | Ben, 6 Dec | Pi nursery / sound | open (top of the list; not built) |
 | 1 | Warn at startup when the output device isn't running at 48 kHz (macOS resamples, softening single-sample clicks) | Claude, phase 1 test | Phase 5 startup checks | done |
 | 2 | Option to run the engine at the device's own rate (44.1 kHz) instead of resampling | Claude | Phase 5 | open (needs your taste call) |
 | 3 | Band-limited (anti-aliased) square/pulse waves, so low squares stay clean when they step high | Claude | later (no piece uses squares yet) | open |
