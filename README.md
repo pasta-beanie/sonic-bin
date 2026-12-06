@@ -7,7 +7,7 @@ A cybernetic experiment: a population of sound organisms that evolves on its own
 Double-click **Sonic Bin.command** in this folder (drag it to the Dock to keep it there), or open a terminal and run:
 
 ```
-cd ~/Documents/python-music
+cd ~/Documents/claude/sound/python-music
 python3 run.py
 ```
 
