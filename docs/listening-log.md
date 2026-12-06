@@ -390,3 +390,18 @@ Ears listened live in 45 s chunks (`ears/sessions/*_s6_01` to `_s6_14`): 12 min,
 **Claude's rules, revised**: judge accents by measured loudness and rate, not timbre (a pluck can be a rare soft one); long slow grains keep an octave-1 texture dark; 0.50-0.53 acum still sounds calm to Ben (the 0.45 like line is strict).
 
 **Votes** (Claude, half weight): +1 a00817 (texture), +1 a01405 (drone), +1 a01415 (texture), +1 a01400 (accents). The first three counted on the Pi; the last was sent at close.
+
+## 6 Dec 2026, 14:20-15:30: goal loop, smooth swaps (silent sessions on the Mac, Pi's population)
+
+Goal: a swap should not drop the mix (this morning: -21 to -27 LUFS when a quiet drone came in). Measure: `python -m sonic_bin.tools.swap_dip <Ears sessions>`, the median short-term loudness in the 20 s before a swap against the lowest point in the 30 s after it; target under 2 LU on every swap. Each run: 12 min silent at rate 1.0 (`run.py --device none --no-gui --no-keys --seconds 720 --rate 1.0`) with `live_judge --dry` beside it. On this morning's sessions the measure found the drop: 10.6 LU (texture and drone together), settling 6-7 LU lower.
+
+| run | swaps | median dip | worst | over 2 LU | calm chunks | loud tone > 1.5 kHz |
+|---|---|---|---|---|---|---|
+| baseline | 10 | 2.6 LU | 5.8 | 7 | 36 % | 0 % |
+| round 1: a newcomer starts at the old one's level (within 6 dB), drifts to its own over 60 s | 10 | 2.7 | 12.3 | 6 | 43 % (all in one quiet stretch) | 0 % |
+| round 2: the part leaving fades out over the newcomer's own attack (up to 20 s), not 8 s | 10 | 2.2 | 7.7 | 5 | 36 % | 0 % |
+
+- **Round 1 reverted.** The worst was a quiet texture (a01671) that held the mix ~12 LU down for 3 min: matching by genome level can't see that.
+- **Round 2 kept (Ben, by ear, 6 Dec).** The late dips (+24 to +28 s) followed newcomers with slow attacks (drone 12-13 s, pad 12 s); swaps to fast attacks barely dipped (0.7, 0.0). No roughness from the longer overlap of two drones (Ears' beating under 250 Hz: slow, 0.8-2 a second, as before).
+- **Not chased:** the dips that remain are mostly a quieter newcomer, a level that stays. Those are also the darker, calmer stretches Ben liked this morning, so a loudness floor would take them away. Round 3 was not run.
+- Clips: `renders/swaps/` (baseline and round 2, drone and pad swaps).
