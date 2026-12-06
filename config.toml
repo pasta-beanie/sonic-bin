@@ -82,8 +82,10 @@ fresh_blood_every = 50 # every Nth offspring is a mutated founder from the small
 seed = 1
 prelisten_s = 70       # length of each offspring's offline pre-listen
 
-[nursery]              # the Pi breeds ambient continuously (chip until 5 Dec: evo/styles/chip, kept) (docs/plan-pi-nursery.md): python -m sonic_bin.evo.overnight --forever
+[nursery]              # the Pi breeds ambient only (IDEAS 47; chip until 5 Dec, kept on the Mac in evo/styles/chip) (docs/plan-pi-nursery.md): python -m sonic_bin.evo.overnight --forever
 root = "evo/styles/ambient"
+worlds = ["ambient", "deep_space", "organic_rain", "dark_void"]   # offspring are judged in each world in turn (6 Dec); ["ambient"]: ambient only
+world_turn_h = 6.0     # hours per world's turn, by the clock (each world once a day); the living are heard again at each turn
 workers = 2            # the Pi has no cooling (Ben, 4 December); benchmark: 61 offspring an hour, peak 55 °C (JOURNAL 16)
 duty = 0.5             # sustainable, not fast (Ben, 4 December)
 checkpoint_h = 24      # a copy of the population once a day (nothing is deleted)

@@ -342,7 +342,8 @@ class Group:
 
     def _crossfade(self, r: str, old: Node, node: Node) -> None:
         p = self.p
-        old.part.end(p, XFADE_S)
+        old.part.end(p, node.part.fade(XFADE_S))   # it leaves as slowly as the newcomer comes in (a drone's attack
+                                                    # is up to 20 s; leaving in 8 s left a hole, smooth swaps 6 Dec)
         if r == "drone":                            # a new drone brings its mode, and a related root: everyone follows
             self.key_move(node)                     # built in key; this only matters if the key moved since
             self.sc.retune(self._tuning())

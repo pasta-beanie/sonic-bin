@@ -214,7 +214,8 @@ class Population:
             "born": time.time(), "status": status, "describe": G.describe(g),
             "fitness": [{"t": time.time(), "kind": "prelisten", "value": fitness.get("total", 0.0),
                          "components": fitness.get("components", {}), "descriptors": fitness.get("descriptors", {}),
-                         "notes": fitness.get("notes", []), "version": fitness.get("version")}],
+                         "notes": fitness.get("notes", []), "version": fitness.get("version"),
+                         "world": fitness.get("world")}],
         }
 
     def add_living(self, g: dict):

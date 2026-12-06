@@ -3,7 +3,7 @@
 #   systemctl --user enable --now ~/sonic-bin/deploy/sonic-clip-page.service
 
 [Unit]
-Description=sonic-bin clip page (rate chip clips on the phone, home network only)
+Description=sonic-bin clip page (rate ambient clips on the phone, home network only)
 
 [Service]
 WorkingDirectory=%h/sonic-bin

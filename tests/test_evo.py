@@ -124,7 +124,7 @@ class TestRelisten(unittest.TestCase):
                                     genome=lambda g: {"id": g}, save=lambda: None,
                                     add_fitness=lambda gid, kind, v, **kw: added.append((gid, kind, v, kw["version"])))
         F = {"total": 0.7, "components": {}, "descriptors": {}, "notes": [], "version": SCORING_VERSION}
-        with mock.patch.object(breeder, "evaluate", lambda g, s: F):
+        with mock.patch.object(breeder, "evaluate", lambda g, s, world=None: F):
             self.assertEqual(breeder.relisten_stale(pop), ["a", "c"])
         self.assertEqual(added, [("a", "prelisten", 0.7, SCORING_VERSION), ("c", "prelisten", 0.7, SCORING_VERSION)])
 
