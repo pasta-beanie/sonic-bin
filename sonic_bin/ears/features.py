@@ -833,9 +833,13 @@ def analyse(x: np.ndarray, sr: int, events: list | None = None) -> dict:
         "structure": {"repetition": st["repetition"], "boundaries": st["boundaries"], "repeat_lags": st["repeat_lags"]},
     }
     summary["raw_onsets"] = len(raw_on)
+    from .psycho import analyse as psycho                     # loudness-weighted: sharpness, fluctuation (6 Dec)
+    ps = psycho(x, sr)
+    psycho_series = ps.pop("series", {})
+    summary["psycho"] = ps
     if events is not None:
         summary["cause_effect"] = cause_effect(events, raw_t)
-    return {"summary": summary, "series": series, "macro_lu": macro, "onsets": on, "rhythm_detail": rh, "structure_detail": st,
+    return {"summary": summary, "series": series, "psycho_series": psycho_series, "macro_lu": macro, "onsets": on, "rhythm_detail": rh, "structure_detail": st,
             "logspec": sp["logspec"], "logspec_freqs": sp["logspec_freqs"], "logspec_hop_s": spec_hop / sr}
 
 

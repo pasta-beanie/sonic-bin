@@ -11,6 +11,8 @@ the ambient critic; s3's sound, novelty and structure are at git tag before-reti
     beat        how much of a steady beat (75-200/min) the notes mark, above chance: for ambient,
                 unwanted pulsing (it also counts against calm)
     audibility  the share of bass and melody notes that can be heard (None without note events)
+    ease        gentle on the ear: how little of the loudness sits at 2-5 kHz, where the ear is most
+                sensitive (psycho.py; 6 Dec: matched 13 of Ben's 15 live reactions, the centroid did not)
 
 Health and the six dimensions call sonic_bin/evo/fitness.py's own helpers, so Ears' report and the
 breeder always agree. Beat and audibility are reported only.
@@ -19,9 +21,11 @@ from __future__ import annotations
 
 import numpy as np
 
-ORDER = ["health", "warmth", "swell", "drift", "space", "calm", "cohesion", "beat", "audibility"]
+ORDER = ["health", "warmth", "swell", "drift", "space", "calm", "cohesion", "beat", "audibility", "ease"]
+EASE = (0.05, 0.12)           # 2-5 kHz share of the loudness: 1 at 0.05 (Ben's liked moments), 0 at 0.17
 WORDS = {"health": "signal health", "warmth": "warmth", "swell": "swell", "drift": "drift", "space": "space",
-         "calm": "calm", "cohesion": "cohesion", "beat": "beat (unwanted pulsing)", "audibility": "lead parts audible"}
+         "calm": "calm", "cohesion": "cohesion", "beat": "beat (unwanted pulsing)", "audibility": "lead parts audible",
+         "ease": "ease (gentle on the ear)"}
 BEAT_PERIODS = (0.3, 0.8)     # a beat every 0.3-0.8 s (75-200 per minute)
 BEAT_WINDOW = 8.0             # judged in 8 s windows (half overlapping), so tempo changes are fair
 BEAT_TOL = 0.02               # a beat counts as marked by a note within 20 ms of it
@@ -157,6 +161,12 @@ def aspects(F: dict, seconds: float, events: list | None = None, mix=None, sr: i
         a, ai = audibility(events or [], mix, sr, stems)
         out["audibility"] = {"score": a, "why": ai.get("why") or
                              f"{ai['supported']} of {ai['checked']} bass/melody notes heard ({ai['by']})"}
+    ps = F.get("summary", {}).get("psycho") or {}
+    if "high_loudness_share" in ps:
+        h = ps["high_loudness_share"]
+        out["ease"] = {"score": float(np.clip(1 - (h - EASE[0]) / EASE[1], 0, 1)),
+                       "why": f"{h:.0%} of the loudness at 2-5 kHz, sharpness {ps['sharpness_median']:.2f} acum, "
+                              f"strongest wobble {ps['fluctuation_rate_hz']:.1f}/s around {ps['fluctuation_band_hz']:.0f} Hz"}
     return {k: {"score": None if v["score"] is None else round(float(v["score"]), 3), "why": v["why"]}
             for k, v in out.items()}
 
@@ -168,7 +178,7 @@ def lines(A: dict) -> list[str]:
         if k in A:
             s = A[k]["score"]
             out.append(f"- **{WORDS[k]}** {'n/a' if s is None else f'{s:.2f}'}: {A[k]['why']}"
-                       + (" *(reported only, not in fitness)*" if k in ("beat", "audibility") else ""))
+                       + (" *(reported only, not in fitness)*" if k in ("beat", "audibility", "ease") else ""))
     return out
 
 

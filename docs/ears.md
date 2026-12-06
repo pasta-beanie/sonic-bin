@@ -55,6 +55,7 @@ Sessions and comparisons are not stored in git; they can be regenerated.
 | warmth, swell, drift, space, calm, cohesion | the six dimensions of the s4 critic (`docs/fitness.md`) |
 | beat | how well the notes sit on a steady grid (reported only; a soundscape wants it low) |
 | audibility | share of the notes the audio supports (reported only) |
+| ease | gentle on the ear: how little of the loudness sits at 2-5 kHz, where the ear is most sensitive (reported only; `psycho.py`: loudness in sone, sharpness in acum, fluctuation strength, Zwicker annoyance, approximated; 6 Dec it matched 13 of Ben's 15 live reactions, the centroid did not; see docs/ambient-styles.md) |
 
 Health and the six dimensions call the fitness code itself, so they always match what the breeder scores. Whether they agree with listening is checked by `python -m sonic_bin.tools.aspect_check votes ambient` (your votes) and `... reference` (the reference clips). Results go to `renders/aspect-check/`.
 

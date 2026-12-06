@@ -60,6 +60,8 @@ def _event_dict(e, t0_engine: int, latency: int, sr: int) -> dict:
         d.update(tension=args[0])
     elif kind == "chord":
         d.update(index=args[0], name=args[1])
+    elif kind == "swap" and len(args) >= 3:     # nodes: (role, old id, new id, why)
+        d.update(role=args[0], old=args[1], new=args[2])
     return d
 
 
