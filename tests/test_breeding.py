@@ -267,6 +267,27 @@ class TestDiversity(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_copies_of_a_part_crowd_each_other(self):
+        """6 Dec night: 16 living held ~5 different textures. Two organisms with the same part
+        genes share that part's place, so a copy of a part scores lower than a distinct one."""
+        a, b = founder("abyss"), founder("frost")
+        self.assertEqual(G.part_distance(a, a, "texture"), 0.0)
+        self.assertGreater(G.part_distance(a, b, "texture"), 0.12)
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            pop = Population(tmp)
+            c = copy.deepcopy(a)
+            c["texture"] = copy.deepcopy(b["texture"])                   # abyss with frost's texture
+            for gid, g in (("a", a), ("b", b), ("c", c)):
+                g = {**copy.deepcopy(g), "id": gid}
+                G.save(g, pop.living_dir / f"{gid}.toml")
+            living = ["a", "b", "c"]
+            self.assertAlmostEqual(pop.part_crowd("b", living), 0.25)    # c copies b's texture: one part of four
+            self.assertAlmostEqual(pop.part_crowd("a", living), 0.75)    # c copies a's other three parts
+            self.assertEqual(pop.part_crowd("b", ["a", "b"]), 0.0)       # nothing in common (bar near-copies)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_bookmarks_free_their_living_place_but_stay_playable(self):
         """A bookmark no longer holds a place among the living (3 December): only the one playing
         and the elite are protected; the bookmarked genome still loads from evo/bookmarks/."""

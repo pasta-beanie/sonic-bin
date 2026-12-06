@@ -37,6 +37,7 @@ from .group import NODES, load_genome
 
 log = logging.getLogger("sonic-bin")
 
+NEAR = 0.05                # a part this close to the one playing (mean gene difference) is no change: skip it
 TRY_EVERY_S = 2.0          # a node that is due but has no one to offer looks again this often
 POPULATION = "ambient"     # every world plays from this one population
 FOUNDERS = EVO / "founders"
@@ -232,14 +233,30 @@ class NodesEvolution(Evolution):
         lin = self._main_lin.get(gid) or self._lineage().get(gid, {})
         return {"parents": list(lin.get("parents", [])), "generation": lin.get("generation", 0)}
 
+    def _near(self, now_g, gid: str, r: str) -> bool:
+        cache = self.__dict__.setdefault("_genomes", {})
+        if gid not in cache:
+            cache[gid] = self._load(gid)            # its genes never change after birth
+        cand = cache[gid]
+        if now_g is None or cand is None:
+            return False
+        d = G.part_distance(now_g, cand, r)
+        if r == "drone":                            # the drone also carries the key
+            d = max(d, G.part_distance(now_g, cand, "tuning"))
+        return d < NEAR
+
     def newcomer(self, g, r: str):
         """(id, node, info) for this part, or None if no living organism can play it differently."""
         st = self._state()
         playing = self.parts(g.nodes[r].gid).get(r)
         here = {n.gid for n in g.nodes.values()} | {o[0] for o in g.offers.values() if o is not None}
+        now_g = self._load(g.nodes[r].gid)
         among = {gid for gid in st.get("living", []) if gid not in here      # one organism, one place
-                 and r in self.parts(gid) and self.parts(gid)[r] != playing}
-        gid = self.choose(exclude=g.nodes[r].gid, among=among, played=self.heard[r])
+                 and r in self.parts(gid) and self.parts(gid)[r] != playing
+                 and not self._near(now_g, gid, r)}
+        heard = {self.parts(h).get(r) for h in self.heard[r]}
+        played = {gid for gid in among if self.parts(gid)[r] in heard}      # its part was heard (maybe from another)
+        gid = self.choose(exclude=g.nodes[r].gid, among=among, played=played)
         if gid is None:
             return None
         genome = self._load(gid)

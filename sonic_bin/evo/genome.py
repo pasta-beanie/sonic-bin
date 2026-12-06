@@ -226,6 +226,27 @@ def descriptor(g: dict) -> list:
             s["reverb_s"] / 16.0, (math.log2(g["tuning"]["root_hz"] / 36.0)) / 1.2]
 
 
+def part_distance(ga: dict, gb: dict, part: str) -> float:
+    """How different two genomes' versions of one part are, 0 (the same genes) to 1, the mean over
+    that part's genes: a number by its share of the gene's range, a choice or a name 0 or 1."""
+    diffs = []
+    for gene, spec in SCHEMA[part].items():
+        x = ga.get(part, {}).get(gene, DEFAULTS[part][gene])
+        y = gb.get(part, {}).get(gene, DEFAULTS[part][gene])
+        if spec[0] in ("f", "i"):
+            diffs.append(min(1.0, abs(float(x) - float(y)) / (spec[2] - spec[1])))
+        elif spec[0] == "pair":
+            diffs.append(min(1.0, sum(abs(float(u) - float(v)) for u, v in zip(x, y)) / 2 / (spec[2] - spec[1])))
+        elif spec[0] == "band":
+            diffs.append(min(1.0, sum(abs(math.log2(max(u, 1.0) / max(v, 1.0))) for u, v in zip(x, y)) / 2
+                             / math.log2(spec[2] / spec[1])))
+        elif spec[0] == "ratios":
+            diffs.append(0.0 if [float(u) for u in x] == [float(v) for v in y] else 1.0)
+        else:
+            diffs.append(0.0 if x == y else 1.0)
+    return sum(diffs) / len(diffs)
+
+
 def describe(g: dict) -> str:
     """One line: what kind of soundscape this is."""
     t, p, x, a = g.get("tuning", {}), g.get("pad", {}), g.get("texture", {}), g.get("accents", {})

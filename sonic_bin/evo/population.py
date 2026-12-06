@@ -95,6 +95,7 @@ class Population:
     def __init__(self, root: Path = EVO, pop_max: int = 16):
         self.root = Path(root)
         self._parts: dict = {}       # gid -> the four-node parts it can play
+        self._genes: dict = {}       # gid -> its genome (part crowding)
         self.living_dir = self.root / "genomes"
         self.archive_dir = self.root / "archive"
         self.bookmark_dir = self.root / "bookmarks"
@@ -257,16 +258,43 @@ class Population:
                 min(1.0, (lra if lra is not None else 0) / 15), min(1.0, (d.get("noisiness", d.get("flatness")) or 0) * 3),
                 min(1.0, (d.get("spectral_change") or 0) / 0.15), ((d.get("lufs") or -60) + 42) / 30]
 
+    PART_SIGMA = 0.12           # two versions of a part this close (mean gene difference) count as near-copies
+
+    def part_genes(self, gid: str):
+        """An organism's genome, kept once read (its parts' genes never change after birth)."""
+        if gid not in self._genes:
+            try:
+                self._genes[gid] = self.genome(gid)
+            except KeyError:
+                return None
+        return self._genes[gid]
+
+    def part_crowd(self, gid: str, among) -> float:
+        """How many of the others already play its parts, part by part (6 Dec night: the four-node
+        mode plays each part on its own, and 16 living held only ~5 different textures). A copy
+        of all four parts counts 1, a copy of one part 1/4, a near-copy less."""
+        a = self.part_genes(gid)
+        if a is None:
+            return 0.0
+        crowd = 0.0
+        for other in among:
+            b = self.part_genes(other) if other != gid else None
+            if b is None:
+                continue
+            for part in COMPONENTS:
+                crowd += max(0.0, 1 - G.part_distance(a, b, part) / self.PART_SIGMA) / len(COMPONENTS)
+        return crowd
+
     def shared_fitness(self, gid: str, among=None) -> float:
-        """Fitness divided by how crowded its niche is, so distinct-sounding organisms survive."""
+        """Fitness divided by how crowded its niche is, so distinct-sounding organisms survive:
+        crowded by how the whole sounds (its pre-listen) and by copies of its parts (its genes)."""
         f = self.fitness(gid)
         if not self.sharing:
             return f
+        among = among if among is not None else self.state["living"]
+        crowd = 1.0 + self.part_crowd(gid, among)
         a = self.descriptor(gid)
-        if a is None:
-            return f
-        crowd = 1.0
-        for other in (among if among is not None else self.state["living"]):
+        for other in (among if a is not None else ()):
             if other == gid:
                 continue
             b = self.descriptor(other)

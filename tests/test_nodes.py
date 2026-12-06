@@ -184,7 +184,7 @@ class TestPopulation(unittest.TestCase):
         ev._lineage = lambda: json.loads((root / "lineage.json").read_text())
         ev._load = lambda gid: GN.load(root / "genomes" / f"{gid}.toml")
         ev.choose = lambda exclude, among, played: sorted(among)[0] if among else None
-        for name in ("parts", "newcomer", "lineage_info"):
+        for name in ("parts", "newcomer", "lineage_info", "_near"):
             setattr(ev, name, types.MethodType(getattr(NE.NodesEvolution, name), ev))
         self.assertIsNone(ev.newcomer(g, "pad"))             # all three living already play somewhere
         g.nodes["texture"].gid = "x"                        # abyss leaves the texture: free to come in
