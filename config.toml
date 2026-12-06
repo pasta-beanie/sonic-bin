@@ -54,7 +54,7 @@ donors = { drone = "nebula", pad = "lumen", texture = "moss", accents = "frost" 
 opening = "population" # the four open with the population's living organisms (the Pi's copy, evo/styles/ambient),
                        # so every vote and save teaches it; "donors": with the four above
 gains_db = { drone = 0.0, pad = 0.0, texture = 0.0, accents = 0.0 }   # each component's level, dB (on top of the world's)
-evolution_rate = 0.5   # how long each organism lives: 0 = most of a set (~45 min), 1 = ~4 min; 0.5 = ~13 min (the page's slider moves it)
+evolution_rate = 0.7   # how long each organism lives: 0 = most of a set (~45 min), 1 = ~4 min; 0.7 = ~8 min (6 Dec: 0.5, ~13 min, went static; the page's slider moves it)
 evolve = true          # newcomers from the population ([evolution] settings); false = everyone plays on
 breeder = "pi"         # the Raspberry Pi breeds ambient ([nursery]); this Mac plays its copy and sends votes back. "local": breed here
 pull_min = 10          # with breeder = "pi": fetch the Pi's copy (and send votes) this often, in minutes

@@ -542,6 +542,7 @@ function mmss(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + "
 function stateOf(n) { return n.state !== "playing" ? "waiting" : n.age < NEW_BARS ? "new" : "playing"; }
 function lifeMin(rt) { const [slow, fast] = view.life_range || [700, 22]; return slow * Math.pow(fast / slow, rt) * (view.steps || 4) * STEP_S / 60; }
 function lifeText(rt) { const m = lifeMin(rt); return m < 2.5 ? "~" + Math.round(m * 6) * 10 + " s" : "~" + Math.round(m) + " min"; }
+function leftText(n) { const s = (n.life - n.age) * (view.steps || 4) * STEP_S; return s <= 0 ? "leaving" : s < 90 ? "leaves in ~" + Math.max(10, Math.round(s / 10) * 10) + " s" : "leaves in ~" + Math.round(s / 60) + " min"; }
 function lastSwap(role, id) { const s = (view.swaps || []).filter(w => w[1] === role && w[3] === id); return s.length ? s[s.length - 1] : null; }
 function rows(el, pairs) {
   const html = pairs.map(([k, v]) => `<div class="r"><span class="k">${k}</span><span class="v">${v}</span></div>`).join("");
@@ -578,7 +579,8 @@ function render() {
     L.el.classList.toggle("waiting", s === "waiting");
     const came = s === "new" ? lastSwap(r, nd.id) : null;
     const stateWord = s === "waiting" ? "waiting to come in" : s === "new" ? "just arrived" : "";
-    L.meta.innerHTML = esc(nd.id) + (stateWord ? ` · <span class="new">${stateWord}</span>` : "");
+    L.meta.innerHTML = esc(nd.id) + (stateWord ? ` · <span class="new">${stateWord}</span>` : "")
+      + (s === "waiting" ? "" : `<br>gen ${nd.gen ?? "–"}${(nd.parents || []).length ? " · from " + nd.parents.map(esc).join(" × ") : ""} · ${leftText(nd)}`);
     L.meta.title = came ? `Replaced ${came[2]} (${came[4]})` : "";
     const v = sessionVotes[nd.id] || 0;
     setText(L.count, v > 0 ? "+" + v : String(v));

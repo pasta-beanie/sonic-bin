@@ -14,7 +14,7 @@ from sonic_bin.tools.offline import render
 SR = 48000
 FOUNDERS = {"drone": "nebula", "pad": "lumen", "texture": "frost", "accents": "prism"}
 SOLO = {r: [] for r in ROLES}
-CONTRACT = {f"/sb/node/{r}" for r in NODES} | {f"/sb/node/{r}/swell" for r in NODES} | {
+CONTRACT = {f"/sb/node/{r}" for r in NODES} | {f"/sb/node/{r}/swell" for r in NODES} | {f"/sb/node/{r}/new" for r in NODES} | {
     "/sb/swell", "/sb/accent", "/sb/chord/change", "/sb/style"}
 
 
@@ -41,6 +41,14 @@ class TestNodesContract(unittest.TestCase):
         self.assertGreater(n_wait, 0)                        # the opening build: not all at once
         self.assertGreater(n_play, n_wait)
         self.assertEqual([e[2] for e in r.events if e[1] == "style"], ["ambient"])
+
+    def test_a_swap_says_new_on_its_component(self):
+        from sonic_bin.osc.sender import EventPump
+        pump = EventPump.__new__(EventPump)
+        pump.osc, pump._sb_last, got = None, {}, []
+        pump._send = lambda a, args: got.append((a, args))
+        pump._deliver(("ev", (0.0, "swap", "texture", "a00817", "a01415", "life")))
+        self.assertEqual(got, [("/sb/node/texture/new", [1])])
 
     def test_live_the_contract_is_small_0_to_1_and_capped(self):
         from pythonosc.osc_message import OscMessage
@@ -79,7 +87,7 @@ class TestNodesContract(unittest.TestCase):
         for _, a, args in msgs:
             if a == "/sb/style":
                 self.assertEqual(args, ["deep_space"])
-            elif a == "/sb/chord/change":
+            elif a == "/sb/chord/change" or a.endswith("/new"):
                 self.assertEqual(args, [1])
             else:
                 self.assertTrue(0.0 <= args[0] <= 1.0, (a, args))

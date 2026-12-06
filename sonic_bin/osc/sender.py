@@ -8,6 +8,7 @@ messages a second per address (docs/td_quickstart.md, "four layers of a soundsca
   /sb/swell                     the four swells together, 0-1, once a bar
   /sb/accent  velocity 0-1      on every accent note (the foreground: bells, plucks)
   /sb/chord/change  1  when the chord moves
+  /sb/node/<role>/new  1        when a new organism comes in to that component (a swap)
   /sb/style  "ambient" | "deep_space" | "organic_rain" | "dark_void"  (when it changes, and every few seconds)
 Everything below is sent only with --osc-verbose (config osc.verbose); in-process listeners
 (the habitat page, Ears) always get it.
@@ -215,6 +216,9 @@ class EventPump(threading.Thread):
             return
         if kind == "chord":
             self._sb("/sb/chord/change", 1)
+            return
+        if kind == "swap":                              # a new organism comes in (6 Dec)
+            self._sb(f"/sb/node/{ev[2]}/new", 1)
             return
         if kind == "onset":
             layer, vel = int(ev[2]), float(ev[3])

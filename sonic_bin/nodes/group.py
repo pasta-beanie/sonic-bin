@@ -46,6 +46,8 @@ OPEN_S = 6.0                # the opening parts rise over this long
 LIFE_BARS = (675, 60)       # an organism's lifespan (bars of 4 s) at evolution rate 0 and 1: ~45 min, ~4 min (6 Dec: at ~90 s
                             # the live session swapped every 25 s; nothing settled long enough to become itself)
 LIFE_JITTER = 0.25          # each arrival lives +-this share longer or shorter, so the four don't leave together
+FIRST_LIFE = (0.25, 1.0)    # the opening four live this share of a span (6 Dec: all born together, nothing changed for
+                            # the first ~8 min of a set; Ben: "getting static")
 
 
 def db(x: float) -> float:
@@ -146,7 +148,7 @@ class Group:
         self.sc = Soundscape(self._tuning(), self.style.weather.genome(), spec.seed)
         self.entered = {r: None for r in ROLES}     # the bar each came in on (None: not yet)
         self.age = {r: 0 for r in ROLES}
-        self.life = {r: float(self.rng.uniform(1 - LIFE_JITTER, 1 + LIFE_JITTER)) for r in ROLES}
+        self.life = {r: float(self.rng.uniform(*FIRST_LIFE)) for r in ROLES}   # the opening four leave early, apart
         self.rate = float(spec.rate)
         self.info = {r: {} for r in ROLES}
         self.want = {r: False for r in ROLES}
