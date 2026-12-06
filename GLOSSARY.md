@@ -1,0 +1,21 @@
+# sonic-bin glossary
+
+The words the code and its docs use for the musical ecosystem. Keep to them.
+
+- **Organism**: one bred ambient genome (`evo/genome.py`), with all four parts in it.
+- **Part**: one of an organism's four components: drone, pad, texture, accents (`evo/organism.py`).
+- **Node**: one organism playing one part in the group.
+- **Group**: the four nodes playing together on one soundscape, in one world (`nodes/group.py`). It plays on the audio thread and takes what it's handed at a bar line.
+- **World** (also "style" in the code): the room the four play in, made of levels, weather, mode, bed, washes, bell and ceiling (`styles/`). A world never changes an organism.
+- **Part world**: everything one part hears of its world: level, brightness, ceiling, throb and bell (`styles/base.PartWorld`, from `Style.for_part`).
+- **Bed**: a field recording a world lays under a texture that brings none of its own.
+- **Wash**: a Paulstretched bed on the drone's root that a world lays under the four.
+- **World beds**: a world's bed and washes together, kept by `nodes/beds.WorldBeds`.
+- **Key move**: a new drone's root is moved to the nearest related key (same, a fourth or a fifth) (`nodes/key.py`).
+- **Audition**: hearing an organism offline exactly as the live set would, in its world with config.toml's overrides (`evo/audition.py`). The pre-listen, clips, reviews and Ears all audition.
+- **Pre-listen**: the breeder's audition of a newborn, scored by `evo/fitness.py`.
+- **Offer**: a newcomer for one part, built on the main thread, which the group takes once that part is due.
+- **Saved combination**: the four plus their world and chord, saved with S and loaded with L (`nodes/combos.py`). One queued to load is **pending**.
+- **Console**: the main thread's one way to reach the group (`nodes/console.py`).
+- **Mailbox**: the one way to send the breeder messages (`evo/mailbox.py`).
+- **Breeder**: what breeds the population, the Pi by default (`evo/breeder.py`).

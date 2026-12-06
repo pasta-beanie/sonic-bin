@@ -23,8 +23,11 @@ every part follows it, voice-led. Offline, with no breeder, newcomers come from 
 """
 from __future__ import annotations
 
+import copy
 import math
 import types
+from dataclasses import dataclass, field
+from typing import NamedTuple
 
 import numpy as np
 
@@ -72,8 +75,47 @@ class Node:
         self.part = PARTS[role](self.genome)        # (a texture's recording is loaded now: off the audio thread)
 
 
+@dataclass(frozen=True)
+class Offer:
+    """A newcomer for one part, built on the main thread; the group takes it at a bar line once its
+    part is due."""
+    gid: str
+    node: Node
+    info: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Pending:
+    """A saved combination to play from the next bar line (L): its world, and a built node for each
+    part that changes (role -> (id, node))."""
+    style: str
+    nodes: dict
+    name: str
+    chord: int = 0
+    info: dict = field(default_factory=dict)
+
+
+class Swap(NamedTuple):
+    at: int                     # sample
+    role: str
+    old: str
+    new: str
+    why: str                    # lifespan, loaded
+    parents: list
+
+
+class Snapshot(NamedTuple):
+    """What plays now, as a saved combination records it (nodes/combos.py)."""
+    style: str
+    chord: int
+    chord_name: str
+    nodes: dict                 # role -> id
+
+
 class Group:
-    """The running group: who plays, the soundscape, the world."""
+    """The running group: who plays, the soundscape, the world. It plays on the audio thread; the
+    main thread (nodes/console.py) reads it and hands it things only through the methods under
+    "the main thread's", and what they hand over is taken at the next bar line."""
 
     def __init__(self, p, spec):
         self.p, self.spec = p, spec
@@ -83,7 +125,7 @@ class Group:
         self.style_name = spec.style
         self.style = spec.styles[spec.style]
         self.next_style = None                      # asked for (Y): from the next bar line
-        self.pending = None                         # a saved combination (L), built by the main thread
+        self.pending: Pending | None = None         # a saved combination (L), built by the main thread
         self.combo = None
         self.nodes = {r: spec.make_node(r, spec.donors[r]) for r in ROLES}
         d = self.nodes["drone"]
@@ -96,11 +138,11 @@ class Group:
         self.rate = float(spec.rate)
         self.info = {r: {} for r in ROLES}
         self.want = {r: False for r in ROLES}
-        self.offers = {r: None for r in ROLES}
+        self.offers: dict = {r: None for r in ROLES}    # role -> Offer
         self.breeder = False
         self.breeder_note, self.breeder_warn = "", False
         self.used = {r: [spec.donors[r]] for r in ROLES}
-        self.swaps: list = []
+        self.swaps: list = []                       # of Swap
         self.chords: list = []
         self.beds = WorldBeds(p, spec.seed, XFADE_S)        # the world's field bed and washes
         self.started = False
@@ -250,7 +292,7 @@ class Group:
         old = self.nodes[r]
         offer, self.offers[r] = self.offers[r], None
         if offer is not None:
-            gid, node, info = offer
+            gid, node, info = offer.gid, offer.node, offer.info
         else:
             pool = [g for g in self.spec.candidates.get(r, []) if g != old.gid]
             if not pool:
@@ -262,7 +304,7 @@ class Group:
             gid, node, info = fresh[0], None, {}
             self.used[r].append(gid)
         self._arrive(r, gid, node, info)
-        self.swaps.append((self.p.now, r, old.gid, gid, why, list(self.info[r].get("parents", []))))
+        self.swaps.append(Swap(self.p.now, r, old.gid, gid, why, list(self.info[r].get("parents", []))))
         self.p._engine.events.emit((self.p.now, "swap", r, old.gid, gid, why))
         return True
 
@@ -327,22 +369,76 @@ class Group:
         self._beds()
         p._engine.events.emit((p.now, "style", name))
 
-    def _load_combo(self, c: dict) -> None:
+    def _load_combo(self, c: Pending) -> None:
         p = self.p
         self.pending = None
-        for r, (gid, node) in c["nodes"].items():
+        for r, (gid, node) in c.nodes.items():
             old = self.nodes[r]
             if gid == old.gid or node is None:
                 continue
-            self._arrive(r, gid, node, (c.get("info") or {}).get(r))
+            self._arrive(r, gid, node, c.info.get(r))
             self.offers[r] = None
-            self.swaps.append((p.now, r, old.gid, gid, "loaded", list(self.info[r].get("parents", []))))
+            self.swaps.append(Swap(p.now, r, old.gid, gid, "loaded", list(self.info[r].get("parents", []))))
             p._engine.events.emit((p.now, "swap", r, old.gid, gid, "loaded"))
-        if c.get("style") in self.spec.styles and c["style"] != self.style_name:
-            self._set_style(c["style"])
+        if c.style in self.spec.styles and c.style != self.style_name:
+            self._set_style(c.style)
         self.next_style = None
-        self.combo = c.get("name")
-        p._engine.events.emit((p.now, "combo", c.get("name"), self.style_name))
+        self.combo = c.name
+        p._engine.events.emit((p.now, "combo", c.name, self.style_name))
+
+    # --- the main thread's: what it reads, and what it hands over ----------------------
+    def playing(self) -> dict:
+        """Who plays each part now (part -> id)."""
+        return {r: self.nodes[r].gid for r in ROLES}
+
+    def due(self) -> list:
+        """The parts whose organism has lived its span and that have no newcomer on offer yet."""
+        return [r for r in ROLES if self.want[r] and self.offers[r] is None]
+
+    def here(self) -> set:
+        """Everyone playing or on offer: one organism, one place."""
+        return {n.gid for n in self.nodes.values()} | {o.gid for o in self.offers.values() if o is not None}
+
+    def world(self) -> str:
+        """The world playing, or the one asked for next."""
+        return self.next_style or self.style_name
+
+    def snapshot(self) -> Snapshot:
+        return Snapshot(self.style_name, int(self.sc.degree), self.sc.name(), self.playing())
+
+    def build(self, r: str, gid: str, genome: dict) -> Node:
+        """A node for part r, built now (on the main thread, never the audio thread's)."""
+        return self.spec.new_node(r, gid, copy.deepcopy(genome))
+
+    def offer(self, r: str, gid: str, genome: dict, info: dict | None = None) -> None:
+        """A newcomer for part r: built now (a drone moves the key and builds its washes here too);
+        the group takes it once the old one is due, at a bar line. Raises if it can't be built."""
+        node = self.build(r, gid, genome)
+        if r == "drone":
+            self.key_move(node)
+        self.offers[r] = Offer(gid, node, dict(info or {}))
+
+    def queue(self, combo: Pending) -> None:
+        """A saved combination, from the next bar line."""
+        self.pending = combo
+
+    def saved_as(self, name: str) -> None:
+        """The four playing were saved as this combination (the page shows it)."""
+        self.combo = name
+
+    def set_rate(self, rate: float) -> None:
+        self.rate = float(rate)
+
+    def set_breeder(self, alive: bool, note: str = "", warn: bool = False) -> None:
+        """What the page says about the breeder."""
+        self.breeder, self.breeder_note, self.breeder_warn = bool(alive), note, bool(warn)
+
+    def fill_info(self, info) -> None:
+        """Where each organism playing comes from (info(id): parents, generation), for those not told
+        yet (the opening four)."""
+        for r in ROLES:
+            if not self.info[r]:
+                self.info[r] = info(self.nodes[r].gid)
 
     # --- what the window and TouchDesigner see ----------------------------------------
     def _publish(self) -> None:
@@ -365,13 +461,13 @@ class Group:
             "rate": round(self.rate, 3), "life_range": list(LIFE_BARS), "breeder": self.breeder,
             "breeder_note": self.breeder_note, "breeder_warn": self.breeder_warn,
             "style": self.style_name, "styles": list(self.spec.order), "next_style": self.next_style,
-            "combo": self.combo, "pending": (self.pending or {}).get("name"),
+            "combo": self.combo, "pending": self.pending.name if self.pending else None,
             "chord": [self.sc.degree, self.sc.name(), self._tuning()["mode"]],
             "root_hz": round(self.sc.root, 2),
             "next_chord_s": round(max(0.0, self.sc.next_at - t), 1),
             "space": {"reverb_s": sp.get("reverb_seconds"), "delay_s": list(sp.get("delay_beats", ())),
                       "to_reverb": sp.get("delay_to_reverb")},
-            "swaps": [(a / sr, r, x, y, why, par) for a, r, x, y, why, par in self.swaps[-12:]],
+            "swaps": [(w.at / sr, w.role, w.old, w.new, w.why, w.parents) for w in self.swaps[-12:]],
             "n_swaps": len(self.swaps),
             "chords": [(a / sr, i) for a, i in self.chords],
             "layers": {name: r for r in ROLES for name in SLOTS[r]},

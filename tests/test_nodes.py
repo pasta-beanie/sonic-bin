@@ -238,8 +238,8 @@ class TestPopulation(unittest.TestCase):
         gid, genome, info = ev.newcomer("pad", "moss", c.here())
         self.assertEqual(gid, "abyss")
         self.assertTrue(c.offer("pad", gid, genome, info))  # the console builds it, off the audio thread
-        self.assertEqual(g.offers["pad"][0], "abyss")
-        self.assertEqual(g.offers["pad"][1].role, "pad")
+        self.assertEqual(g.offers["pad"].gid, "abyss")
+        self.assertEqual(g.offers["pad"].node.role, "pad")
         self.assertIn("abyss", c.here())                    # offered: no longer free elsewhere
 
     def test_a_part_the_same_or_nearly_is_no_change(self):

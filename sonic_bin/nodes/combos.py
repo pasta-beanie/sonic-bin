@@ -30,22 +30,22 @@ COMBOS = EVO / "combos"
 VOTES = 2                   # a save is worth this many votes for each of the four (open (taste), IDEAS 45)
 
 
-def save(g, root: Path | None = None, now: float | None = None) -> Path:
-    """Write what the group plays now; returns the file."""
+def save(snap, root: Path | None = None, now: float | None = None) -> Path:
+    """Write what the group plays now (snap: Group.snapshot()); returns the file."""
     now = time.time() if now is None else now
-    folder = (root or COMBOS) / g.style_name
+    folder = (root or COMBOS) / snap.style
     folder.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
     path, n = folder / f"{stamp}.toml", 2
     while path.exists():                        # two saves in one second
         path, n = folder / f"{stamp}-{n}.toml", n + 1
-    lines = [f"# sonic-bin four-node combination ({g.style_name}), saved with S",
-             f'style = "{g.style_name}"',
-             f"chord = {int(g.sc.degree)}",
-             f'chord_name = "{g.sc.name()}"',
+    lines = [f"# sonic-bin four-node combination ({snap.style}), saved with S",
+             f'style = "{snap.style}"',
+             f"chord = {int(snap.chord)}",
+             f'chord_name = "{snap.chord_name}"',
              f'saved = "{time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now))}"',
              "", "[nodes]"]
-    lines += [f'{r} = "{g.nodes[r].gid}"' for r in ROLES]
+    lines += [f'{r} = "{snap.nodes[r]}"' for r in ROLES]
     tmp = path.with_suffix(".tmp")
     tmp.write_text("\n".join(lines) + "\n")
     tmp.replace(path)

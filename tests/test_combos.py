@@ -13,7 +13,7 @@ from sonic_bin.config import defaults
 from sonic_bin.engine.piece import PieceInstance
 from sonic_bin.nodes import combos as C
 from sonic_bin.nodes.console import Console
-from sonic_bin.nodes.group import NODES, ROLES, build_group, load_genome
+from sonic_bin.nodes.group import NODES, ROLES, Pending, build_group, load_genome
 from sonic_bin.tools.offline import render
 
 SR = 48000
@@ -38,7 +38,7 @@ class TestCombos(unittest.TestCase):
         inst, g = group("ambient")
         render(inst, 4.0, sr=SR, capture_pre=False)
         t = 1764815411.0
-        path = C.save(g, self.root, now=t)
+        path = C.save(g.snapshot(), self.root, now=t)
         self.assertEqual(path.parent, self.root / "ambient")
         with open(path, "rb") as f:
             c = tomllib.load(f)
@@ -46,7 +46,7 @@ class TestCombos(unittest.TestCase):
         self.assertEqual(c["style"], "ambient")
         self.assertEqual((c["chord"], c["chord_name"]), (g.sc.degree, g.sc.name()))
         self.assertEqual(c["nodes"], FOUNDERS)
-        second = C.save(g, self.root, now=t)                # same second: a second file, not a clash
+        second = C.save(g.snapshot(), self.root, now=t)                # same second: a second file, not a clash
         self.assertNotEqual(second, path)
         self.assertEqual(C.saved("ambient", self.root), [second, path])   # newest first
         self.assertEqual(C.saved("dark_void", self.root), [])
@@ -57,12 +57,12 @@ class TestCombos(unittest.TestCase):
 
     def test_a_loaded_combination_plays_from_the_next_bar_line(self):
         _, saved = group("dark_void", OTHERS)
-        c = C.load(C.save(saved, self.root))
+        c = C.load(C.save(saved.snapshot(), self.root))
         inst, g = group("ambient")
         render(inst, 2.0, sr=SR, capture_pre=False)
-        built = {r: (gid, g.spec.new_node(r, gid, load_genome(gid))) for r, gid in c["nodes"].items()
+        built = {r: (gid, g.build(r, gid, load_genome(gid))) for r, gid in c["nodes"].items()
                  if gid != g.nodes[r].gid}
-        g.pending = {"style": c["style"], "chord": c["chord"], "nodes": built, "name": "dark_void/test"}
+        g.queue(Pending(style=c["style"], chord=c["chord"], nodes=built, name="dark_void/test"))
         r = render(inst, 8.0, sr=SR, capture_pre=False)
         loaded = [e for e in r.events if e[1] == "combo"]
         self.assertEqual(len(loaded), 1)
@@ -70,8 +70,8 @@ class TestCombos(unittest.TestCase):
         self.assertEqual({r: g.nodes[r].gid for r in ROLES}, OTHERS)
         self.assertEqual(g.style_name, "dark_void")
         self.assertIsNone(g.pending)
-        swaps = [w for w in g.swaps if w[4] == "loaded"]
-        self.assertEqual(sorted(w[1] for w in swaps), sorted(r for r in NODES if FOUNDERS[r] != OTHERS[r]))
+        swaps = [w for w in g.swaps if w.why == "loaded"]
+        self.assertEqual(sorted(w.role for w in swaps), sorted(r for r in NODES if FOUNDERS[r] != OTHERS[r]))
 
     def test_s_saves_and_votes_and_l_brings_saves_back_in_turn(self):
         from sonic_bin.app import Session
@@ -87,19 +87,19 @@ class TestCombos(unittest.TestCase):
             Session.nodes_key(sess, "save")
             self.assertEqual(votes, [3])                    # [nodes] combo_votes
             self.assertEqual(len(C.saved("ambient", self.root)), 1)
-            g.nodes["pad"] = g.spec.new_node("pad", "orbit", load_genome("orbit"))   # then the group moves on ...
+            g.nodes["pad"] = g.build("pad", "orbit", load_genome("orbit"))   # then the group moves on ...
             Session.nodes_key(sess, "load")                 # ... and L brings the save back
-            self.assertEqual(list(g.pending["nodes"]), ["pad"])
-            self.assertEqual(g.pending["nodes"]["pad"][0], "lumen")
-            self.assertEqual(g.pending["info"], {"pad": {"generation": 7}})
-            self.assertEqual(g.pending["name"], "ambient/" + C.saved("ambient", self.root)[0].stem)
+            self.assertEqual(list(g.pending.nodes), ["pad"])
+            self.assertEqual(g.pending.nodes["pad"][0], "lumen")
+            self.assertEqual(g.pending.info, {"pad": {"generation": 7}})
+            self.assertEqual(g.pending.name, "ambient/" + C.saved("ambient", self.root)[0].stem)
             with mock.patch.object(C.time, "time", return_value=4102444800.0):
                 Session.nodes_key(sess, "save")             # a second save: L goes newest, then older
             names = [p.stem for p in C.saved("ambient", self.root)]
             Session.nodes_key(sess, "load")
-            self.assertEqual(g.pending["name"], "ambient/" + names[1])
+            self.assertEqual(g.pending.name, "ambient/" + names[1])
             Session.nodes_key(sess, "load")
-            self.assertEqual(g.pending["name"], "ambient/" + names[0])
+            self.assertEqual(g.pending.name, "ambient/" + names[0])
 
     def test_a_save_votes_for_each_of_the_four(self):
         from sonic_bin.nodes.evolution import NodesEvolution

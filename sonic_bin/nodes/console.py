@@ -1,7 +1,8 @@
 """The group's console (6 Dec): the main thread's one hand on the four-node group.
 
 The group (nodes/group.py) plays on the audio thread. Everything else (the session's keys and page,
-the evolution's newcomers, the meters) reaches it only through here, never through its attributes:
+the evolution's newcomers, the meters) reaches it only through here; this finds the group playing
+(there may be none) and asks it through its main-thread methods (Group.offer, queue, ...):
 
   reading   view(), meters(layer meter), playing(), due(), here(), world()
   writing   offer(role, id, genome, info)   a newcomer, built here (never on the audio thread);
@@ -15,12 +16,11 @@ The group takes what is offered or queued at its next bar line.
 """
 from __future__ import annotations
 
-import copy
 import logging
 import math
 
 from . import combos
-from .group import ROLES, SLOTS, load_genome
+from .group import ROLES, SLOTS, Pending, load_genome
 
 log = logging.getLogger("sonic-bin")
 
@@ -59,40 +59,34 @@ class Console:
     def playing(self) -> dict | None:
         """Who plays each part now (part -> id)."""
         g = self.group()
-        return None if g is None else {r: g.nodes[r].gid for r in ROLES}
+        return None if g is None else g.playing()
 
     def due(self) -> list:
-        """The parts whose organism has lived its span and that have no newcomer on offer yet."""
+        """The parts due a newcomer that have none on offer yet."""
         g = self.group()
-        return [] if g is None else [r for r in ROLES if g.want[r] and g.offers[r] is None]
+        return [] if g is None else g.due()
 
     def here(self) -> set:
         """Everyone playing or on offer: one organism, one place."""
         g = self.group()
-        if g is None:
-            return set()
-        return {n.gid for n in g.nodes.values()} | {o[0] for o in g.offers.values() if o is not None}
+        return set() if g is None else g.here()
 
     def world(self) -> str | None:
         """The world playing, or the one asked for next."""
         g = self.group()
-        return None if g is None else (g.next_style or g.style_name)
+        return None if g is None else g.world()
 
     # --- writing (the main thread) ----------------------------------------------------
     def offer(self, r: str, gid: str, genome: dict, info: dict | None = None) -> bool:
-        """A newcomer for part r, built now; the group takes it once the old one is due, at a bar line.
-        False if it can't be built (or no group plays)."""
+        """A newcomer for part r (Group.offer). False if it can't be built (or no group plays)."""
         g = self.group()
         if g is None:
             return False
         try:
-            node = g.spec.new_node(r, gid, copy.deepcopy(genome))
+            g.offer(r, gid, genome, info)
         except Exception:
             log.exception("evolution: %s could not be built as %s", gid, r)
             return False
-        if r == "drone":
-            g.key_move(node)                        # its related key and washes, here (not on the audio thread)
-        g.offers[r] = (gid, node, dict(info or {}))
         return True
 
     def queue_combo(self, newest: bool = False, info=None) -> str | None:
@@ -102,7 +96,7 @@ class Console:
         g = self.group()
         if g is None:
             return None
-        style = g.next_style or g.style_name
+        style = g.world()
         paths = combos.saved(style)
         if not paths:
             log.info("nodes: no saved combination in %s yet (S saves one)", style)
@@ -115,19 +109,20 @@ class Console:
             log.warning("nodes: %s", ex)
             return None
         built, about = {}, {}
+        playing = g.playing()
         for r in ROLES:
             gid = c["nodes"][r]
-            if gid == g.nodes[r].gid:
+            if gid == playing[r]:
                 continue
             try:
-                built[r] = (gid, g.spec.new_node(r, gid, load_genome(gid)))
+                built[r] = (gid, g.build(r, gid, load_genome(gid)))
             except Exception as ex:                     # archived away, or no longer plays the part
                 log.warning("nodes: %s can't play %s (%s); the %s plays on", gid, r, ex, r)
                 continue
             if info is not None:
                 about[r] = info(gid)
         name = f"{style}/{paths[i].stem}"
-        g.pending = {"style": c["style"], "chord": c["chord"], "nodes": built, "info": about, "name": name}
+        g.queue(Pending(style=c["style"], chord=c["chord"], nodes=built, info=about, name=name))
         log.info("nodes: %s from the next 4-bar line (%d of %d in %s)", paths[i].name, i + 1, len(paths), style)
         return name
 
@@ -136,9 +131,10 @@ class Console:
         g = self.group()
         if g is None:
             return None
-        path = combos.save(g)
-        g.combo = f"{g.style_name}/{path.stem}"
-        return path, self.playing(), g.style_name
+        snap = g.snapshot()
+        path = combos.save(snap)
+        g.saved_as(f"{snap.style}/{path.stem}")
+        return path, snap.nodes, snap.style
 
     def next_world(self) -> str | None:
         g = self.group()
@@ -147,20 +143,16 @@ class Console:
     def set_rate(self, rate: float) -> None:
         g = self.group()
         if g is not None:
-            g.rate = float(rate)
+            g.set_rate(rate)
 
     def set_breeder(self, alive: bool, note: str = "", warn: bool = False) -> None:
         """What the page says about the breeder."""
         g = self.group()
         if g is not None:
-            g.breeder, g.breeder_note, g.breeder_warn = bool(alive), note, bool(warn)
+            g.set_breeder(alive, note, warn)
 
     def fill_info(self, info) -> None:
-        """Where each organism playing comes from (info(id): parents, generation), for those not told yet
-        (the opening four)."""
+        """Where each organism playing comes from (info(id): parents, generation), for those not told yet."""
         g = self.group()
-        if g is None:
-            return
-        for r in ROLES:
-            if not g.info[r]:
-                g.info[r] = info(g.nodes[r].gid)
+        if g is not None:
+            g.fill_info(info)
