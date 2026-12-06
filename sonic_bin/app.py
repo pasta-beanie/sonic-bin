@@ -299,6 +299,7 @@ class Session:
         self.gui = WebBridge(self.cfg.get("web", {}))
         self.gui.verdicts = self.verdicts
         self.gui.on_reaction = self.react
+        self.gui.silent_part = self.console.silent
         self.gui.start()
         self.pump.listeners.append(self.gui.on_event)
         print(f"habitat: {self.gui.url}")
@@ -336,11 +337,13 @@ class Session:
             from .nodes import combos
             path, four, world = c.save()
             w = int(self.cfg.get("nodes", {}).get("combo_votes", combos.VOTES))
+            heard = {r: g for r, g in four.items() if not c.silent(r, g)}    # a silent part gets no votes
             if self.verdicts is not None and w > 0:
-                self.verdicts.saved(four, world, w)
+                self.verdicts.saved(heard, world, w)
             log.info("nodes: saved %s (%d votes each for %s)", path, w if self.verdicts is not None else 0,
                      ", ".join(four.values()))
-            self.react("save", "", "", four=dict(four))
+            if hasattr(self, "react"):
+                self.react("save", "", "", four=dict(four))
         elif op == "load":
             self.load_combo()
         elif op == "new" and self.nodes_evo is not None:          # the page's "new sound": all four at once
@@ -369,8 +372,9 @@ class Session:
         for name in SLOTS[role]:
             self.engine.commands.push("mute", name, bool(on))
         log.info("nodes: %s %s", role, "muted" if on else "unmuted")
-        self.react("mute" if on else "unmute", (self.console.playing() or {}).get(role, ""), role)
-        if self.nodes_evo is not None:
+        if hasattr(self, "react"):
+            self.react("mute" if on else "unmute", (self.console.playing() or {}).get(role, ""), role)
+        if getattr(self, "nodes_evo", None) is not None:
             self.nodes_evo.muted(role, on)          # timed for the breeder (nodes/mutetime.py)
 
     def td_snapshot(self, cp) -> dict:

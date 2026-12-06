@@ -60,15 +60,19 @@ def clean_id(gid) -> str:
     return gid
 
 
-def add(root, gid: str, text: str, tone: str = "", role: str = "", world: str = "") -> dict:
-    """Keep one note. Raises ValueError for an empty note or a bad id."""
+def add(root, gid: str, text: str, tone: str = "", role: str = "", world: str = "", heard: str = "") -> dict:
+    """Keep one note. Raises ValueError for an empty note or a bad id. heard: written on a part that
+    makes no sound in its world, what played in its place (the note is about that, not the organism)."""
     text = " ".join(str(text or "").split())[:MAX_TEXT]
     if not text:
         raise ValueError("an empty note")
     if tone not in TONES:
         raise ValueError("tone: good, bad or nothing")
-    return _append(root, {"kind": "note", "id": clean_id(gid), "text": text, "tone": tone,
-                          "role": str(role or "")[:16], "world": str(world or "")[:32]})
+    d = {"kind": "note", "id": clean_id(gid), "text": text, "tone": tone,
+         "role": str(role or "")[:16], "world": str(world or "")[:32]}
+    if heard:
+        d["heard"] = str(heard)[:120]
+    return _append(root, d)
 
 
 def kick(root, gid: str, role: str = "", world: str = "", why: str = "") -> dict:
@@ -163,8 +167,8 @@ def other_moments(since: float, folder=None) -> list:
             m = M.load(p)
         except (OSError, ValueError):
             continue
-        rs = [r for r in m.get("reactions", []) if float(r.get("t", 0)) > since and r.get("kind") in ("vote", "mute", "unmute", "save")
-              and not r.get("text")]
+        rs = [r for r in m.get("reactions", []) if float(r.get("t", 0)) > since and r.get("kind") in ("vote", "mute", "unmute", "save", "refused")
+              and (not r.get("text") or r.get("kind") == "refused")]
         if not rs:
             continue
         what = []
@@ -173,6 +177,11 @@ def other_moments(since: float, folder=None) -> list:
                 what.append(f"{'+' if r.get('vote', 0) > 0 else '−'}1 {r.get('role', '')} {r.get('id', '')}")
             elif r["kind"] == "save":
                 what.append("saved the four")
+            elif r["kind"] == "refused":
+                v = r.get("vote", 0)
+                act = "kick-out" if v == -3 else f"{'+' if v > 0 else '−'}1"
+                what.append(f"{act} on {r.get('role', '')} {r.get('id', '')} refused: it made no sound, "
+                            f"Ben heard {r.get('heard', '?')}" + (f" (\"{r['text']}\")" if r.get("text") else ""))
             else:
                 what.append(f"{r['kind']}d {r.get('role', '')} {r.get('id', '')}")
         try:
@@ -235,7 +244,8 @@ def report(root, new_only: bool = False, moments=None) -> str:
             ctx = ", ".join(x for x in (d.get("role"), d.get("world")) if x)
             if d["kind"] == "note":
                 tone = {"good": "GOOD", "bad": "BAD"}.get(d.get("tone"), "NOTE")
-                lines.append(f"- {_when(d.get('t'))} {tone}" + (f" ({ctx})" if ctx else "") + f": {d['text']}")
+                lines.append(f"- {_when(d.get('t'))} {tone}" + (f" ({ctx})" if ctx else "") + f": {d['text']}"
+                             + (f"  [this part made no sound; Ben heard {d['heard']}]" if d.get("heard") else ""))
             else:
                 lines.append(f"- {_when(d.get('t'))} KICKED OUT" + (f" ({ctx})" if ctx else "")
                              + (f": {d['why']}" if d.get("why") else ""))

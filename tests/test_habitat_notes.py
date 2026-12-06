@@ -178,6 +178,43 @@ class TestNotesOnThePage(unittest.TestCase):
         self.assertEqual(got["a01234"]["notes"][0]["tone"], "bad")
         self.assertEqual(got["a00001"]["notes"], [])
 
+    def test_a_part_that_makes_no_sound_takes_notes_but_no_votes(self):
+        """Goal loop 6-7 Dec: a vote on a silent part would judge what nobody hears."""
+        h = {"X-Sonicbin": "1"}
+        reacted = []
+        self.b.silent_part = lambda role, gid: "the world's wash on the drone's note" if role == "pad" else None
+        self.b.on_reaction = lambda kind, gid, role, **x: reacted.append((kind, gid, role))
+        pad = {"id": "a01111", "role": "pad", "world": "ambient"}
+        for body in ({**pad, "vote": 1, "text": ""}, {**pad, "vote": -1, "text": "too bright"}, {**pad, "kick": True}):
+            status, data = self.req("POST", "/verdict", json.dumps(body), h)
+            self.assertEqual(status, 409)
+            self.assertIn("makes no sound in this world", json.loads(data)["error"])
+        status, data = self.req("POST", "/verdict", json.dumps({**pad, "vote": 0, "text": "lovely wash"}), h)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(data)["note"]["heard"], "the world's wash on the drone's note")
+        self.assertEqual(self.req("POST", "/verdict", json.dumps({"id": "a02222", "role": "drone", "world": "ambient",
+                                                                  "vote": 1, "text": ""}), h)[0], 200)
+        self.assertEqual(reacted, [("refused", "a01111", "pad")] * 3 + [("note", "a01111", "pad"), ("vote", "a02222", "drone")])
+        self.assertFalse(list(self.tmp.glob("inbox-*")) and any("a01111" in f.read_text() for f in self.tmp.glob("inbox-*")))
+
+
+class TestSilentParts(unittest.TestCase):
+    def test_the_group_knows_which_parts_make_no_sound(self):
+        from sonic_bin.config import defaults
+        from sonic_bin.engine.piece import PieceInstance
+        from sonic_bin.nodes.group import ROLES, build_group
+        inst = PieceInstance(build_group({"drone": "nebula", "pad": "lumen", "texture": "frost", "accents": "prism"},
+                                         style="ambient", candidates={r: [] for r in ROLES}), 1, 48000, defaults()["safety"])
+        g = inst.ctx.state.group
+        self.assertEqual(g.silent("pad"), "the world's wash on the drone's note")      # the ambient pad: -60 dB
+        self.assertIsNone(g.silent("drone"))
+        tex = g.seats["texture"].node.genome["texture"]
+        self.assertIsNone(g.silent("texture")) if tex["level"] > 0 else None
+        tex["level"], tex["field"] = 0.0, ""
+        self.assertEqual(g.silent("texture"), "the world's forest recording")
+        tex["field"], tex["field_level"] = "rain", 0.3                                   # its own recording: heard
+        self.assertIsNone(g.silent("texture"))
+
 
 if __name__ == "__main__":
     unittest.main()

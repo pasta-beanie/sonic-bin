@@ -84,6 +84,7 @@ class WebBridge:
         self.notes_root = cfg.get("notes_root")   # where the notes are kept (None: the population, evo/view.home())
         self.verdicts = None          # evo/verdicts.Verdicts, set by the app; None: built from notes_root on first use
         self.on_reaction = None       # the app's react(kind, id, role, **extra): each verdict's moment is kept
+        self.silent_part = None       # the app's Console.silent(role, id): what plays instead of a silent part
 
     # --- the server ----------------------------------------------------------------------
     def start(self) -> None:
@@ -148,13 +149,21 @@ class WebBridge:
                     vote = body.get("vote", 0)
                     if role not in VOTE_ROLES or not isinstance(world, str) or not isinstance(text, str):
                         raise ValueError("a verdict needs a part, a world and text")
+                    instead = bridge.silent_part(role, str(body.get("id"))) if bridge.silent_part else None
+                    if instead and (body.get("kick") is True or vote):     # a vote would judge what nobody hears
+                        if bridge.on_reaction is not None:                  # still a reaction: to what he heard instead
+                            bridge.on_reaction("refused", str(body.get("id")), role, heard=instead, text=text or None,
+                                               vote=-3 if body.get("kick") is True else vote)
+                        return self._json({"error": f"{body.get('id')} makes no sound in this world: what you hear "
+                                           f"in the {role} is {instead}. Votes and kick-outs there aren't counted; "
+                                           f"a note alone (⌘-Enter) is kept."}, 409)
                     if body.get("kick") is True:
                         d = bridge.verdicts_now().kick(body.get("id"), role, world)
                         bridge.put(("nodes", "kick", role, d["id"]))     # the group lets it go at the next bar line
                     else:
                         if isinstance(vote, bool):                      # true == 1: not a vote
                             raise ValueError("a vote is +1, -1 or 0")
-                        d = bridge.verdicts_now().judge(body.get("id"), vote, role, world, text)
+                        d = bridge.verdicts_now().judge(body.get("id"), vote, role, world, text, heard=instead or "")
                 except (ValueError, AttributeError, TypeError) as ex:
                     return self._json({"error": str(ex)}, 400)
                 except OSError as ex:

@@ -89,6 +89,18 @@ class TestCombos(unittest.TestCase):
         self.assertEqual(len({e[0] for e in came}), 1)      # all at the same moment
         self.assertEqual({r: g.seats[r].node.gid for r in ROLES}, OTHERS)
 
+    def test_a_save_gives_no_votes_to_a_part_that_makes_no_sound(self):
+        from sonic_bin.app import Session
+        inst, g = group("ambient")
+        got = []
+        sess = types.SimpleNamespace(console=Console(lambda: inst), cfg={"nodes": {"combo_votes": 2}},
+                                     verdicts=types.SimpleNamespace(saved=lambda four, world, w: got.append(four)))
+        with mock.patch.object(C, "COMBOS", self.root):
+            Session.nodes_key(sess, "save")
+        self.assertEqual(len(C.load(C.saved("ambient", self.root)[0])["nodes"]), 4)   # the file keeps all four
+        self.assertNotIn("pad", got[0])                                               # the ambient pad is silent
+        self.assertEqual(set(got[0]), {r for r in ROLES if not g.silent(r)})
+
     def test_s_saves_and_votes_and_l_brings_saves_back_in_turn(self):
         from sonic_bin.app import Session
         inst, g = group("ambient")

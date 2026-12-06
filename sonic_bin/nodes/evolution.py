@@ -211,7 +211,9 @@ class NodesEvolution(Evolution):
     def muted(self, role: str, on: bool) -> None:
         """The page's mute button on a part (app.py), timed against whoever plays it now."""
         playing = self.console.playing() or {}
-        self.mutes.mute(role, on, playing.get(role))
+        gid = playing.get(role)
+        silent = gid is not None and self.console.silent(role, gid)    # muting it mutes what plays instead
+        self.mutes.mute(role, on, None if silent else gid)
 
     def _report_mutes(self, stays: list) -> None:
         for gid, muted_s, heard_s in stays:

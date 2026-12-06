@@ -43,6 +43,7 @@ from .key import on_grid, related_root, with_root
 
 
 ROLES = NODES = ("drone", "pad", "texture", "accents")
+SILENT_DB = -50.0           # a part the world turns this far down is not heard (the ambient pad: -60)
 SLOTS = {r: LAYERS[r] for r in ROLES}                # the layers each node sounds on
 XFADE_S = 8.0               # a newcomer crossfades with the one it replaces over this long
 OPEN_S = 6.0                # the opening parts rise over this long
@@ -277,6 +278,23 @@ class Group:
                                round(sum(sw.values()) / 4, 3)))
         self._publish()
 
+    def silent(self, r: str) -> str | None:
+        """None while part r's organism is heard; when this world gives it no sound (its gain at
+        SILENT_DB or under, or the organism's own level 0), what plays in its place, in plain words:
+        a vote there would judge something nobody hears (goal loop, 6-7 Dec)."""
+        s = self.seats[r]
+        own = s.node.genome.get(r, {})
+        world_db = self.style.gains_db.get(r, 0.0) + self.spec.gains_db.get(r, 0.0)
+        own_field = r == "texture" and bool(own.get("field")) and float(own.get("field_level", 0.0)) > 0.0
+        if world_db > SILENT_DB and (float(own.get("level", 1.0)) > 0.0 or own_field):
+            return None
+        instead = []
+        if r == "pad" and any(w.with_ == "pad" for w in self.style.stretch or ()):
+            instead.append("the world's wash on the drone's note")
+        if r == "texture" and self.style.bed is not None and not own_field:
+            instead.append(f"the world's {self.style.bed.name} recording")
+        return " and ".join(instead) or "nothing"
+
     def level(self, r: str) -> float:
         """The node's level now (its world gain x the weather), 1 = as bred; 0 while it waits to come in."""
         s = self.seats[r]
@@ -456,7 +474,7 @@ class Group:
                           "busy": round(s.node.part.busy(), 3),
                           "age": s.age, "life": round(self.lifespan(r)),
                           "gen": s.info.get("generation"), "parents": s.info.get("parents", []),
-                          "ready": s.offer is not None}
+                          "ready": s.offer is not None, "silent": self.silent(r)}
                       for r, s in self.seats.items()},
             "swell": round(sum((self.sc.swell(t, r) + 1) / 2 for r in ROLES) / 4, 3),
             "motion": dict(self.motion),

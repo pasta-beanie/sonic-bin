@@ -88,6 +88,14 @@ class Console:
             return False
         return True
 
+    def silent(self, r: str, gid: str) -> str | None:
+        """What plays in part r's place if gid plays it now and makes no sound here (Group.silent);
+        None if it is heard, or has left (then it can't be told: the verdict stands)."""
+        g = self.group()
+        if g is None or g.playing().get(r) != gid:
+            return None
+        return g.silent(r)
+
     def kick(self, r: str, gid: str) -> bool:
         """Ben kicked part r's organism (gid) out on the page: due a newcomer now (Group.kick)."""
         g = self.group()

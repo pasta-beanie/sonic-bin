@@ -483,7 +483,7 @@ function demoSnap() {
   ROLES.forEach((r, i) => {
     const e = swellOf(r, t);
     nodes[r] = { id: d.ids[r], state: "playing", age: d.age[r], energy: +e.toFixed(3),
-                 level_db: r === "pad" ? -60 : -30 + 14 * e, busy: r === "texture" ? 0.6 : 0.15, life: 120, gen: 30 + i * 3,
+                 level_db: r === "pad" ? -60 : -30 + 14 * e, silent: r === "pad" ? "the world's wash on the drone's note" : null, busy: r === "texture" ? 0.6 : 0.15, life: 120, gen: 30 + i * 3,
                  parents: ["g0" + (1100 + i * 7), "g0" + (1090 + i * 5)], ready: false };
   });
   const level = r => r === "pad" ? 0 : Math.min(1, 0.3 + 0.35 * nodes[r].energy + 0.35 * Math.exp(-(now() - lastHit[r]) / 0.6));
@@ -552,6 +552,7 @@ const voteBox = $("votes");
 for (const r of ROLES) {
   const g = document.createElement("span");
   g.className = "vote-grp";
+  g.dataset.role = r;
   g.innerHTML = `<span class="who">${r}</span>
     <button class="btn sq" data-v="-1" aria-label="less like this ${r}">−</button>
     <button class="btn sq" data-v="1" aria-label="more like this ${r}">+</button>`;
@@ -603,6 +604,10 @@ function render() {
   // lost stream: nothing to command, so the controls rest until sonic-bin is back
   for (const b of document.querySelectorAll(".simple-ctl button, .simple-ctl input, .side button, .side input"))
     b.disabled = !live || (!view && !b.classList.contains("play-btn") && b.id !== "panicBtn");
+  for (const g of document.querySelectorAll(".vote-grp")) {            // a part that makes no sound here: no votes
+    const nd = view && view.nodes[g.dataset.role];
+    if (nd && nd.silent) g.querySelectorAll("button").forEach(b => { b.disabled = true; b.title = `${nd.id} makes no sound here: you hear ${nd.silent}`; });
+  }
   for (const b of document.querySelectorAll(".play-btn")) {
     b.querySelector("span").className = playing ? "ico-stop" : "ico-play";
     setText(b.querySelector(".play-txt"), playing ? "stop" : "play");
@@ -739,7 +744,7 @@ function renderNotes() {
     const armed = P.armed && now() - P.armed < 4 && P.armedId === id;
     P.kick.classList.toggle("arm", !!armed);
     setText(P.kick, out ? "kicked out" : armed ? "sure? kick out" : "kick out");
-    P.kick.disabled = out;
+    P.kick.disabled = out || !!(view && view.nodes[r] && view.nodes[r].silent);
     P.el.classList.toggle("kicked", out);
   }
 }
@@ -751,7 +756,8 @@ function noteOf(r, nd) {
   if (isMuted(r)) return "muted · mute again to bring it back";
   if (s === "waiting") return "waiting to come in";
   if (s === "new") { const w = lastSwap(r, nd.id); return "just arrived" + (w ? ` · ${w[4]}` : ""); }
-  if (nd.level_db !== undefined && nd.level_db <= -55) return r === "pad" ? "silent here · a wash carries its voice" : "silent here";
+  if (nd.silent) return `silent here · you hear ${nd.silent} · notes only`;
+  if (nd.level_db !== undefined && nd.level_db <= -55) return "silent here";
   if (nd.ready) return "a newcomer is ready";
   return "";
 }
@@ -765,6 +771,11 @@ function renderParts() {
     const v = sessionVotes[nd.id] || 0;
     setText(P.count, v > 0 ? "+" + v : String(v));
     P.el.classList.toggle("muted", m);
+    P.el.querySelectorAll("[data-v]").forEach(b => {
+      if (b.dataset.title === undefined) b.dataset.title = b.title;      // its own title, kept once
+      b.disabled = !!nd.silent;
+      b.title = nd.silent ? `${nd.id} makes no sound here: you hear ${nd.silent}` : b.dataset.title;
+    });
     P.mute.setAttribute("aria-pressed", String(m));
     P.mute.setAttribute("aria-label", (m ? "unmute " : "mute ") + r);
   }

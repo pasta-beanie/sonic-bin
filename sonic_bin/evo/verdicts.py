@@ -44,8 +44,9 @@ class Verdicts:
         self.pop = PopulationView(self.root)
         self._lock = threading.Lock()
 
-    def judge(self, gid, value: int, role: str = "", world: str = "", text: str = "") -> dict:
-        """A + (1) or - (-1) vote, with the note typed above it if any; value 0 is a note alone."""
+    def judge(self, gid, value: int, role: str = "", world: str = "", text: str = "", heard: str = "") -> dict:
+        """A + (1) or - (-1) vote, with the note typed above it if any; value 0 is a note alone.
+        heard: for a note on a part that makes no sound here, what Ben heard in its place."""
         gid = notes.clean_id(gid)
         if value not in (-1, 0, 1):
             raise ValueError("a vote is +1, -1 or 0")
@@ -53,7 +54,7 @@ class Verdicts:
         if not value and not text:
             raise ValueError("an empty note")
         with self._lock:
-            note = notes.add(self.root, gid, text, {1: "good", -1: "bad", 0: ""}[value], role, world) if text else None
+            note = notes.add(self.root, gid, text, {1: "good", -1: "bad", 0: ""}[value], role, world, heard) if text else None
             if value:
                 self._box(gid).vote(gid, value, "user", f"{'+' if value > 0 else '-'} on the habitat page ({role})")
         return {"id": gid, "vote": value, "note": note, "kicked": False}
