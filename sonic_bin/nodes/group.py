@@ -169,6 +169,7 @@ class Group:
             part.gain = db(self.style.gains_db.get(r, 0.0) + float(g.get(r, 0.0)))
             part.bright_add = self.style.bright
             part.ceiling = dict(self.style.ceiling or {})
+            part.throb = dict(self.style.throb) if self.style.throb else None
             if r == "accents":
                 part.bell_spec = self.style.bell
 
@@ -219,7 +220,7 @@ class Group:
         for s, buf in zip(specs, bufs):
             with_ = s.get("with", "drone")
             layer = SLOTS["pad"][0] if with_ == "pad" else SLOTS["texture"][1]
-            wait = 0 if self.entered.get(with_) is not None else self.style.enter.get(with_, 0) * STEPS_PER_BAR * p.sr * 60.0 / BPM
+            wait = 0 if self.entered.get(with_) is not None else self.enter(with_) * STEPS_PER_BAR * p.sr * 60.0 / BPM
             v = p.held_buffer(layer, buf, amp=float(s.get("level", 0.2)) * CALIBRATE["field"],
                               band=tuple(s.get("band", (40.0, 250.0))), attack_ms=XFADE_S * 1000.0, delay=int(wait),
                               drift=float(s.get("drift", 0.0)))
@@ -317,11 +318,15 @@ class Group:
         """The opening: each component comes in on its bar (the world's enter), rising over fade_bars."""
         p = self.p
         for r in ROLES:
-            if self.entered[r] is None and bar >= self.style.enter.get(r, 0):
+            if self.entered[r] is None and bar >= self.enter(r):
                 self.entered[r] = bar
                 fade = OPEN_S if bar == 0 else self.style.fade_bars * STEPS_PER_BAR
                 self.nodes[r].part.begin(p, self.sc, fade)
                 p._engine.events.emit((p.now, "enter", r, self.nodes[r].gid))
+
+    def enter(self, r: str) -> int:
+        """The bar this part comes in on: the world's opening build (judged: all at once)."""
+        return 0 if self.spec.judge else self.style.enter.get(r, 0)
 
     def lifespan(self, r: str) -> float:
         slow, fast = LIFE_BARS
@@ -491,24 +496,31 @@ class Spec(types.SimpleNamespace):
 
 def build_group(donors: dict, style: str = "ambient", gains_db: dict | None = None, seed: int = 1,
                 candidates: dict | None = None, rate: float = 0.5, styles: dict | None = None, order=None,
-                **_retired):
+                genomes: dict | None = None, sr: int | None = None, judge: bool = False, **_retired):
     """donors: component -> organism id, for all four. candidates: component -> ids that may be swapped
     in when no breeder offers a newcomer (None or {}: none). rate: the evolution rate, 0-1. styles:
-    config.toml's [nodes.styles]. order: the worlds Y moves between. Returns a playable piece module."""
+    config.toml's [nodes.styles]. order: the worlds Y moves between. genomes: id -> genome for organisms
+    not (or not yet) on disk. sr: the sample rate it will play at (default config.toml's). judge: the
+    pre-listen's way (organism.build_module): this world only, all four from the first bar.
+    Returns a playable piece module."""
     missing = [r for r in ROLES if not donors.get(r)]
     if missing:
         raise ValueError(f"no organism chosen for {', '.join(missing)}")
     blocks = style_objects(styles)
     if style not in blocks:
         raise ValueError(f"no style {style!r} (styles: {', '.join(blocks)})")
+    if judge:
+        blocks = {style: blocks[style]}
     cands = {r: [g for g in (candidates or {}).get(r, []) if g != donors[r]] for r in ROLES}
     spec = Spec(donors=dict(donors), style=style, seed=int(seed), styles=blocks, gains_db=dict(gains_db or {}),
                 order=tuple(o for o in (order or STYLE_ORDER) if o in blocks) or tuple(blocks),
-                rate=float(rate), candidates={r: ([donors[r]] + cands[r]) if cands[r] else [] for r in ROLES})
+                rate=float(rate), candidates={r: ([donors[r]] + cands[r]) if cands[r] else [] for r in ROLES},
+                judge=bool(judge))
     built = {}
-
-    from ..config import load as load_cfg
-    sr = int(load_cfg()["audio"]["samplerate"])
+    given = dict(genomes or {})
+    if sr is None:
+        from ..config import load as load_cfg
+        sr = int(load_cfg()["audio"]["samplerate"])
 
     def new_node(r, gid, g):
         n = Node(r, gid, g)
@@ -518,7 +530,7 @@ def build_group(donors: dict, style: str = "ambient", gains_db: dict | None = No
 
     def make_node(r, gid):
         if (r, gid) not in built:
-            built[(r, gid)] = new_node(r, gid, load_genome(gid))
+            built[(r, gid)] = new_node(r, gid, given[gid] if gid in given else load_genome(gid))
         return built[(r, gid)]
     spec.make_node = make_node
     spec.new_node = new_node

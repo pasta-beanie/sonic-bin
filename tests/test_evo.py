@@ -73,6 +73,21 @@ class TestGenomes(unittest.TestCase):
         a, b = play(g), play(g)
         self.assertTrue(np.array_equal(a.audio, b.audio))
 
+    def test_it_is_judged_as_it_is_heard_live(self):
+        """6 Dec (s4w): the pre-listen plays the organism in the ambient world, as the live group does:
+        the world's levels (the saw pad silent), its ceiling, all four parts from the first bar."""
+        from sonic_bin.nodes.group import db
+        from sonic_bin.styles import REGISTRY
+        world = REGISTRY["ambient"]
+        inst = PieceInstance(build_module(founders()[0]), None, SR, defaults()["safety"])
+        render(inst, 2.0, capture_pre=False)
+        grp = inst.ctx.state.group
+        self.assertEqual(grp.style_name, "ambient")
+        self.assertEqual(set(grp.entered.values()), {0})                          # all in, no opening build
+        self.assertAlmostEqual(grp.nodes["pad"].part.gain, db(world.gains_db["pad"]))
+        self.assertEqual(grp.nodes["texture"].part.ceiling, dict(world.ceiling))
+        self.assertEqual(list(grp.spec.styles), ["ambient"])                     # only its world's washes are made
+
     def test_any_genome_hot_swaps_on_a_bar_line(self):
         fs = founders()
         a = PieceInstance(build_module(fs[0]), None, SR, defaults()["safety"])
@@ -84,6 +99,23 @@ class TestGenomes(unittest.TestCase):
         x = swaps[1][0] / bar
         self.assertLess(abs(x - round(x)) * bar, 1.0)
         self.assertTrue(np.isfinite(r.audio).all())
+
+
+class TestRelisten(unittest.TestCase):
+    def test_the_living_judged_under_older_rules_are_listened_to_again_once(self):
+        import types
+        from unittest import mock
+        from sonic_bin.evo import breeder
+        from sonic_bin.evo.fitness import SCORING_VERSION
+        pre = {"a": {"version": "s4"}, "b": {"version": SCORING_VERSION}, "c": {}}
+        added = []
+        pop = types.SimpleNamespace(state={"living": ["a", "b", "c"]}, latest_prelisten=lambda g: pre[g],
+                                    genome=lambda g: {"id": g}, save=lambda: None,
+                                    add_fitness=lambda gid, kind, v, **kw: added.append((gid, kind, v, kw["version"])))
+        F = {"total": 0.7, "components": {}, "descriptors": {}, "notes": [], "version": SCORING_VERSION}
+        with mock.patch.object(breeder, "evaluate", lambda g, s: F):
+            self.assertEqual(breeder.relisten_stale(pop), ["a", "c"])
+        self.assertEqual(added, [("a", "prelisten", 0.7, SCORING_VERSION), ("c", "prelisten", 0.7, SCORING_VERSION)])
 
 
 class TestVariation(unittest.TestCase):

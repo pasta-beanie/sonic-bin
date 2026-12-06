@@ -53,6 +53,27 @@ def seed_population(pop: Population, founders_dir, out=None, seconds: float = 70
     pop.save()
 
 
+def relisten_stale(pop: Population, out=None, seconds: float = 70.0) -> list:
+    """Every living organism whose last pre-listen was judged under older rules (its version isn't
+    SCORING_VERSION) is listened to again, so newborns and the living compete on the same terms.
+    Once, after a change of rules; the old entries stay in the lineage."""
+    from .fitness import SCORING_VERSION
+    stale = [g for g in pop.state["living"] if pop.latest_prelisten(g).get("version") != SCORING_VERSION]
+    for gid in stale:
+        try:
+            g = pop.genome(gid)
+        except KeyError:
+            continue
+        F = evaluate(g, seconds)
+        pop.add_fitness(gid, "prelisten", F.get("total", 0.0), components=F.get("components", {}),
+                        descriptors=F.get("descriptors", {}), notes=F.get("notes", []) + ["rescored"],
+                        version=F.get("version"))
+        pop.save()
+        if out:
+            out(("log", f"{gid} listened to again ({SCORING_VERSION}): fitness {F.get('total', 0.0):.2f}"))
+    return stale
+
+
 def reseed_niches(pop: Population, founders_dir, out=None, seconds: float = 40.0) -> list:
     """Bring back extinct founders whose niche has room (fewer than its share of the population).
     A founder is extinct when no living organism descends from it. The returning copy gets a new
@@ -276,6 +297,7 @@ def main(inq, outq, cfg: dict, root=None):
     put = lambda m: outq.put(m)
     seed_population(pop, pop.root / "founders", put, c["prelisten_s"])
     put(("ready",))
+    relisten_stale(pop, put, c["prelisten_s"])
     reseed_niches(pop, pop.root / "founders", put, c["prelisten_s"])
     pop.fossilise()                                 # block 5b: what's out of play leaves the record
     rng = np.random.default_rng([int(c["seed"]), pop.state["counter"]])

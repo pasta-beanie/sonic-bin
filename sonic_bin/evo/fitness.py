@@ -31,7 +31,8 @@ import numpy as np
 
 PRELISTEN_S = 70.0
 SKIP_S = 3.0                    # not judged: the room filling and the parts fading in
-SCORING_VERSION = "s4"          # bump on any change to the rules; recorded with every pre-listen
+SCORING_VERSION = "s4w"         # bump on any change to the rules; recorded with every pre-listen
+                                # (s4w, 6 Dec: s4's rules, the organism heard in its world: evo/organism.build_module)
 WEIGHTS = {"warmth": 0.25, "swell": 0.25, "drift": 0.20, "space": 0.15, "calm": 0.10, "cohesion": 0.05}
 ORDER = tuple(WEIGHTS)
 

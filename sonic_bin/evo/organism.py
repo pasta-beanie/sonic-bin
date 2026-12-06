@@ -18,8 +18,10 @@ the mode's degrees, stacked by the pad's colour) and moves it every chord_s seco
 degree, and the weather: two slow waves (swell_s) that swell each part's level, the pad's
 brightness and how often clouds and accents come, each part a little after the other.
 
-build_module(genome) makes a playable piece of one genome (the pre-listen, the clips); the
-four-node group (sonic_bin/nodes/group.py) plays four parts from four organisms on one Soundscape.
+The four-node group (sonic_bin/nodes/group.py) plays four parts from four organisms on one Soundscape,
+in a world. build_module(genome) plays one genome's four parts the same way, in the ambient world
+(the pre-listen, the clips): what the breeder judges is what is heard live (6 Dec; until then it
+played the genome on its own, in its own room, with the pad the ambient world mutes).
 """
 from __future__ import annotations
 
@@ -137,6 +139,7 @@ class Part:
         self.gain = 1.0                         # the world's level for this part
         self.bright_add = 0.0                   # the world's brightness offset (the pad)
         self.ceiling: dict = {}                 # the world's ceiling (Style.ceiling): texture_hz, accent_hz, shimmer, field_hz
+        self.throb: dict | None = None          # the world's throb on the drone (Style.throb): rate_hz, depth
         self.held: list = []
 
     def level(self, p, sc) -> float:
@@ -178,6 +181,8 @@ class DronePart(Part):
         lv = self.level(p, sc)
         k = dict(warmth=d["warmth"], drift_cents=d["drift_cents"], drift_s=d["drift_s"], level=lv,
                  attack_ms=fade_s * 1000.0)
+        if self.throb:
+            k["throb"] = (float(self.throb["rate_hz"]), float(self.throb["depth"]))
         a = d["level"] * CALIBRATE["drone"]
         self.held = [p.drone(self.layers[0], hz, amp=a, **k)]
         if d["fifth"] > 0.01:
@@ -365,21 +370,6 @@ class AccentPart(Part):
 PARTS = {"drone": DronePart, "pad": PadPart, "texture": TexturePart, "accents": AccentPart}
 
 
-def space_of(g: dict, accents: dict | None = None) -> dict:
-    """The genome's room, as engine/depth.py takes it (each part sent on its own: the drone almost
-    dry and high-passed out of the reverb, the pad deep, the texture wide, the accents into the echo)."""
-    s = g["space"]
-    a = accents or g["accents"]
-    w = s["wet"]
-    return {"reverb_seconds": s["reverb_s"], "delay_beats": (s["delay_l_ms"] / 1000.0, s["delay_r_ms"] / 1000.0),
-            "delay_feedback": s["feedback"], "delay_pingpong": False, "delay_to_reverb": s["delay_to_reverb"],
-            "reverb_hpf_hz": s["reverb_hpf_hz"], "delay_db": -3.0, "reverb_db": 0.0,
-            "delay_send": {"events": 0.2 * w, "drone": 0.0, "pad": 0.15 * w, "texture": 0.35 * w,
-                           "accents": a["delay_send"]},
-            "reverb_send": {"events": 0.5 * w, "drone": 0.12, "pad": 0.75 * w, "texture": 0.7 * w,
-                            "accents": a["reverb_send"]}}
-
-
 def set_space(p, depth: dict) -> None:
     """The room, now (the delay times too, not from the next bar line). Live and offline alike."""
     d = getattr(p._engine, "depth", None)
@@ -388,47 +378,18 @@ def set_space(p, depth: dict) -> None:
         d.on_step(p.now, 0, p._engine.transport)
 
 
-def xfade_of(g: dict) -> float:
-    """How long a chord change crossfades, s (the pad's attack, inside 4-12 s)."""
-    return min(12.0, max(4.0, g["pad"]["attack_s"]))
+JUDGE_WORLD = "ambient"      # organisms are judged in the world they are heard in most (6 Dec, fitness s5)
 
 
-def build_module(genome: dict) -> types.ModuleType:
-    """One genome as a playable piece: its four parts on its own soundscape, in its own room."""
+def build_module(genome: dict, world: str = JUDGE_WORLD, sr: int = 48000) -> types.ModuleType:
+    """One genome as a playable piece, as it is heard live: all four parts played by the four-node
+    group (nodes/group.py) in a world (its levels, ceiling, bell, bed and washes, weather and room),
+    together from the first bar. The pre-listen, the clips and Ears' --genome all hear this.
+    sr: the sample rate it will be played at (the world's washes are made for it)."""
+    from ..nodes.group import ROLES, build_group
     g, _ = validate(genome)
-    m = types.ModuleType(f"organism_{g['id']}")
+    m = build_group({r: g["id"] for r in ROLES}, style=world, seed=int(g["seed"]), genomes={g["id"]: g},
+                    sr=sr, judge=True)
     m.GENOME = g
     m.NAME = g["id"]
-    m.BPM = BPM
-    m.SEED = g["seed"]
-    m.STEPS_PER_BAR = STEPS_PER_BAR
-    m.BEATS_PER_BAR = STEPS_PER_BAR
-    m.LAYERS = [n for r in PARTS for n in LAYERS[r]]
-    m.DEPTH_PARTS = {n: r for r in PARTS for n in LAYERS[r]}
-    parts_proto = {r: PARTS[r](g) for r in PARTS}      # (the texture's recording is loaded now, off the audio thread)
-
-    def setup(p):
-        p.state.sc = Soundscape(g["tuning"], g["weather"], g["seed"])
-        p.state.parts = {r: PARTS[r](g) for r in PARTS}
-        p.state.on = False
-
-    def step(p):
-        sc, parts = p.state.sc, p.state.parts
-        t = p.now / p.sr
-        if not p.state.on:
-            p.state.on = True
-            set_space(p, space_of(g))
-            sc.move(t)
-            for part in parts.values():
-                part.begin(p, sc, 6.0)
-        elif sc.due(t):
-            sc.move(t)
-            p._engine.events.emit((p.now, "chord", sc.degree, sc.name()))
-            for part in parts.values():
-                part.chord(p, sc, xfade_of(g))
-        for part in parts.values():
-            part.tick(p, sc)
-
-    del parts_proto
-    m.setup, m.step = setup, step
     return m
