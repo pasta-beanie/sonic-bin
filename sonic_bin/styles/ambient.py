@@ -52,5 +52,5 @@ STYLE = Style(
     ceiling={"texture_hz": 800.0, "accent_hz": 1000.0, "shimmer": 0.3, "field_hz": 1200.0},
     enter={"drone": 0, "texture": 0, "pad": 2, "accents": 6},
     fade_bars=3,
-    loudness=-16.17,      # its references' median since the third one came in (5 Dec); Ben picked -18.8 (iter16)
+    loudness=-18.8,       # Ben's pick (goal loop iter16, 5 Dec), fixed here 6 Dec: a third reference had moved it to -16.17
 )

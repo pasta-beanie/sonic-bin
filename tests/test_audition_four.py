@@ -17,17 +17,17 @@ FOUR = {"drone": "nebula", "pad": "lumen", "texture": "frost", "accents": "prism
 class TestWorldLoudness(unittest.TestCase):
     def test_each_world_has_its_own_fixed_loudness(self):
         self.assertEqual({w: A.loudness(w, {}) for w in ("ambient", "deep_space", "organic_rain", "dark_void")},
-                         {"ambient": -16.17, "deep_space": -15.0, "organic_rain": -15.0, "dark_void": -15.0})
+                         {"ambient": -18.8, "deep_space": -15.0, "organic_rain": -15.0, "dark_void": -15.0})
 
     def test_a_new_reference_track_never_moves_it(self):
         from sonic_bin.tools import style_profile
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "ambient.json").write_text(json.dumps({"loudness": {"median": -9.0}}))
             with mock.patch.object(style_profile, "PROFILES", Path(d)):
-                self.assertEqual(A.loudness("ambient", {}), -16.17)
+                self.assertEqual(A.loudness("ambient", {}), -18.8)
 
     def test_config_or_a_variation_can_set_it_and_a_misspelling_is_an_error(self):
-        self.assertEqual(A.loudness("ambient", {"ambient": {"loudness": -18.8}}), -18.8)
+        self.assertEqual(A.loudness("ambient", {"ambient": {"loudness": -20.0}}), -20.0)
         with self.assertRaises(ValueError):
             A.loudness("ambient", {"ambient": {"loudnes": -18.8}})
 
