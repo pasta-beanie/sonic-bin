@@ -185,7 +185,9 @@
   .note-acts .btn { min-height: 30px; padding: 3px 10px; }
   .note-acts .kick { margin-left: auto; border-style: dashed; color: var(--text-2); }
   .note-acts .kick.arm { border-style: solid; border-color: var(--text); background: var(--text); color: var(--bg); }
-  .note-hint { color: var(--text-3); min-height: 1.3em; }
+  .note-hint { color: var(--text-3); min-height: 1.3em; flex: 1; min-width: 0; }
+  .part .acts .btn[data-v] { padding: 4px 10px; min-height: 34px; }
+  .part .note-acts { margin-top: 6px; }
   .part.kicked .lvl, .part.kicked .meta, .part.kicked .note-list { opacity: .45; }
   .log-lines { list-style: none; margin: 0; padding: 10px 16px 0; max-height: 15.5em; overflow-y: auto; }
   .log-lines li { display: grid; grid-template-columns: 6ch 9ch minmax(0, 1fr); gap: 14px; color: var(--text-2); }
@@ -393,7 +395,7 @@
 
   <!-- PRO: the four parts, the log, the keys -->
   <section class="panel parts pro-only" aria-labelledby="hParts">
-    <div class="panel-head"><span class="b" id="hParts">[ parts ]</span><span class="r">− less like this · + more like this · notes: what's good or bad · kick out: retire it</span></div>
+    <div class="panel-head"><span class="b" id="hParts">[ parts ]</span><span class="r">write what's good or bad, then + good or − bad (a vote, with the note) · kick out: retire it</span></div>
     <div class="parts-grid" id="parts"></div>
   </section>
 
@@ -645,23 +647,21 @@ for (const r of ROLES) {
   el.className = "part";
   el.innerHTML = `<div class="top"><span class="nm">${r}</span><span class="where">${WHERE[r]}</span></div>
     <div class="lvl" title="${r}'s level now"></div><div class="meta"></div><div class="note"></div>
-    <div class="acts" role="group" aria-label="${r}">
-      <button class="btn sq" data-v="-1" aria-label="less like this ${r}">−</button>
-      <output aria-live="polite">0</output>
-      <button class="btn sq" data-v="1" aria-label="more like this ${r}">+</button>
-      <button class="btn mute" aria-pressed="false">mute</button>
-    </div>
     <div class="notes">
       <ol class="note-list" aria-label="notes on ${r}'s organism"></ol>
       <textarea rows="2" maxlength="2000" aria-label="a note on ${r}'s organism: what is good or bad about it"></textarea>
-      <div class="note-acts">
-        <button class="btn" data-tone="good" title="Keep the note as something good about it">+ good</button>
-        <button class="btn" data-tone="bad" title="Keep the note as something bad about it">− bad</button>
-        <button class="btn kick" title="Retire this organism for good (kept in the archive) and vote it down hard; press twice">kick out</button>
-      </div>
-      <div class="note-hint" aria-live="polite"></div>
+    </div>
+    <div class="acts" role="group" aria-label="${r}">
+      <button class="btn" data-v="-1" title="Less like this: a down-vote, with the note above if you wrote one" aria-label="bad: less like this ${r}">− bad</button>
+      <output aria-live="polite" title="your votes on it this session">0</output>
+      <button class="btn" data-v="1" title="More like this: an up-vote, with the note above if you wrote one" aria-label="good: more like this ${r}">+ good</button>
+      <button class="btn mute" aria-pressed="false">mute</button>
+    </div>
+    <div class="note-acts">
+      <span class="note-hint" aria-live="polite"></span>
+      <button class="btn kick" title="Retire this organism for good (kept in the archive) and vote it down hard; press twice">kick out</button>
     </div>`;
-  el.querySelectorAll("[data-v]").forEach(b => b.onclick = () => { vote(r, +b.dataset.v); flashBtn(b); });
+  el.querySelectorAll("[data-v]").forEach(b => b.onclick = () => { judge(r, +b.dataset.v); flashBtn(b); });
   el.querySelector(".mute").onclick = () => mute(r);
   $("parts").appendChild(el);
   parts[r] = { el, lvl: el.querySelector(".lvl"), meta: el.querySelector(".meta"), note: el.querySelector(".note"),
@@ -671,7 +671,6 @@ for (const r of ROLES) {
   const P = parts[r];
   P.text.addEventListener("input", () => { if (!P.text.value.trim()) P.draftFor = null; else if (!P.draftFor && view) P.draftFor = view.nodes[r].id; });
   P.text.addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveNote(r, ""); } });
-  el.querySelectorAll("[data-tone]").forEach(b => b.onclick = () => { saveNote(r, b.dataset.tone); });
   P.kick.onclick = () => kickOut(r);
 }
 
@@ -692,6 +691,16 @@ function loadNotes() {
 function hint(r, s) {
   const P = parts[r]; setText(P.hint, s);
   clearTimeout(P.hintTimer); P.hintTimer = setTimeout(() => setText(P.hint, ""), 5000);
+}
+// + good / − bad: one press is the vote, and the note typed above (if any) goes with it. A note
+// started on an organism that has since left is kept for that one, without a vote on the newcomer.
+function judge(r, d) {
+  if (!view) return;
+  const P = parts[r], text = P.text.value.trim(), id = view.nodes[r].id;
+  const gone = text && P.draftFor && P.draftFor !== id;
+  if (!gone) vote(r, d);
+  if (text) saveNote(r, d > 0 ? "good" : "bad");
+  else hint(r, `${d > 0 ? "+ good" : "− bad"} · vote on ${id}`);
 }
 function saveNote(r, tone) {
   const P = parts[r], text = P.text.value.trim();
