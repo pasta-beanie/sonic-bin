@@ -51,21 +51,21 @@ class WorldBeds:
         self.bed = None                          # the field bed (a held voice), if the world lays one
         self.bed_spec = None
         self.washes: list = []                   # (voice, the part it follows)
-        self.wash_spec = None
+        self.wash_spec = None                    # what the washes playing were made for
+        self._wanted = None                      # what the world wants: (style, drone genome, wait)
         self._building = False
-        self._last = None                        # apply's arguments, for a wash still being built
 
     def apply(self, style, drone_genome: dict, texture_genome: dict, wait) -> None:
-        self._last = (style, drone_genome, wait)
+        self._wanted = (style, drone_genome, wait)
         self._bed(style, texture_genome)
-        self._washes(style, drone_genome, wait)
+        self._washes()
 
     def tick(self, sc, t: float) -> None:
         p = self.p
         if self.bed is not None:
             self.bed.level_to(p.now, sc.knob(t, "texture"), p.sr)
-        if self._last is not None and self._last[0].stretch and self.wash_spec is None:
-            self._washes(*self._last)            # one still being built in the background
+        if self._wanted is not None:
+            self._washes()                       # nothing, unless one wanted is still being built
         for v, part in self.washes:
             v.level_to(p.now, sc.knob(t, part), p.sr)
 
@@ -83,9 +83,10 @@ class WorldBeds:
         if want:
             self.bed = p.field(BED_LAYER, want.name, amp=want.level * CALIBRATE["field"], attack_ms=self.xfade_s * 1000.0)
 
-    def _washes(self, style, drone_genome: dict, wait) -> None:
+    def _washes(self) -> None:
         """The world's washes on the drone's root. One not built yet (another sample rate) is built in
-        the background and comes in once it's ready."""
+        the background and comes in once it's ready; the ones playing play on until then."""
+        style, drone_genome, wait = self._wanted
         p, specs = self.p, tuple(style.stretch or ())
         want = (specs, round(drone_tonic(drone_genome), 2)) if specs else None
         if want == self.wash_spec:
@@ -102,7 +103,7 @@ class WorldBeds:
                         bed(*a)
                     self._building = False
                 threading.Thread(target=build, daemon=True).start()
-            return                               # asked again every step until it's there
+            return                               # tick asks again every step until it's there
         for v, _ in self.washes:
             v.release(p.now, int(self.xfade_s * p.sr))
         self.washes = []

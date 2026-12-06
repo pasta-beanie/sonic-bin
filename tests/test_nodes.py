@@ -163,6 +163,29 @@ class TestWorldBeds(unittest.TestCase):
         b.apply(amb["ambient"], moved, GN.validate(load_genome("frost"))[0], lambda r: 0)
         self.assertEqual(log[1:], [("release", "wash"), ("wash", "pad", 0)])   # a new drone: a new wash
 
+    def test_a_wash_built_in_the_background_comes_in_after_a_change(self):
+        """6 Dec review: a change whose wash wasn't built yet (another sample rate) left the old one
+        playing for good; once the new one is built it comes in."""
+        import time
+        from sonic_bin.nodes.beds import WorldBeds, prepare
+        from sonic_bin.styles import REGISTRY
+        log = []
+        b = WorldBeds(self.player(log), 1, 8.0)
+        sc = types.SimpleNamespace(knob=lambda t, r: 1.0)
+        drone = GN.validate(load_genome("nebula"))[0]
+        texture = GN.validate(load_genome("frost"))[0]
+        amb = {"ambient": REGISTRY["ambient"]}
+        prepare(amb, drone, 8000, 1)
+        b.apply(amb["ambient"], drone, texture, lambda r: 0)
+        moved = {**drone, "tuning": {**drone["tuning"], "root_hz": drone["tuning"]["root_hz"] * 1.25}}
+        b.apply(amb["ambient"], moved, texture, lambda r: 0)        # not built: built in the background
+        self.assertEqual(log, [("wash", "pad", 0)])                 # the old one plays on meanwhile
+        until = time.monotonic() + 60
+        while len(log) < 3 and time.monotonic() < until:
+            time.sleep(0.05)
+            b.tick(sc, 0.0)
+        self.assertEqual(log[1:], [("release", "wash"), ("wash", "pad", 0)])
+
 
 class TestPicture(unittest.TestCase):
     """The TD loop: a busy picture brings the accents more often, a still one less; none offline."""
