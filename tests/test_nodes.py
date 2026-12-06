@@ -111,6 +111,16 @@ class TestGroup(unittest.TestCase):
         self.assertEqual(set(v["nodes"]), set(ROLES))
         self.assertEqual(set(v["layers"]), {n for r in ROLES for n in SLOTS[r]})
 
+    def test_a_world_picked_by_name_comes_in_on_a_bar_line(self):
+        inst, g = group()
+        render(inst, 6.0, sr=SR, capture_pre=False)
+        self.assertEqual(g.ask_style("nowhere"), "ambient")          # an unknown name changes nothing
+        self.assertEqual(g.ask_style("dark_void"), "dark_void")      # past deep_space, straight there
+        render(inst, 6.0, sr=SR, capture_pre=False)
+        self.assertEqual(g.style_name, "dark_void")
+        self.assertEqual(g.ask_style("dark_void"), "dark_void")      # the one playing: nothing queued
+        self.assertIsNone(g.next_style)
+
 
 class TestWorldBeds(unittest.TestCase):
     """The world's field bed and washes (nodes/beds.py), with a stand-in player: no render."""

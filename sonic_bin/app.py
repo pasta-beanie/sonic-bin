@@ -320,7 +320,7 @@ class Session:
         if playing is None:
             return
         if op == "style":
-            log.info("nodes: style %s from the next 4-bar line", c.next_world())
+            log.info("nodes: style %s from the next 4-bar line", c.next_world(*args[:1]))
             if self.cfg.get("nodes", {}).get("favourite_with_style", False):
                 self.load_combo(newest=True)            # the style starts from its newest favourite
         elif op == "save":

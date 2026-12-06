@@ -68,6 +68,13 @@ class TestWebBridge(unittest.TestCase):
         self.assertEqual(self.req("GET", "/classic", host="example.com")[0], 403)
         self.assertEqual(self.req("GET", "/nothing")[0], 404)
 
+    def test_the_page_sends_only_commands_the_bridge_takes(self):
+        import re
+        from sonic_bin.web.bridge import COMMANDS, PAGE
+        sent = set(re.findall(r'post\("([a-z_]+)"', PAGE.read_text()))
+        self.assertTrue({"play_toggle", "style", "vote", "volume"} <= sent)       # the simple player
+        self.assertLessEqual(sent, set(COMMANDS) | {"evo_rate", "volume", "vote", "mute"})
+
     def test_the_volume_slider_sends_a_value_between_0_and_1(self):
         h = {"X-Sonicbin": "1"}
         self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "volume", "value": 0.4}), h)[0], 204)
@@ -85,6 +92,13 @@ class TestWebBridge(unittest.TestCase):
         self.assertEqual(list(self.b.commands()), [("mute", "texture", True)])
         self.assertIn("meters", B.SNAP_KEYS)
         self.assertIn("mutes", B.SNAP_KEYS)
+
+    def test_a_world_can_be_picked_by_name(self):
+        h = {"X-Sonicbin": "1"}
+        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "style", "world": "dark_void"}), h)[0], 204)
+        for bad in ("Dark Void", "", "x" * 40, 3, None):
+            self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "style", "world": bad}), h)[0], 400)
+        self.assertEqual(list(self.b.commands()), [("nodes", "style", "dark_void")])
 
     def test_the_status_carries_the_volume(self):
         self.assertIn("volume", B.SNAP_KEYS)
@@ -194,6 +208,9 @@ class TestGroupView(unittest.TestCase):
         self.assertGreater(v["bar"], 3)
         self.assertTrue(0.0 <= v["swell"] <= 1.0)
         self.assertIn(v["style"], v["styles"])
+        self.assertTrue(v["about"])                                       # the pro page's world list and weather
+        self.assertLessEqual(set(v["styles"]), set(v["rooms"]))
+        self.assertEqual(len(v["weather"]["swell_s"]), 2)
         self.assertEqual(len(v["chord"]), 3)                              # degree, name, mode
         self.assertNotIn("tempo_range", v)                                # no tempo: a soundscape
         self.assertIsNone(Console(lambda: None).view())

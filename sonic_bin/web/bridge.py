@@ -7,6 +7,7 @@ GET /stream    Server-Sent Events: "snap" (the status, sent only when it changed
                second; "meters" holds each voice's level) and "o" (an onset: layer) and "s" (a step: step, bar; one a second), at the moment
                they are heard
 POST /cmd      {"cmd": "play_toggle" | "panic" | "td_toggle" | "td_up" | "td_down" | "style" | "save" | "load"},
+               or {"cmd": "style", "world": "deep_space"} (that world from the next bar line, not the next in order),
                or {"cmd": "evo_rate", "value": 0-1} (the evolution rate slider),
                or {"cmd": "vote", "role": "pad", "value": 1 | -1} (a node's + or -),
                or {"cmd": "volume", "value": 0-1} (the master gain, before the limiter; it can only turn down),
@@ -25,6 +26,7 @@ import json
 import logging
 import math
 import queue
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -38,6 +40,7 @@ COMMANDS = {"play_toggle": ("play_toggle",), "panic": ("panic",), "td_toggle": (
             "td_up": ("td", "up"), "td_down": ("td", "down"), "style": ("nodes", "style"),
             "save": ("nodes", "save"), "load": ("nodes", "load")}
 VOTE_ROLES = ("drone", "pad", "texture", "accents")
+WORLD_NAME = re.compile(r"[a-z_]{1,32}")   # a world's name; the group ignores one it doesn't know
 SNAP_KEYS = ("piece", "playing", "layers", "warn", "td", "nodes", "volume", "meters", "mutes")
 SNAP_EVERY_S = 0.1           # the status goes out at most this often (and only when it changed)
 SNAP_ANYWAY_S = 5.0          # ... and at least this often, for a page that just opened
@@ -112,7 +115,10 @@ class WebBridge:
                     n = min(int(self.headers.get("Content-Length") or 0), 1000)
                     body = json.loads(self.rfile.read(n) or b"{}")
                     cmd = COMMANDS.get(body.get("cmd"))
-                    if body.get("cmd") == "evo_rate":     # the evolution rate slider: 0-1
+                    if body.get("cmd") == "style" and "world" in body:   # a world picked by name
+                        w = body.get("world")
+                        cmd = ("nodes", "style", w) if isinstance(w, str) and WORLD_NAME.fullmatch(w) else None
+                    elif body.get("cmd") == "evo_rate":     # the evolution rate slider: 0-1
                         v = float(body.get("value"))
                         cmd = ("evo_rate", v) if 0.0 <= v <= 1.0 else None
                     elif body.get("cmd") == "volume":     # the volume slider: 0-1 (the bus clamps it again)
