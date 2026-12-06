@@ -39,8 +39,9 @@ config.toml can change any of it:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from types import MappingProxyType
+from typing import get_args, get_type_hints
 
 COMPONENTS = ("drone", "pad", "texture", "accents")
 
@@ -118,9 +119,12 @@ class PartWorld:
     bell: Bell = Bell()                     # the accents'
 
 
-_NUM = {"attack_ms": float, "top_hz": float, "db": float, "texture_hz": float, "accent_hz": float, "shimmer": float,
-        "field_hz": float, "rate_hz": float, "depth": float, "level": float, "factor": float, "window_s": float,
-        "octave": float, "copies": int, "spread": float, "drift": float}
+def _value(kind, x):
+    """x as a record field's type says: float, int, str, a tuple of floats; None stays None."""
+    if x is None:
+        return None
+    kind = next((a for a in get_args(kind) if a is not type(None)), kind)    # float | None -> float
+    return tuple(float(b) for b in x) if kind is tuple else kind(x)
 
 
 def _record(cls, v, world: str, what: str):
@@ -128,18 +132,28 @@ def _record(cls, v, world: str, what: str):
     checked: a name the record doesn't have is an error, not a silent default."""
     if v is None or isinstance(v, cls):
         return v
+    kinds = get_type_hints(cls)
+    kw = {}
+    for k, x in _table(v, world, what).items():
+        a = "with_" if k == "with" else k
+        _known(a, kinds, world, what)
+        try:
+            kw[a] = _value(kinds[a], x)
+        except (TypeError, ValueError):
+            raise ValueError(f"world {world!r}: {what} {k} can't be {x!r}") from None
+    return cls(**kw)
+
+
+def _table(v, world: str, what: str) -> dict:
     if not isinstance(v, (dict, MappingProxyType)):
         raise ValueError(f"world {world!r}: {what} must be a table, not {v!r}")
-    names = {f.name for f in fields(cls)}
-    kw = {}
-    for k, x in v.items():
-        a = "with_" if k == "with" else k
-        if a not in names:
-            raise ValueError(f"world {world!r}: {what} has no setting {k!r} (it has: "
-                             f"{', '.join(n.rstrip('_') for n in sorted(names))})")
-        kw[a] = (tuple(float(b) for b in x) if a == "band" else
-                 None if x is None else _NUM[a](x) if a in _NUM else x)
-    return cls(**kw)
+    return v
+
+
+def _known(name: str, names, world: str, what: str) -> None:
+    if name not in names:
+        raise ValueError(f"world {world!r}: {what} has no setting {name!r} (it has: "
+                         f"{', '.join(n.rstrip('_') for n in sorted(names))})")
 
 
 @dataclass(frozen=True)
@@ -165,12 +179,31 @@ def room(reverb_s=9.0, delay=(0.32, 0.48), feedback=0.5, to_reverb=0.5, hpf=220.
                             "accents": float(accents_reverb)}}
 
 
+ROOM_KEYS = frozenset(room()) | {"events_db"}         # what engine/depth.py reads
+SEND_KEYS = frozenset(room()["delay_send"])           # events and the four components
+
+
 @dataclass(frozen=True)
 class Space:
     depth: dict = field(default_factory=room)
 
     def __post_init__(self):
         _freeze(self)
+
+    def laid_over(self, block: dict, world: str) -> "Space":
+        """This room with config.toml's [space] table laid over it (or its [space.depth]): the sends
+        are merged, a name engine/depth.py doesn't read is an error."""
+        d = block["depth"] if isinstance(block.get("depth"), (dict, MappingProxyType)) else block
+        cur = dict(self.depth)
+        for k, v in d.items():
+            _known(k, ROOM_KEYS, world, "space")
+            if k in ("delay_send", "reverb_send"):
+                for part in _table(v, world, k):
+                    _known(part, SEND_KEYS, world, k)
+                cur[k] = {**cur.get(k, {}), **v}
+            else:
+                cur[k] = tuple(v) if isinstance(v, list) else v
+        return Space(cur)
 
 
 @dataclass(frozen=True)
@@ -207,30 +240,30 @@ class Style:
                          ceiling=self.ceiling, throb=self.throb, bell=self.bell or Bell())
 
     def from_block(self, block: dict) -> "Style":
-        """This world with config.toml's [nodes.styles.<name>] laid over it: gains_db, mode, bright,
-        bed, enter, fade_bars; swell_s, depth, chord_s (the weather); a [space] table (the room's keys)."""
+        """This world with config.toml's [nodes.styles.<name>] laid over it: gains_db and enter (merged),
+        mode, bright, bed, stretch, bell, ceiling, throb, fade_bars, about; swell_s, depth, chord_s (the
+        weather, also as a [weather] table); a [space] table (the room's keys, merged). A name it
+        doesn't know is an error."""
         if not block:
             return self
-        ch, wx = {}, {}
+        n, ch, wx = self.name, {}, {}
         for k, v in block.items():
-            if k in ("swell_s", "chord_s"):
-                wx[k] = tuple(v)
-            elif k == "depth" and not isinstance(v, dict):
-                wx[k] = float(v)
-            elif k == "weather" and isinstance(v, dict):
-                wx.update({a: (tuple(b) if isinstance(b, list) else b) for a, b in v.items()
-                           if a in ("swell_s", "depth", "chord_s")})
-            elif k == "space" and isinstance(v, dict):
-                d = v.get("depth", v) if isinstance(v.get("depth"), dict) else v
-                cur = dict(self.space.depth)
-                for a, b in d.items():
-                    cur[a] = ({**cur.get(a, {}), **b} if isinstance(b, dict) and isinstance(cur.get(a), (dict, MappingProxyType))
-                              else tuple(b) if isinstance(b, list) else b)
-                ch["space"] = Space(cur)
-            elif k in ("gains_db", "enter") and isinstance(v, dict):
-                ch[k] = {**getattr(self, k), **v}
-            elif k in ("mode", "bright", "bed", "stretch", "bell", "ceiling", "throb", "fade_bars", "about"):
+            if k == "weather":
+                wx.update(_table(v, n, k))
+            elif k in _WEATHER:
+                wx[k] = v
+            elif k == "space":
+                ch[k] = self.space.laid_over(_table(v, n, k), n)
+            elif k in ("gains_db", "enter"):
+                ch[k] = {**getattr(self, k), **_table(v, n, k)}
+            else:
+                _known(k, _SET, n, "its table")
                 ch[k] = v
         if wx:
-            ch["weather"] = replace(self.weather, **wx)
-        return replace(self, **ch) if ch else self
+            ch["weather"] = _record(Weather, {**asdict(self.weather), **wx}, n, "weather")
+        return replace(self, **ch)
+
+
+_WEATHER = {f.name for f in fields(Weather)}
+_SET = {"mode", "bright", "bed", "stretch", "bell", "ceiling", "throb", "fade_bars", "about"} | _WEATHER | {
+    "weather", "space", "gains_db", "enter"}

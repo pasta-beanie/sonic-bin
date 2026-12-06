@@ -74,6 +74,18 @@ class Worlds(unittest.TestCase):
         w = style_objects({"ambient": {"stretch": [{"with": "pad", "level": 0.1, "band": [80, 900]}]}})["ambient"]
         self.assertEqual((w.stretch[0].with_, w.stretch[0].band), ("pad", (80.0, 900.0)))
 
+    def test_a_mistyped_name_anywhere_in_a_worlds_table_is_an_error(self):
+        """6 Dec review: config.toml's [nodes.styles.<world>] dropped a name it didn't know."""
+        for block in ({"chords_s": [40, 80]}, {"gain_db": {"pad": -3.0}}, {"weather": {"swel_s": [1, 2]}},
+                      {"space": {"reverb_second": 6.0}}, {"space": {"reverb_send": {"pads": 0.1}}},
+                      {"depth": {"reverb_seconds": 6.0}}):
+            with self.assertRaises(ValueError, msg=block):
+                style_objects({"ambient": block})
+        w = style_objects({"ambient": {"weather": {"swell_s": [200, 300]}, "depth": 0.5,
+                                       "space": {"depth": {"delay_beats": [0.3, 0.4]}}}})["ambient"]
+        self.assertEqual((w.weather.swell_s, w.weather.depth), ((200.0, 300.0), 0.5))
+        self.assertEqual(w.space.depth["delay_beats"], (0.3, 0.4))
+
 
 if __name__ == "__main__":
     unittest.main()
