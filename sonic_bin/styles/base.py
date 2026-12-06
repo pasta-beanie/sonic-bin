@@ -223,6 +223,8 @@ class Style:
     enter: dict = field(default_factory=dict)
     fade_bars: int = 3
     hidden: bool = False
+    loudness: float = -15.0                 # LUFS a finished render of this world is mastered to (GLOSSARY:
+                                            # world loudness); a fixed number: a new reference never moves it
 
     def __post_init__(self):
         n, put = self.name, lambda k, v: object.__setattr__(self, k, v)
@@ -241,7 +243,7 @@ class Style:
 
     def from_block(self, block: dict) -> "Style":
         """This world with config.toml's [nodes.styles.<name>] laid over it: gains_db and enter (merged),
-        mode, bright, bed, stretch, bell, ceiling, throb, fade_bars, about; swell_s, depth, chord_s (the
+        mode, bright, bed, stretch, bell, ceiling, throb, fade_bars, about, loudness; swell_s, depth, chord_s (the
         weather, also as a [weather] table); a [space] table (the room's keys, merged). A name it
         doesn't know is an error."""
         if not block:
@@ -258,12 +260,12 @@ class Style:
                 ch[k] = {**getattr(self, k), **_table(v, n, k)}
             else:
                 _known(k, _SET, n, "its table")
-                ch[k] = v
+                ch[k] = float(v) if k == "loudness" else v
         if wx:
             ch["weather"] = _record(Weather, {**asdict(self.weather), **wx}, n, "weather")
         return replace(self, **ch)
 
 
 _WEATHER = {f.name for f in fields(Weather)}
-_SET = {"mode", "bright", "bed", "stretch", "bell", "ceiling", "throb", "fade_bars", "about"} | _WEATHER | {
+_SET = {"mode", "bright", "bed", "stretch", "bell", "ceiling", "throb", "fade_bars", "about", "loudness"} | _WEATHER | {
     "weather", "space", "gains_db", "enter"}

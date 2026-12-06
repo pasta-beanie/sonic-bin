@@ -20,4 +20,5 @@ STYLE = Style(
     enter={"drone": 0, "texture": 0, "pad": 3, "accents": 8},
     bed={"name": "alien_transmission_from_space", "level": 0.22},
     fade_bars=4,
+    loudness=-15.0,       # no reference tracks yet: the general target (tools/safe_render)
 )

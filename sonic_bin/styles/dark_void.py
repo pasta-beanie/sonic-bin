@@ -12,4 +12,5 @@ STYLE = Style(
     bright=-0.25,
     enter={"drone": 0, "texture": 0, "pad": 2, "accents": 8},
     fade_bars=4,
+    loudness=-15.0,       # no reference tracks yet: the general target (tools/safe_render)
 )

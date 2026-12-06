@@ -42,6 +42,7 @@ EVO = home()                                   # the population the clips come f
 CLIP_S = 25.0          # a clip (20-30 s)
 SKIP_S = 10.0          # the opening fade-in: never in a clip
 SEARCH_S = 55.0        # how far into a turn to look for its fullest moment
+CLIP_LUFS = -15.0      # clips are louder than the worlds on purpose: they are judged on a phone (Ben, 6 Dec)
 
 
 def window(audio, sr: int) -> float:
@@ -94,7 +95,7 @@ def make(out: Path, n: int = 60, only: list | None = None, exclude=(), write_lis
         a, b = int(t0 * r.sr), int((t0 + CLIP_S) * r.sr)
         wav = Path(tempfile.gettempdir()) / f"{gid}.wav"
         try:
-            safe_write(wav, r.audio[a:b], r.sr)             # -15 LUFS, limiter, checked (raises if it fails)
+            safe_write(wav, r.audio[a:b], r.sr, lufs=CLIP_LUFS)   # limiter, checked (raises if it fails)
         except Exception as ex:
             print(f"{gid}: not clipped ({ex})", file=sys.stderr, flush=True)
             continue

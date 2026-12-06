@@ -12,4 +12,5 @@ STYLE = Style(
     space=Space(room(reverb_s=6.0, delay=(0.24, 0.36), feedback=0.4, to_reverb=0.4, hpf=200.0, wet=0.5)),
     bed={"name": "forest", "level": 0.22},
     enter={"drone": 0, "texture": 0, "pad": 2, "accents": 5},
+    loudness=-15.0,       # no reference tracks yet: the general target (tools/safe_render)
 )

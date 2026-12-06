@@ -171,21 +171,16 @@ def edited(gid: str, edits: dict, root=None) -> tuple[dict, list[str]]:
 
 
 # --- hearing the copy ----------------------------------------------------------------------
-def master_lufs(world: str) -> float | None:
-    from .render_styles import target_lufs
-    return target_lufs(world)
-
-
 def render_audio(genome: dict, seconds: float = RENDER_S, world: str = "ambient", warm: float = WARM_S):
     """The copy through the normal chain and mastering: (audio (n, 2) float32, sr, report). warm: seconds
     played first and left out (the fade-in); 0 hears it from the first bar."""
     import numpy as np
-    from ..evo.audition import hear
-    from .safe_render import TARGET_LUFS, check, finish
+    from ..evo.audition import hear, loudness
+    from .safe_render import check, finish
     h = hear(genome, warm + seconds, world=world)
     if not h.healthy:
         raise RuntimeError("the safety muted this copy (a runaway level): try gentler settings")
-    lufs = master_lufs(world) or TARGET_LUFS
+    lufs = loudness(world)
     x = np.asarray(h.audio[int(warm * h.sr):], np.float64)
     y, lim = finish(x, h.sr, lufs, report=True)
     c = check(y, h.sr, lufs)

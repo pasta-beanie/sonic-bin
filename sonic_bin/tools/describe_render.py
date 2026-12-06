@@ -25,8 +25,8 @@ space (the room), bell, ceiling, throb, stretch, bed, enter, fade_bars), laid ov
 config.toml's own table. A short clip hears everything: unless settings say otherwise, all four
 components come in on the first bar, fading in over one bar (4 s), not over the 24 s a world opens with.
 
-Nothing is bred, saved to the population, or sent to the Pi: the organisms are only read, as
-render_styles does. Each clip goes through safe_render (loudness target the world's, true peak
+Nothing is bred, saved to the population, or sent to the Pi: the organisms are only read (each
+variation is auditioned: evo/audition.hear_four). Each clip goes through safe_render (loudness target the world's, true peak
 -1 dBTP); then Ears listens (ears/sessions/<time>_describe-<slug>-v<n>/: images and summary.md).
 settings.json in the folder keeps the spec with each render's numbers and Ears session.
 """
@@ -81,18 +81,6 @@ def plan(v: dict, cfg: dict) -> dict:
     return {"world": world, "donors": donors, "gains_db": gains, "styles": styles, "seed": int(v.get("seed", 1))}
 
 
-def render_one(p: dict, seconds: float, cfg: dict):
-    from sonic_bin.engine.piece import PieceInstance
-    from sonic_bin.nodes.group import ROLES as R, build_group
-    from sonic_bin.tools.offline import render as offline
-    sr = cfg["audio"]["samplerate"]
-    m = build_group(p["donors"], style=p["world"], seed=p["seed"], gains_db=p["gains_db"], styles=p["styles"],
-                    candidates={r: [] for r in R}, rate=0.0)
-    inst = PieceInstance(m, p["seed"], sr, cfg["safety"])
-    r = offline(inst, seconds, seed=p["seed"], sr=sr, capture_pre=False, cfg=cfg, depth=True)
-    return np.asarray(r.audio, np.float64), sr
-
-
 def ears_numbers(F: dict, A: dict | None) -> dict:
     s = F["summary"]
     n = {"lufs": s["loudness"]["lufs_integrated"], "brightness_hz": s["spectrum"]["centroid_median_hz"],
@@ -119,7 +107,7 @@ def listen(wav: Path, name: str) -> dict:
 
 def cmd_render(spec_path: str) -> int:
     from sonic_bin.config import load
-    from sonic_bin.tools.render_styles import target_lufs
+    from sonic_bin.evo.audition import hear_four, loudness
     from sonic_bin.tools.safe_render import write
     spec = json.loads(Path(spec_path).read_text())
     if not spec.get("description") or not spec.get("variations"):
@@ -137,10 +125,9 @@ def cmd_render(spec_path: str) -> int:
     results = []
     for i, (v, p) in enumerate(zip(spec["variations"], plans), 1):
         t = time.perf_counter()
-        x, sr = render_one(p, seconds, cfg)
-        lufs = target_lufs(p["world"])
+        h = hear_four(p["donors"], seconds, p["world"], p["seed"], cfg, p["gains_db"], p["styles"])
         wav = out / f"v{i}.wav"
-        c = write(wav, x, sr, **({"lufs": lufs} if lufs is not None else {}))
+        c = write(wav, h.audio, h.sr, lufs=loudness(p["world"], p["styles"]))
         heard = listen(wav, f"describe-{slug}-v{i}")
         res = {"n": i, "label": v.get("label", ""), "file": str(wav.relative_to(ROOT)), "donors": p["donors"],
                "render": {"lufs": c["lufs"], "true_peak_db": c["true_peak_db"],

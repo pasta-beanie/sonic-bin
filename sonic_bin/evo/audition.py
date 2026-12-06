@@ -1,8 +1,10 @@
-"""Audition (6 Dec): the one way to hear an organism offline, as it is heard live.
+"""Audition (6 Dec): the one way to hear an organism, or any four, offline, as it is heard live.
 
-Everything that listens to an organism away from the live set (the breeder's pre-listen in
-fitness.py, the clips, the reviews, Ears' --genome, the aspect check, the critic's reference clips)
-asks here. The organism plays all four of its parts in the four-node group (nodes/group.py), in a
+Everything that listens to organisms away from the live set (the breeder's pre-listen in
+fitness.py, the clips, the reviews, Ears' --genome, the aspect check, the critic's reference clips,
+the Workbench, the world renders and /sound) asks here.
+
+One organism plays all four of its parts in the four-node group (nodes/group.py), in a
 world (JUDGE_WORLD unless asked), together from the first bar, with config.toml's [nodes] gains_db
 and [nodes.styles] laid over the world exactly as the live set lays them: what is judged is what
 is heard.
@@ -12,8 +14,18 @@ is heard.
   hear(genome, seconds, role=...)    rendered with the room and echo; the preroll left out
   capture(genome, seconds, ...)      the same as an Ears capture (with its events)
 
-SR is the rate every audition plays at (the world's washes are built for it); the live set plays
-at the sound card's.
+Any four (part -> organism id), as a world render or a /sound clip hears them: they come in as the
+live set brings them in (the world's entry order), no newcomers, at config.toml's sample rate and
+safety, from the first sample (no preroll):
+
+  hear_four(four, seconds, world, seed, ...)
+
+and the level a finished render of a world is mastered to (GLOSSARY: world loudness):
+
+  loudness(world)
+
+SR is the rate every single-organism audition plays at (the world's washes are built for it); the
+live set plays at the sound card's.
 """
 from __future__ import annotations
 
@@ -79,6 +91,33 @@ def hear(genome: dict, seconds: float, role: str | None = None, seed=None, world
                depth=True, solo=list(LAYERS[role]) if role else None)
     audio = np.asarray(r.audio[int(PREROLL_S * SR):], np.float64)
     return Heard(audio, SR, bool(r.engine.bus.muted), r)
+
+
+def hear_four(four: dict, seconds: float, world: str = JUDGE_WORLD, seed: int = 1, cfg: dict | None = None,
+              gains_db: dict | None = None, styles: dict | None = None) -> Heard:
+    """Four organisms (part -> id) in a world, as the live set brings them in, with the room and echo.
+    gains_db, styles: in place of config.toml's [nodes] gains_db and [nodes.styles] (/sound's variations)."""
+    from ..config import load
+    from ..engine.piece import PieceInstance
+    from ..nodes.group import ROLES, build_group
+    from ..tools.offline import render
+    cfg = cfg if cfg is not None else load()
+    live = live_settings(cfg)
+    m = build_group(dict(four), style=world, seed=seed,
+                    gains_db=live["gains_db"] if gains_db is None else gains_db,
+                    styles=live["styles"] if styles is None else styles,
+                    candidates={r: [] for r in ROLES}, rate=0.0)
+    sr = cfg["audio"]["samplerate"]
+    r = render(PieceInstance(m, seed, sr, cfg["safety"]), seconds, seed=seed, sr=sr, capture_pre=False, cfg=cfg,
+               depth=True)
+    return Heard(np.asarray(r.audio, np.float64), sr, bool(r.engine.bus.muted), r)
+
+
+def loudness(world: str, styles: dict | None = None, cfg: dict | None = None) -> float:
+    """The LUFS a finished render of this world is mastered to: the world's own number (styles/), with
+    config.toml's [nodes.styles] (or `styles`) laid over it."""
+    from ..nodes.group import style_objects
+    return style_objects(live_settings(cfg)["styles"] if styles is None else styles)[world].loudness
 
 
 def capture(genome: dict, seconds: float, seed=None, skip: float = 0.0, depth: bool = True,
