@@ -23,6 +23,6 @@ if str(_c.get("opening", "population")) == "population":      # the population (
     logging.getLogger("sonic-bin").info("nodes: opening with %s", ", ".join(f"{r} {_donors.get(r)}" for r in NODES))
 _m = build_group(_donors, style=_style, gains_db=_c.get("gains_db"),
                  seed=_seed,
-                 candidates={}, rate=float(_c.get("evolution_rate", 0.5)),   # newcomers: the breeder's
+                 candidates={}, rate=float(os.environ.get("SONICBIN_NODES_RATE") or _c.get("evolution_rate", 0.5)),   # newcomers: the breeder's
                  styles=_c.get("styles"), order=_c.get("styles_on"))
 globals().update({k: v for k, v in vars(_m).items() if not k.startswith("__")})

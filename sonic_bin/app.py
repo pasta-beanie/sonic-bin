@@ -538,7 +538,11 @@ def run(argv: list[str]) -> int:
                          "(without it the loop starts off; C turns it on)")
     ap.add_argument("--style", choices=_styles.playable(),
                     help="start in this style (default: config.toml [nodes] style); Y moves on")
+    ap.add_argument("--rate", type=float, help="how fast organisms are replaced, 0-1 (default: config.toml [nodes] "
+                         "evolution_rate; the page's slider moves it); 1 = ~90 s each")
     args = ap.parse_args(argv)
+    if args.rate is not None:
+        os.environ["SONICBIN_NODES_RATE"] = str(min(1.0, max(0.0, args.rate)))   # read by pieces/nodes.py
     if args.style:
         os.environ["SONICBIN_NODES_STYLE"] = args.style     # read by pieces/nodes.py when it is built
 
