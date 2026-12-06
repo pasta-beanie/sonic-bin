@@ -3,6 +3,10 @@ it serves one HTML page from Python's built-in web server, on this Mac only (127
 
 GET /          the page (ambient.html, the ambient player)
 GET /classic   the old habitat page (habitat.html), kept as a fallback while the new one is new
+GET /workbench the Organism Workbench (workbench.html, sonic_bin/tools/workbench.py): one organism's genes
+               as sliders, an edited copy heard for 10 s; read-only (nothing is written to the population)
+GET /workbench/organisms, /workbench/genes?id=<id>   its JSON
+POST /workbench/render   {"id", "edits", "world", "seconds", "warm"} -> audio/wav (the copy, mastered)
 GET /stream    Server-Sent Events: "snap" (the status, sent only when it changed, at most 10 a
                second; "meters" holds each voice's level) and "o" (an onset: layer) and "s" (a step: step, bar; one a second), at the moment
                they are heard
@@ -36,6 +40,7 @@ log = logging.getLogger("sonicbin.web")
 
 PAGE = Path(__file__).with_name("ambient.html")
 CLASSIC = Path(__file__).with_name("habitat.html")
+WORKBENCH = Path(__file__).with_name("workbench.html")
 COMMANDS = {"play_toggle": ("play_toggle",), "panic": ("panic",), "td_toggle": ("td", "toggle"),
             "td_up": ("td", "up"), "td_down": ("td", "down"), "style": ("nodes", "style"),
             "save": ("nodes", "save"), "load": ("nodes", "load")}
@@ -106,11 +111,61 @@ class WebBridge:
                     return self._reply(200, CLASSIC.read_bytes(), "text/html; charset=utf-8")
                 if path == "/stream":
                     return self._stream()
+                if path == "/workbench":
+                    return self._reply(200, WORKBENCH.read_bytes(), "text/html; charset=utf-8")
+                if path.startswith("/workbench/"):
+                    return self._workbench_get(path, self.path.partition("?")[2])
                 return self._reply(404)
+
+            def _json(self, obj, code: int = 200):
+                return self._reply(code, json.dumps(obj).encode(), "application/json")
+
+            def _workbench_get(self, path: str, query: str):
+                from urllib.parse import parse_qs
+                from ..tools import workbench as W
+                try:
+                    if path == "/workbench/organisms":
+                        return self._json({"organisms": W.organisms(), "worlds": list(W.WORLDS),
+                                           "seconds": W.RENDER_S, "warm": W.WARM_S})
+                    if path == "/workbench/genes":
+                        return self._json(W.genes((parse_qs(query).get("id") or [""])[0]))
+                except KeyError:
+                    return self._json({"error": "no such organism in the current population"}, 404)
+                except Exception as ex:                 # the live set carries on whatever the workbench does
+                    log.exception("workbench: %s failed", path)
+                    return self._json({"error": str(ex)}, 500)
+                return self._reply(404)
+
+            def _workbench_render(self):
+                from ..tools import workbench as W
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                    if n > 64000:
+                        return self._json({"error": "too much"}, 413)
+                    body = json.loads(self.rfile.read(n) or b"{}")
+                    g, repairs = W.edited(str(body.get("id", "")), body.get("edits") or {})
+                    wav, rep = W.render_wav(g, float(body.get("seconds", W.RENDER_S)), str(body.get("world", "ambient")),
+                                            float(body.get("warm", W.WARM_S)))
+                except KeyError:
+                    return self._json({"error": "no such organism in the current population"}, 404)
+                except (ValueError, TypeError, AttributeError) as ex:
+                    return self._json({"error": str(ex)}, 400)
+                except Exception as ex:
+                    log.exception("workbench: render failed")
+                    return self._json({"error": str(ex)}, 500)
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Length", str(len(wav)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Workbench-Report", json.dumps({**rep, "repairs": repairs}))
+                self.end_headers()
+                self.wfile.write(wav)
 
             def do_POST(self):
                 if not self._local() or self.headers.get("X-Sonicbin") != "1":
                     return self._reply(403)
+                if self.path.split("?", 1)[0] == "/workbench/render":
+                    return self._workbench_render()
                 try:
                     n = min(int(self.headers.get("Content-Length") or 0), 1000)
                     body = json.loads(self.rfile.read(n) or b"{}")
