@@ -72,6 +72,23 @@ class TestCombos(unittest.TestCase):
         swaps = [w for w in g.swaps if w.why == "loaded"]
         self.assertEqual(sorted(w.role for w in swaps), sorted(r for r in NODES if FOUNDERS[r] != OTHERS[r]))
 
+    def test_n_brings_four_newcomers_in_together_on_the_next_bar_line(self):
+        from sonic_bin.app import Session
+        inst, g = group("ambient")
+        render(inst, 2.0, sr=SR, capture_pre=False)
+        con = Console(lambda: inst)
+        picks = {r: (gid, load_genome(gid), {"parents": [], "generation": 0})
+                 for r, gid in OTHERS.items() if gid != FOUNDERS[r]}
+        sess = types.SimpleNamespace(console=con, cfg={}, verdicts=None,
+                                     nodes_evo=types.SimpleNamespace(new_sound=lambda: con.queue_new(picks)))
+        Session.nodes_key(sess, "new")                      # the page's "new sound" (N)
+        self.assertEqual(g.pending.name, "new sound")
+        r = render(inst, 8.0, sr=SR, capture_pre=False)
+        came = [e for e in r.events if e[1] == "swap" and e[5] == "new sound"]
+        self.assertEqual(sorted(e[2] for e in came), sorted(picks))
+        self.assertEqual(len({e[0] for e in came}), 1)      # all at the same moment
+        self.assertEqual({r: g.seats[r].node.gid for r in ROLES}, OTHERS)
+
     def test_s_saves_and_votes_and_l_brings_saves_back_in_turn(self):
         from sonic_bin.app import Session
         inst, g = group("ambient")

@@ -130,6 +130,29 @@ class Console:
         log.info("nodes: %s from the next 4-bar line (%d of %d in %s)", paths[i].name, i + 1, len(paths), style)
         return name
 
+    def queue_new(self, picks: dict) -> str | None:
+        """The "new sound" button: picks (part -> (id, genome, info)) all come in together from the
+        next bar line, the way a saved combination does (a new drone brings the key; the rest follow).
+        Returns the name the page shows, or None."""
+        g = self.group()
+        if g is None:
+            return None
+        built, about = {}, {}
+        for r, (gid, genome, info) in picks.items():
+            try:
+                built[r] = (gid, g.build(r, gid, genome))
+            except Exception as ex:
+                log.warning("nodes: %s can't play %s (%s); the %s plays on", gid, r, ex, r)
+                continue
+            about[r] = info
+        if not built:
+            return None
+        name = "new sound"
+        g.queue(Pending(style=g.world(), nodes=built, info=about, name=name, why="new sound"))
+        log.info("nodes: a new sound from the next bar line: %s",
+                 ", ".join(f"{r} {gid}" for r, (gid, _) in built.items()))
+        return name
+
     def save(self):
         """S: the four as a saved combination. Returns (file, part -> id, world), or None when no group plays."""
         g = self.group()

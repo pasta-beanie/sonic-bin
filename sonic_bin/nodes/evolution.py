@@ -190,6 +190,24 @@ class NodesEvolution(Evolution):
                 if c.offer(r, gid, genome, info):
                     log.info("evolution: %s ready for %s (child of %s)", gid, r, " x ".join(info["parents"]) or "a founder")
 
+    def new_sound(self) -> str | None:
+        """The page's "new sound" button (Ben, 6 Dec): a newcomer for every part at once, each chosen
+        the way a lifespan's newcomer is (newcomer()), no organism in two places."""
+        c = self.console
+        playing = c.playing()
+        if playing is None:
+            return None
+        here, picks = set(c.here()), {}
+        for r in NODES:
+            pick = self.newcomer(r, playing[r], here)
+            if pick is not None:
+                picks[r] = pick
+                here.add(pick[0])
+        if not picks:
+            log.info("evolution: no newcomers for a new sound (the living all sound like what plays)")
+            return None
+        return c.queue_new(picks)
+
     def muted(self, role: str, on: bool) -> None:
         """The page's mute button on a part (app.py), timed against whoever plays it now."""
         playing = self.console.playing() or {}

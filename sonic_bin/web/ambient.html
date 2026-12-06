@@ -335,6 +335,7 @@
             <button class="btn primary play-btn" style="grid-column: 1 / -1" aria-keyshortcuts="Space"><span class="ico-play"></span><span class="play-txt">play</span> <span class="k">space</span></button>
             <button class="btn" id="saveBtn" aria-keyshortcuts="S" title="Save these four: each gets two votes">save four <span class="k">S</span></button>
             <button class="btn" id="loadBtn" aria-keyshortcuts="L" title="Play a saved combination; again for older ones">load <span class="k">L</span></button>
+            <button class="btn new-btn" style="grid-column: 1 / -1" aria-keyshortcuts="N" title="Swap all four organisms at once, from the next bar">new sound <span class="k">N</span></button>
           </div>
           <div class="kv" style="margin-top:6px"><label for="evoRate">change</label><span class="v" id="evoLife">–</span></div>
           <input id="evoRate" type="range" min="0" max="1" step="0.05" value="0.5" title="How long each organism lives before a newcomer takes its place">
@@ -383,7 +384,7 @@
   </section>
 
   <footer class="pro-foot pro-only">
-    <span>space play · S save · L load · C td · [ ] coupling · P silence · D simple</span>
+    <span>space play · S save · L load · N new sound · C td · [ ] coupling · P silence · D simple</span>
     <span><a href="/classic">/classic</a> · <a href="http://raspberrypi.local:8770/nursery" target="_blank" rel="noopener">pi nursery</a> · <a href="http://raspberrypi.local:8770/" target="_blank" rel="noopener">clip ratings</a></span>
   </footer>
 
@@ -391,6 +392,7 @@
   <section class="simple-ctl simple-only" aria-label="Player">
     <div class="row2">
       <button class="btn primary play-btn" aria-keyshortcuts="Space"><span class="ico-play"></span><span class="play-txt">play</span></button>
+      <button class="btn new-btn" aria-keyshortcuts="N" title="Swap all four organisms at once, from the next bar">new sound</button>
     </div>
     <div class="vol">
       <label for="volume">volume · <span class="vol-val">100%</span></label>
@@ -455,6 +457,11 @@ function demoCmd(cmd, extra) {
   else if (cmd === "panic") d.playing = false;
   else if (cmd === "save") { d.saves++; d.loadIdx = 0; }
   else if (cmd === "load") { if (d.saves) { d.combo = `ambient/save-${d.saves - d.loadIdx}`; d.loadIdx = (d.loadIdx + 1) % d.saves; } }
+  else if (cmd === "new") setTimeout(() => {
+    for (const r of Object.keys(d.ids)) { const old = d.ids[r]; d.ids[r] = "g0" + (d.gidN++); d.age[r] = 0;
+      d.swaps.push([now() - d.t0, r, old, d.ids[r], "new sound", []]); }
+    d.combo = "new sound";
+  }, 4000);
   else if (cmd === "td_toggle") d.tdOn = !d.tdOn;
   else if (cmd === "td_up") d.coupling = Math.min(1, +(d.coupling + 0.05).toFixed(2));
   else if (cmd === "td_down") d.coupling = Math.max(0, +(d.coupling - 0.05).toFixed(2));
@@ -823,7 +830,7 @@ function renderPro() {
   rateEl.disabled = rateEl.disabled || !view.breeder;
   rateEl.style.setProperty("--p", (100 * rateEl.value) + "%");
   setText($("evoLife"), view.breeder ? "each lives " + lifeText(+rateEl.value) : "off");
-  setText($("comboLine"), view.pending ? `loading ${view.pending} on the next bar` : view.combo ? `playing save ${view.combo}` : "");
+  setText($("comboLine"), view.pending ? `${view.pending === "new sound" ? "a new sound" : "loading " + view.pending} on the next bar` : view.combo ? (view.combo === "new sound" ? "playing a new sound" : `playing save ${view.combo}`) : "");
   // [ weather ]
   const wx = view.weather || {}, sp = view.space || {};
   const t = now();
@@ -854,6 +861,7 @@ for (const el of document.querySelectorAll(".vol-in")) el.oninput = () => {
 for (const b of document.querySelectorAll(".play-btn")) b.onclick = () => post("play_toggle");
 $("saveBtn").onclick = () => saveFour();
 $("loadBtn").onclick = () => post("load");
+for (const b of document.querySelectorAll(".new-btn")) b.onclick = () => post("new");
 $("panicBtn").onclick = () => post("panic");
 $("tdBtn").onclick = () => post("td_toggle");
 $("tdUp").onclick = () => post("td_up");
@@ -885,6 +893,7 @@ addEventListener("keydown", e => {
   else if (k === "p" || k === "P") post("panic");
   else if (k === "s" || k === "S") saveFour();
   else if (k === "l" || k === "L") post("load");
+  else if (k === "n" || k === "N") post("new");
 });
 addEventListener("pointerup", e => { const b = e.target.closest && e.target.closest("button"); if (b && !b.matches(":focus-visible")) b.blur(); });
 

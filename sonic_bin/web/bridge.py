@@ -47,7 +47,7 @@ CLASSIC = Path(__file__).with_name("habitat.html")
 WORKBENCH = Path(__file__).with_name("workbench.html")
 COMMANDS = {"play_toggle": ("play_toggle",), "panic": ("panic",), "td_toggle": ("td", "toggle"),
             "td_up": ("td", "up"), "td_down": ("td", "down"),
-            "save": ("nodes", "save"), "load": ("nodes", "load")}
+            "save": ("nodes", "save"), "load": ("nodes", "load"), "new": ("nodes", "new")}
 VOTE_ROLES = ("drone", "pad", "texture", "accents")
 SNAP_KEYS = ("piece", "playing", "layers", "warn", "td", "nodes", "volume", "meters", "mutes")
 SNAP_EVERY_S = 0.1           # the status goes out at most this often (and only when it changed)

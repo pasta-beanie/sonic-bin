@@ -106,13 +106,15 @@ class Candidates:
 
 @dataclass(frozen=True)
 class Pending:
-    """A saved combination to play from the next bar line (L): its world, and a built node for each
-    part that changes (role -> (id, node))."""
+    """A saved combination to play from the next bar line (L), or four newcomers at once (the page's
+    "new sound" button, N): its world, and a built node for each part that changes (role -> (id, node)).
+    why: what the swaps say (loaded / new sound)."""
     style: str
     nodes: dict
     name: str
     chord: int = 0
     info: dict = field(default_factory=dict)
+    why: str = "loaded"
 
 
 class Swap(NamedTuple):
@@ -371,7 +373,7 @@ class Group:
         self.pending = None
         for r, (gid, node) in c.nodes.items():
             if gid != self.seats[r].node.gid and node is not None:
-                self._arrive(r, Offer(gid, node, dict(c.info.get(r) or {})), "loaded")
+                self._arrive(r, Offer(gid, node, dict(c.info.get(r) or {})), c.why)
         self.combo = c.name
         p._engine.events.emit((p.now, "combo", c.name, self.style_name))
 

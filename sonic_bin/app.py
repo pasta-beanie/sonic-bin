@@ -320,7 +320,7 @@ class Session:
         }
 
     def nodes_key(self, op: str, *args):
-        """The four-node mode's own keys and buttons: S save, L load, and a kicked-out
+        """The four-node mode's own keys and buttons: S save, L load, N new sound, and a kicked-out
         organism leaving the group (its verdict is already kept: evo/verdicts.py, from the page)."""
         c = self.console
         playing = c.playing()
@@ -336,6 +336,8 @@ class Session:
                      ", ".join(four.values()))
         elif op == "load":
             self.load_combo()
+        elif op == "new" and self.nodes_evo is not None:          # the page's "new sound": all four at once
+            self.nodes_evo.new_sound()
         elif op == "kick":                                      # kicked out on the page: it leaves the group
             role, gid = args
             leaves = c.kick(role, gid)                          # still playing: a newcomer from the next bar line
