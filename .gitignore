@@ -28,3 +28,6 @@ media/externals/
 
 # the reference track(s) for the 60 s clip: other people's music
 examples/
+
+# Ben's own samples (6 Dec, mostly Epidemic Sound): other people's recordings, never in the public repo
+sonic_bin/samples/

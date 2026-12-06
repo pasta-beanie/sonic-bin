@@ -1,6 +1,9 @@
 """The field-recording bed (5 Dec, ambient): real-world air under the synths.
 
-Recordings live in media/externals/ (not in git: other people's recordings, and big). load() decodes
+Recordings live in media/externals/ and, since 6 Dec, Ben's sample folder sonic_bin/samples/incoming/long/
+(neither in git: other people's recordings, and big). Each is known by a short name (short()): an
+"Ambience, Forest, ..." file is "forest" (as before), an Epidemic Sound file ("ES_Ice, Misc, Designed,
+Ice Cold Wind, Sci-Fi - Epidemic Sound") by its longest descriptive part, "ice_cold_wind". load() decodes
 one with ffmpeg to 48 kHz stereo, keeps at most MAX_S seconds of it (from a quiet-ish middle part),
 and caches the result as .npy next to it: always called while a piece is being BUILT (setup, the
 breeder, the main thread), never on the audio thread. A missing file is no error: the bed is
@@ -14,6 +17,7 @@ its level follows a Line (the weather), like the drone and the pad.
 from __future__ import annotations
 
 import math
+import re
 import subprocess
 from pathlib import Path
 
@@ -24,6 +28,9 @@ from .automation import HOLD, Held, Line
 
 ROOT = Path(__file__).resolve().parents[2]
 FIELD_DIR = ROOT / "media" / "externals"
+SAMPLE_DIR = ROOT / "sonic_bin" / "samples" / "incoming" / "long"     # Ben's long samples (6 Dec)
+FIELD_DIRS = (FIELD_DIR, SAMPLE_DIR)                                  # the first holding a name wins
+AUDIO = (".mp3", ".wav", ".flac", ".aif", ".aiff")
 CACHE = FIELD_DIR / ".cache"
 SR = 48000
 MAX_S = 90.0
@@ -31,22 +38,41 @@ XFADE_S = 6.0
 _BUFS: dict = {}
 
 
+def _files() -> dict:
+    """Short name -> file, over every folder (the first folder holding a name wins)."""
+    found: dict = {}
+    for d in FIELD_DIRS:
+        try:
+            paths = sorted(p for p in d.iterdir() if p.suffix.lower() in AUDIO and not p.name.startswith("."))
+        except OSError:
+            continue
+        for p in paths:
+            found.setdefault(short(p), p)
+    return found
+
+
 def available() -> list[str]:
-    """The recordings there are, by a short name: the file's first words after "Ambience, " (forest, office ...)."""
-    return sorted(short(p) for p in FIELD_DIR.glob("*.mp3")) + sorted(short(p) for p in FIELD_DIR.glob("*.wav"))
+    """The recordings there are, by their short names (forest, office, ice_cold_wind ...)."""
+    return sorted(_files())
 
 
 def short(p: Path) -> str:
-    words = [w.strip().lower() for w in p.stem.split(",")]
-    words = [w for w in words if w and w != "ambience"]
-    return words[0].replace(" ", "_") if words else p.stem.lower()
+    """A recording's short name: lower case, a-z 0-9 and _, at most 32 characters (a genome's name gene)."""
+    stem = re.sub(r"\s*\([^)]*\)", "", p.stem)                   # "(1)", "(Multimono)": not part of the name
+    stem = re.sub(r"\s*-\s*epidemic sound\s*$", "", stem, flags=re.I)
+    words = [w.strip().lower() for w in stem.split(",")]
+    if words and words[0].startswith("es_"):                           # Epidemic Sound: category, then tags
+        tags = [w for w in words[1:] if w] or [words[0][3:]]
+        pick = max(tags, key=lambda w: len(w.split()))                 # the longest tag (the first of equals)
+    else:
+        words = [w for w in words if w and w != "ambience"]
+        pick = words[0] if words else stem.lower()
+    name = re.sub(r"[^a-z0-9]+", "_", pick).strip("_")[:32].strip("_")
+    return name or "recording"
 
 
 def _file(name: str) -> Path | None:
-    for p in sorted(FIELD_DIR.glob("*.*")):
-        if p.suffix.lower() in (".mp3", ".wav", ".flac") and short(p) == name:
-            return p
-    return None
+    return _files().get(name)
 
 
 def load(name: str, sr: int = SR) -> np.ndarray | None:
