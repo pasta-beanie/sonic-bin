@@ -31,9 +31,11 @@ import numpy as np
 from ..evo import genome as G
 from ..evo.live import Evolution
 from ..evo.mailbox import OutboxBox, QueueBox
+from ..evo.mailbox import muted as mailbox_muted
 from ..evo.population import EVO, Population, history
 from ..evo.view import PopulationView, find_genome, home, part_key, same_part  # noqa: F401  (part_key: tests)
 from .group import NODES
+from .mutetime import MuteTime
 
 log = logging.getLogger("sonic-bin")
 
@@ -118,6 +120,8 @@ class NodesEvolution(Evolution):
         self.heard = {r: set() for r in NODES}      # who has played each part this session
         self.tried = {r: 0.0 for r in NODES}
         self.rate = None                            # set by the window's slider; None: the config's
+        self.mutes = MuteTime()                     # how long Ben keeps each organism muted (nodes/mutetime.py)
+        self._t_mutes = None
 
     def start(self):
         if self.sync is None:
@@ -127,6 +131,7 @@ class NodesEvolution(Evolution):
                  self.root, self.sync.every_s / 60)
 
     def stop(self):
+        self._report_mutes(self.mutes.finish())
         if self.sync is None:
             return super().stop()
         self.sync.finish()
@@ -170,6 +175,9 @@ class NodesEvolution(Evolution):
             c.set_rate(self.rate)
         for r, gid in playing.items():
             self.heard[r].add(gid)
+        t = time.monotonic()
+        self._report_mutes(self.mutes.tick(playing, 0.0 if self._t_mutes is None else t - self._t_mutes))
+        self._t_mutes = t
         c.fill_info(self.lineage_info)              # the donors: where they come from, for the window
         now = time.time()
         for r in c.due():
@@ -181,6 +189,16 @@ class NodesEvolution(Evolution):
                 gid, genome, info = pick
                 if c.offer(r, gid, genome, info):
                     log.info("evolution: %s ready for %s (child of %s)", gid, r, " x ".join(info["parents"]) or "a founder")
+
+    def muted(self, role: str, on: bool) -> None:
+        """The page's mute button on a part (app.py), timed against whoever plays it now."""
+        playing = self.console.playing() or {}
+        self.mutes.mute(role, on, playing.get(role))
+
+    def _report_mutes(self, stays: list) -> None:
+        for gid, muted_s, heard_s in stays:
+            self.box.send(mailbox_muted(gid, muted_s, heard_s))
+            log.info("evolution: %s was muted %.0f s of the %.0f s it played (told the breeder)", gid, muted_s, heard_s)
 
     def lineage_info(self, gid: str) -> dict:
         """Parents and generation for the window; organisms from evo/ (the donors, and the

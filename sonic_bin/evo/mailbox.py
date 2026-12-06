@@ -9,6 +9,7 @@ Claude's review and live judge, the Pi sync) tells it things through here:
   bookmark(gid)               keep it
   playing(gid)                it is playing now
   retire(gid, why)            Ben kicked it out on the habitat page: archive it now (kept, never deleted)
+  muted(gid, muted_s, heard_s) Ben muted it on the habitat page for muted_s of the heard_s it played
 
 Three boxes carry them, by where the breeder runs:
 
@@ -33,7 +34,7 @@ from pathlib import Path
 INBOX = "inbox.jsonl"
 OUTBOX = "outbox.jsonl"
 COUNTED_KEEP = 200          # the newest message ids the breeder remembers as counted (state.json "counted")
-OPS = ("vote", "live", "unhealthy", "bookmark", "playing", "retire")
+OPS = ("vote", "live", "unhealthy", "bookmark", "playing", "retire", "muted")
 
 
 # --- the messages ---------------------------------------------------------------------------
@@ -61,6 +62,10 @@ def retire(gid: str, why: str = "") -> tuple:
     return ("retire", gid, why)
 
 
+def muted(gid: str, muted_s: float, heard_s: float) -> tuple:
+    return ("muted", gid, float(muted_s), float(heard_s))
+
+
 # --- as lines -------------------------------------------------------------------------------
 # One JSON line per message, {"op", "id", ...}. A line without "op" is a vote (the first format).
 # Unknown ops are skipped.
@@ -74,6 +79,8 @@ def line(m: tuple, mid: str | None = None) -> str:
         d["metrics"] = m[2]
     elif op in ("unhealthy", "retire"):
         d["why"] = m[2]
+    elif op == "muted":
+        d.update(muted_s=float(m[2]), heard_s=float(m[3]))
     elif op not in ("bookmark", "playing"):
         raise ValueError(f"not a breeder message: {op!r}")
     return json.dumps(d, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
@@ -90,6 +97,8 @@ def message(d: dict) -> tuple | None:
         return unhealthy(gid, d.get("why", ""))
     if op == "retire":
         return retire(gid, d.get("why", ""))
+    if op == "muted":
+        return muted(gid, d["muted_s"], d["heard_s"])
     if op in ("bookmark", "playing"):
         return (op, gid)
     return None

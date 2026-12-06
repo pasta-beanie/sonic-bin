@@ -352,6 +352,8 @@ class Session:
         for name in SLOTS[role]:
             self.engine.commands.push("mute", name, bool(on))
         log.info("nodes: %s %s", role, "muted" if on else "unmuted")
+        if self.nodes_evo is not None:
+            self.nodes_evo.muted(role, on)          # timed for the breeder (nodes/mutetime.py)
 
     def td_snapshot(self, cp) -> dict:
         """The window's feedback section: link and strength, one row per pairing, recent loop events."""

@@ -77,7 +77,8 @@ def history(root: Path = EVO) -> dict:
 
 
 def score(L: dict | None, state: dict, gid: str) -> float:
-    """Selection fitness of one lineage entry: the pre-listen score, the live reports, and your votes."""
+    """Selection fitness of one lineage entry: the pre-listen score, the live reports, your votes, and how much
+    of its stays you kept it muted (a whole stay muted weighs as one dislike)."""
     if not L:
         return 0.0
     pre = [f["value"] for f in L["fitness"] if f["kind"] == "prelisten"]
@@ -87,6 +88,8 @@ def score(L: dict | None, state: dict, gid: str) -> float:
         base = 0.6 * base + 0.4 * (sum(live) / len(live))
     v = state.get("votes", {}).get(gid, 0)
     taste = 0.15 * v if v > 0 else 0.25 * v          # a dislike weighs more than a like
+    muted = sum(f["value"] for f in L["fitness"] if f["kind"] == "muted")
+    taste -= 0.25 * min(1.0, muted)                  # muted for a whole stay: as much as one dislike
     if gid in state.get("unhealthy", []):
         return 0.0
     return max(0.0, min(1.5, base + taste))
@@ -136,7 +139,7 @@ class Population:
         st = self.state
         keep = set(st["living"]) | set(st.get("bookmarks", [])) | set(st.get("votes", {})) | {st.get("playing")}
         for gid, L in self.lineage.items():
-            if not L.get("parents") or L.get("bookmarked") or any(f["kind"] in ("vote", "live") for f in L["fitness"]):
+            if not L.get("parents") or L.get("bookmarked") or any(f["kind"] in ("vote", "live", "muted") for f in L["fitness"]):
                 keep.add(gid)
         newest = sorted(self.lineage, key=lambda g: self.lineage[g].get("born", 0), reverse=True)
         return keep | set(newest[:self.RECENT])

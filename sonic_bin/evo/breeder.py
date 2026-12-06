@@ -4,6 +4,7 @@ pre-listens to every offspring offline with Ears, keeps the population bounded.
 It is the only writer of evo/. The live session talks to it through queues:
   in:  ("playing", id) ("vote", id, +1|-1) ("bookmark", id) ("live", id, metrics) ("unhealthy", id, why) ("quit",)
        ("retire", id, why): Ben kicked it out on the habitat page; it leaves the living now (archived, kept)
+       ("muted", id, muted_s, heard_s): Ben muted it on the habitat page for part of its stay (a soft dislike)
        ("pause", True|False): no new offspring while paused (those being pre-listened finish)
   out: ("born", id, fitness, parents, mutations, status) ("log", text) ("ready",)
 
@@ -337,6 +338,9 @@ def _handle(pop: Population, m):
                         metrics=metrics)
         if healthy_memory := (m[2].get("memory") if m[2].get("healthy", True) else None):
             pop.remember(m[1], healthy_memory)          # live experience is inherited too
+    elif op == "muted":                             # muted on the habitat page: a soft dislike (population.score)
+        from ..nodes.mutetime import share
+        pop.add_fitness(m[1], "muted", share(m[2], m[3]), muted_s=m[2], heard_s=m[3])
     elif op == "retire":                            # kicked out on the habitat page (its vote comes on its own)
         if m[1] in pop.state["living"]:
             pop.archive(m[1])
