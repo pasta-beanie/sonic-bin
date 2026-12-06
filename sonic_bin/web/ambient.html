@@ -194,6 +194,44 @@
   body:not(.pro) .pro-only { display: none !important; }
   body.pro .simple-only { display: none !important; }
 
+  /* pro on a laptop screen: everything in one window, no page scroll. The field takes what is left;
+     the side column and the log scroll inside themselves if a window is shorter still. */
+  @media (min-width: 1001px) and (min-height: 600px) {
+    body.pro { height: 100vh; overflow: hidden; }
+    body.pro .wrap {
+      height: 100vh; max-width: none; padding: 0 24px 12px;
+      display: grid; grid-template-columns: minmax(0, 1fr) 330px; column-gap: 16px;
+      grid-template-rows: auto auto minmax(160px, 1fr) auto auto auto;
+      grid-template-areas: "head head" "notice notice" "field side" "parts side" "log side" "foot foot";
+    }
+    body.pro header.top { grid-area: head; padding: 12px 0 10px; }
+    body.pro #notice { grid-area: notice; margin-top: 8px; padding: 5px 10px; }
+    body.pro .grid { display: contents; }
+    body.pro .field { grid-area: field; margin-top: 12px; min-height: 0; }
+    body.pro .field svg { min-height: 0; }
+    body.pro .side { grid-area: side; margin-top: 12px; gap: 10px; overflow-y: auto; min-height: 0; }
+    body.pro .parts { grid-area: parts; margin-top: 10px; }
+    body.pro .log { grid-area: log; margin-top: 10px; }
+    body.pro .pro-foot { grid-area: foot; margin-top: 8px; }
+
+    /* tighter panels */
+    body.pro .panel-head { padding: 6px 12px; }
+    body.pro .side .panel-head { padding: 8px 12px 4px; }
+    body.pro .pbody { padding: 4px 12px 12px; gap: 7px; }
+    body.pro .worlds { gap: 5px; }
+    body.pro .world-hint { display: none; }
+    body.pro .wbtn { padding: 5px 10px; }
+    body.pro .side .btn { min-height: 30px; padding: 4px 10px; }
+    body.pro .side .btn.sq { width: 30px; min-height: 30px; }
+    body.pro .side input[type=range] { height: 16px; }
+    body.pro .grid2 { gap: 7px; }
+    body.pro .part { padding: 8px 12px 10px; gap: 1px; }
+    body.pro .part .acts { margin-top: 6px; }
+    body.pro .part .btn.sq { width: 30px; min-height: 30px; }
+    body.pro .part .acts .mute { min-height: 30px; }
+    body.pro .log-lines { padding: 6px 12px 0; max-height: 7.2em; }
+    body.pro .prompt { padding: 0 12px 6px; }
+  }
   @media (max-width: 720px) {
     .wrap { padding: 0 16px 24px; }
     .tag { display: none; }
@@ -281,10 +319,10 @@
     <!-- PRO: the side column -->
     <aside class="side pro-only" aria-label="Controls">
       <section class="panel" aria-labelledby="hWorld">
-        <div class="panel-head"><span><span class="b" id="hWorld">[ world ]</span> Y moves on at the next bar line</span></div>
+        <div class="panel-head"><span class="b" id="hWorld">[ world ]</span><span class="r">Y · at the next bar line</span></div>
         <div class="pbody">
           <div class="worlds" id="worldList"></div>
-          <span class="hint">pick a world, or press Y</span>
+          <span class="hint world-hint">pick a world, or press Y</span>
         </div>
       </section>
 
