@@ -36,7 +36,7 @@ def live_settings(cfg: dict | None = None) -> dict:
     return {"gains_db": n.get("gains_db"), "styles": n.get("styles")}
 
 
-def piece(genome: dict, world: str = JUDGE_WORLD, sr: int = SR, cfg: dict | None = None) -> types.ModuleType:
+def piece(genome: dict, world: str = JUDGE_WORLD, cfg: dict | None = None) -> types.ModuleType:
     """One genome as a playable piece, as it is heard live: all four parts played by the four-node
     group in a world (its levels, ceiling, bell, bed and washes, weather and room, with config.toml's
     overrides), together from the first bar. GenomeError if it can't play."""
@@ -44,7 +44,7 @@ def piece(genome: dict, world: str = JUDGE_WORLD, sr: int = SR, cfg: dict | None
     from .genome import validate
     g, _ = validate(genome)
     m = build_group({r: g["id"] for r in ROLES}, style=world, seed=int(g["seed"]), genomes={g["id"]: g},
-                    sr=sr, judge=True, **live_settings(cfg))
+                    judge=True, **live_settings(cfg))
     m.GENOME = g
     m.NAME = g["id"]
     return m
@@ -54,7 +54,7 @@ def instance(genome: dict, seed=None, world: str = JUDGE_WORLD, cfg: dict | None
     """The piece, ready for the engine."""
     from ..config import defaults
     from ..engine.piece import PieceInstance
-    return PieceInstance(piece(genome, world, SR, cfg), seed, SR, defaults()["safety"])
+    return PieceInstance(piece(genome, world, cfg), seed, SR, defaults()["safety"])
 
 
 @dataclass

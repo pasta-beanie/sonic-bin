@@ -17,9 +17,10 @@ Soundscape (sonic_bin/evo/organism.py): one harmony and one weather.
 
 Evolution. Each organism has a lifespan in bars, set by the evolution rate (0 = most of a set,
 1 = about 90 s). Once it has lived it out, the node wants a newcomer: sonic_bin/nodes/evolution.py
-puts one in `offers` (from the world's population, bred by the Pi); it comes in on the next bar line,
+offers one (Group.offer: from the world's population, bred by the Pi); it comes in on the next bar line,
 crossfading over XFADE_S while the other three play on. A new drone brings its own root and mode:
-every part follows it, voice-led. Offline, with no breeder, newcomers come from `candidates`.
+every part follows it, voice-led. Offline, with no breeder, the group offers itself the next of its
+`candidates` (Candidates) the same way: one path for every newcomer.
 """
 from __future__ import annotations
 
@@ -77,11 +78,31 @@ class Node:
 
 @dataclass(frozen=True)
 class Offer:
-    """A newcomer for one part, built on the main thread; the group takes it at a bar line once its
-    part is due."""
+    """A newcomer for one part, built (Group.build); the group takes it at a bar line once its part
+    is due."""
     gid: str
     node: Node
     info: dict = field(default_factory=dict)
+
+
+class Candidates:
+    """Offline, with no breeder: the fixed list of newcomers for each part, taken in turn (those not
+    yet played first, then round again)."""
+
+    def __init__(self, ids: dict, donors: dict):
+        self.ids = {r: list(ids.get(r, [])) for r in ROLES}
+        self.used = {r: [donors[r]] for r in ROLES}
+
+    def next(self, r: str, playing: str) -> str | None:
+        pool = [g for g in self.ids[r] if g != playing]
+        if not pool:
+            return None
+        fresh = [g for g in pool if g not in self.used[r]]
+        if not fresh:                               # everyone has played: round again
+            self.used[r] = [playing]
+            fresh = pool
+        self.used[r].append(fresh[0])
+        return fresh[0]
 
 
 @dataclass(frozen=True)
@@ -144,8 +165,8 @@ class Group:
         self.next_style = None                      # asked for (Y): from the next bar line
         self.pending: Pending | None = None         # a saved combination (L), built by the main thread
         self.combo = None
-        self.seats = {r: Seat(spec.make_node(r, spec.donors[r]), life=float(self.rng.uniform(*FIRST_LIFE)))
-                      for r in ROLES}               # the opening four leave early, apart
+        self.seats = {r: Seat(Node(r, spec.donors[r], copy.deepcopy(spec.genomes[spec.donors[r]])),
+                              life=float(self.rng.uniform(*FIRST_LIFE))) for r in ROLES}   # the opening four leave early, apart
         d = self.seats["drone"].node
         d.genome = with_root(d.genome, on_grid(float(d.genome["tuning"]["root_hz"])))
         prepare_washes(spec.styles, d.genome, p.sr, spec.seed)     # its washes on that root, now
@@ -153,7 +174,7 @@ class Group:
         self.rate = float(spec.rate)
         self.breeder = False
         self.breeder_note, self.breeder_warn = "", False
-        self.used = {r: [spec.donors[r]] for r in ROLES}
+        self.candidates = Candidates(spec.candidates, spec.donors)
         self.swaps: list = []                       # of Swap
         self.chords: list = []
         self.beds = WorldBeds(p, spec.seed, XFADE_S)        # the world's field bed and washes
@@ -298,48 +319,32 @@ class Group:
             else:
                 s.offer = None                      # no longer due (the rate moved)
         for _, r in sorted(due, reverse=True):
-            if self._swap(r, "lifespan"):
+            s = self.seats[r]
+            if s.offer is None and (gid := self.candidates.next(r, s.node.gid)):
+                self.offer(r, gid, self.spec.genomes[gid])      # offline: the next on the fixed list
+            if s.offer is not None:
+                self._arrive(r, s.offer, "lifespan")
                 break
 
-    def _swap(self, r: str, why: str) -> bool:
-        """The newcomer the breeder offered (else, offline, the next on the fixed list) crossfades in."""
-        s = self.seats[r]
-        if s.offer is not None:
-            gid, node, info = s.offer.gid, s.offer.node, s.offer.info
-        else:
-            pool = [g for g in self.spec.candidates.get(r, []) if g != s.node.gid]
-            if not pool:
-                return False
-            fresh = [g for g in pool if g not in self.used[r]]
-            if not fresh:                           # everyone has played: round again
-                self.used[r] = [s.node.gid]
-                fresh = pool
-            gid, node, info = fresh[0], None, {}
-            self.used[r].append(gid)
-        self._arrive(r, gid, node, info, why)
-        return True
-
-    def _arrive(self, r: str, gid: str, node, info, why: str) -> None:
-        """gid takes part r over (why: lifespan, loaded): a fresh seat, crossfading in if r plays."""
+    def _arrive(self, r: str, offer: Offer, why: str) -> None:
+        """The newcomer takes part r over (why: lifespan, loaded): a fresh seat, crossfading in if r
+        plays."""
         p = self.p
         s = self.seats[r]
         old = s.node
-        node = node or self.spec.make_node(r, gid)
-        if node is old:
-            node = self.spec.new_node(r, gid, old.genome)   # a fresh part: the old one is still fading
-        s.node, s.age, s.offer, s.info = node, 0, None, dict(info or {})
+        s.node, s.age, s.offer, s.info = offer.node, 0, None, dict(offer.info)
         s.life = float(self.rng.uniform(1 - LIFE_JITTER, 1 + LIFE_JITTER))
         self._gains()
         if s.playing:                               # (else it comes in on its own bar)
-            self._crossfade(r, old, node)
-        self.swaps.append(Swap(p.now, r, old.gid, gid, why, list(s.info.get("parents", []))))
-        p._engine.events.emit((p.now, "swap", r, old.gid, gid, why))
+            self._crossfade(r, old, offer.node)
+        self.swaps.append(Swap(p.now, r, old.gid, offer.gid, why, list(s.info.get("parents", []))))
+        p._engine.events.emit((p.now, "swap", r, old.gid, offer.gid, why))
 
     def _crossfade(self, r: str, old: Node, node: Node) -> None:
         p = self.p
         old.part.end(p, XFADE_S)
         if r == "drone":                            # a new drone brings its mode, and a related root: everyone follows
-            self.key_move(node)                     # live, the offer did this on the main thread already
+            self.key_move(node)                     # built in key; this only matters if the key moved since
             self.sc.retune(self._tuning())
             node.part.begin(p, self.sc, XFADE_S)
             for o, s in self._in():
@@ -351,13 +356,13 @@ class Group:
             self._beds()
 
     def key_move(self, node) -> None:
-        """A drone newcomer plays in the key nearest its own that is related to the current one (and
-        its world's washes are built on it). Called on the main thread when the offer is made; again
-        at arrival, where it then changes nothing (offline, with no offers, it does the work there)."""
+        """A drone newcomer plays in the key nearest its own that is related to the current one. Done
+        when it is built (Group.build, which builds its washes there); again as it arrives, which
+        changes nothing unless another drone moved the key in between (its washes are then built in
+        the background: nodes/beds.py)."""
         root = related_root(self.sc.root, float(node.genome["tuning"]["root_hz"]))
         if abs(root - float(node.genome["tuning"]["root_hz"])) > 1e-6:
             node.genome = with_root(node.genome, root)
-            prepare_washes(self.spec.styles, node.genome, self.p.sr, self.spec.seed)
 
     # --- the world (Y), saved combinations (S / L) -------------------------------------
     def cycle_style(self) -> str:
@@ -390,7 +395,7 @@ class Group:
         self.pending = None
         for r, (gid, node) in c.nodes.items():
             if gid != self.seats[r].node.gid and node is not None:
-                self._arrive(r, gid, node, c.info.get(r), "loaded")
+                self._arrive(r, Offer(gid, node, dict(c.info.get(r) or {})), "loaded")
         if c.style in self.spec.styles and c.style != self.style_name:
             self._set_style(c.style)
         self.next_style = None
@@ -418,16 +423,17 @@ class Group:
         return Snapshot(self.style_name, int(self.sc.degree), self.sc.name(), self.playing())
 
     def build(self, r: str, gid: str, genome: dict) -> Node:
-        """A node for part r, built now (on the main thread, never the audio thread's)."""
-        return self.spec.new_node(r, gid, copy.deepcopy(genome))
-
-    def offer(self, r: str, gid: str, genome: dict, info: dict | None = None) -> None:
-        """A newcomer for part r: built now (a drone moves the key and builds its washes here too);
-        the group takes it once the old one is due, at a bar line. Raises if it can't be built."""
-        node = self.build(r, gid, genome)
+        """A node for part r, built now (live: on the main thread, never the audio thread's). A drone
+        is moved to the related key and its washes are built. Raises if it can't be built."""
+        node = Node(r, gid, copy.deepcopy(genome))
         if r == "drone":
             self.key_move(node)
-        self.seats[r].offer = Offer(gid, node, dict(info or {}))
+            prepare_washes(self.spec.styles, node.genome, self.p.sr, self.spec.seed)
+        return node
+
+    def offer(self, r: str, gid: str, genome: dict, info: dict | None = None) -> None:
+        """A newcomer for part r, built now; the group takes it once the old one is due, at a bar line."""
+        self.seats[r].offer = Offer(gid, self.build(r, gid, genome), dict(info or {}))
 
     def queue(self, combo: Pending) -> None:
         """A saved combination, from the next bar line."""
@@ -489,19 +495,30 @@ class Group:
                 f"playing {len(self._in())}/4  swaps {len(self.swaps)}")
 
 
-class Spec(types.SimpleNamespace):
-    """What build_group decided, shared by every instance of the piece."""
+@dataclass(frozen=True)
+class Spec:
+    """What build_group decided, shared by every instance of the piece (each Group builds its own
+    nodes from it)."""
+    donors: dict                # part -> id
+    style: str
+    seed: int
+    styles: dict                # name -> Style
+    gains_db: dict
+    order: tuple
+    rate: float
+    candidates: dict            # part -> ids, offline (Candidates)
+    judge: bool
+    genomes: dict               # id -> validated genome, for the donors and candidates
 
 
 def build_group(donors: dict, style: str = "ambient", gains_db: dict | None = None, seed: int = 1,
                 candidates: dict | None = None, rate: float = 0.5, styles: dict | None = None, order=None,
-                genomes: dict | None = None, sr: int | None = None, judge: bool = False, **_retired):
+                genomes: dict | None = None, judge: bool = False, **_retired):
     """donors: component -> organism id, for all four. candidates: component -> ids that may be swapped
     in when no breeder offers a newcomer (None or {}: none). rate: the evolution rate, 0-1. styles:
     config.toml's [nodes.styles]. order: the worlds Y moves between. genomes: id -> genome for organisms
-    not (or not yet) on disk. sr: the sample rate it will play at (default config.toml's). judge: the
-    pre-listen's way (evo/audition.py): this world only, all four from the first bar.
-    Returns a playable piece module."""
+    not (or not yet) on disk. judge: the pre-listen's way (evo/audition.py): this world only, all four from the first bar.
+    Returns a playable piece module. Raises if an organism can't be found or isn't a genome."""
     missing = [r for r in ROLES if not donors.get(r)]
     if missing:
         raise ValueError(f"no organism chosen for {', '.join(missing)}")
@@ -511,31 +528,13 @@ def build_group(donors: dict, style: str = "ambient", gains_db: dict | None = No
     if judge:
         blocks = {style: blocks[style]}
     cands = {r: [g for g in (candidates or {}).get(r, []) if g != donors[r]] for r in ROLES}
+    cands = {r: ([donors[r]] + cands[r]) if cands[r] else [] for r in ROLES}
+    given = dict(genomes or {})
+    found = {gid: validate(given[gid] if gid in given else load_genome(gid))[0]   # read now, off the audio thread
+             for gid in {*donors.values(), *(g for ids in cands.values() for g in ids)}}
     spec = Spec(donors=dict(donors), style=style, seed=int(seed), styles=blocks, gains_db=dict(gains_db or {}),
                 order=tuple(o for o in (order or STYLE_ORDER) if o in blocks) or tuple(blocks),
-                rate=float(rate), candidates={r: ([donors[r]] + cands[r]) if cands[r] else [] for r in ROLES},
-                judge=bool(judge))
-    built = {}
-    given = dict(genomes or {})
-    if sr is None:
-        from ..config import load as load_cfg
-        sr = int(load_cfg()["audio"]["samplerate"])
-
-    def new_node(r, gid, g):
-        n = Node(r, gid, g)
-        if r == "drone":                            # its root: every world's stretched beds, now
-            prepare_washes(spec.styles, n.genome, sr, spec.seed)
-        return n
-
-    def make_node(r, gid):
-        if (r, gid) not in built:
-            built[(r, gid)] = new_node(r, gid, given[gid] if gid in given else load_genome(gid))
-        return built[(r, gid)]
-    spec.make_node = make_node
-    spec.new_node = new_node
-    for r in ROLES:                                 # every one is built now, off the audio thread
-        for gid in [donors[r], *spec.candidates[r]]:
-            make_node(r, gid)
+                rate=float(rate), candidates=cands, judge=bool(judge), genomes=found)
 
     m = types.ModuleType("nodes")
     m.NAME = "nodes"
