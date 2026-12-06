@@ -337,6 +337,11 @@ class Session:
             role, d = args
             self.nodes_evo.vote_node(playing[role], int(d), f"{'+' if d > 0 else '-'} on the habitat page ({role})")
             log.info("nodes: vote %+d for %s (%s)", d, playing[role], role)
+        elif op == "kick" and self.nodes_evo is not None:      # the page's kick-out on one node (confirmed there)
+            role, gid = args
+            self.nodes_evo.kick(gid, role, c.world() or "")
+            leaves = c.kick(role, gid)                          # still playing: a newcomer from the next bar line
+            log.info("nodes: %s kicked out (%s)%s", gid, role, ", leaving at the next bar line" if leaves else "")
 
     def load_combo(self, newest: bool = False):
         """L: the next saved combination (Console.queue_combo), from the next 4-bar line."""

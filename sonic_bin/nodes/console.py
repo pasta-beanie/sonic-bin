@@ -89,6 +89,11 @@ class Console:
             return False
         return True
 
+    def kick(self, r: str, gid: str) -> bool:
+        """Ben kicked part r's organism (gid) out on the page: due a newcomer now (Group.kick)."""
+        g = self.group()
+        return False if g is None else g.kick(r, gid)
+
     def queue_combo(self, newest: bool = False, info=None) -> str | None:
         """L: the newest saved combination in the world playing (or asked for), then each older one,
         round and round. Its nodes are built here; the group plays them from the next bar line.

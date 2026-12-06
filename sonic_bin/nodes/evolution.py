@@ -38,6 +38,7 @@ from .group import NODES
 
 log = logging.getLogger("sonic-bin")
 
+KICK_VOTES = 3             # a kick-out is this many down-votes in its fitness (each - is one)
 TRY_EVERY_S = 2.0          # a node that is due but has no one to offer looks again this often
 POPULATION = "ambient"     # every world plays from this one population (main/styles/ambient)
 FOUNDERS = EVO / "founders"
@@ -200,6 +201,19 @@ class NodesEvolution(Evolution):
         """Votes for one organism, in the population it lives in (a donor from evo/: in evo/'s
         inbox, which its breeder takes at its next start)."""
         (self.box if self._mine(gid) else self.donor_box).vote(gid, int(weight), "user", why)
+
+    def kick(self, gid: str, role: str, world: str = "") -> None:
+        """Ben kicked it out on the habitat page: kept in evo/notes.py's file here (the habitat stops
+        choosing it at once), a strong down-vote (KICK_VOTES, and three votes' worth in the taste
+        model: evo/taste.py), and "retire" for its breeder, which archives it (kept, never deleted).
+        A donor from evo/ gets the vote there and is only kept out of this habitat."""
+        from ..evo import notes
+        from ..evo.taste import KICKED_WHY
+        notes.kick(self.root, gid, role, world)
+        box = self.box if self._mine(gid) else self.donor_box
+        box.vote(gid, -KICK_VOTES, "user", f"{KICKED_WHY} on the habitat page ({role})")
+        if self._mine(gid):
+            box.retire(gid, f"{KICKED_WHY} on the habitat page ({role}, {world})")
 
     def lineage_info(self, gid: str) -> dict:
         """Parents and generation for the window; organisms from evo/ (the donors, and the

@@ -144,6 +144,7 @@ class Seat:
     age: int = 0                                # bars since it came in or arrived
     info: dict = field(default_factory=dict)    # where it comes from: parents, generation
     offer: Offer | None = None                  # a newcomer, taken once this one is due
+    kicked: bool = False                        # Ben kicked it out on the habitat page: due now
 
     @property
     def playing(self) -> bool:
@@ -306,7 +307,7 @@ class Group:
 
     def _is_due(self, r: str) -> bool:
         s = self.seats[r]
-        return s.playing and s.age >= self.lifespan(r)
+        return s.playing and (s.kicked or s.age >= self.lifespan(r))
 
     def _lives(self) -> None:
         """Ages, and one newcomer a bar at most: the one longest past its span."""
@@ -314,6 +315,8 @@ class Group:
         for r, s in self._in():
             s.age += 1
             over = s.age - self.lifespan(r)
+            if s.kicked:
+                over = float("inf")                 # kicked out: first in line
             if over >= 0:
                 due.append((over, r))
             else:
@@ -323,7 +326,7 @@ class Group:
             if s.offer is None and (gid := self.candidates.next(r, s.node.gid)):
                 self.offer(r, gid, self.spec.genomes[gid])      # offline: the next on the fixed list
             if s.offer is not None:
-                self._arrive(r, s.offer, "lifespan")
+                self._arrive(r, s.offer, "kicked out" if s.kicked else "lifespan")
                 break
 
     def _arrive(self, r: str, offer: Offer, why: str) -> None:
@@ -333,6 +336,7 @@ class Group:
         s = self.seats[r]
         old = s.node
         s.node, s.age, s.offer, s.info = offer.node, 0, None, dict(offer.info)
+        s.kicked = False
         s.life = float(self.rng.uniform(1 - LIFE_JITTER, 1 + LIFE_JITTER))
         self._gains()
         if s.playing:                               # (else it comes in on its own bar)
@@ -437,6 +441,16 @@ class Group:
             self.key_move(node)
             prepare_washes(self.spec.styles, node.genome, self.p.sr, self.spec.seed)
         return node
+
+    def kick(self, r: str, gid: str) -> bool:
+        """Ben kicked part r's organism out: it is due a newcomer now (it leaves at the next bar line
+        once one is offered, crossfading as usual). False if gid no longer plays r. An offer already
+        made for r stays (it is someone else)."""
+        s = self.seats[r]
+        if s.node.gid != gid:
+            return False
+        s.kicked = True
+        return True
 
     def offer(self, r: str, gid: str, genome: dict, info: dict | None = None) -> None:
         """A newcomer for part r, built now; the group takes it once the old one is due, at a bar line."""

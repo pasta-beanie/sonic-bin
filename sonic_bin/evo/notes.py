@@ -1,0 +1,209 @@
+"""Ben's notes on organisms, and the organisms he kicked out (6 Dec 2026, the habitat page).
+
+Under each organism on the habitat page Ben can write what is good or bad about it, in his own
+words, and kick it out. Both are kept here, on the machine the habitat runs on (the Mac), in the
+population folder it plays from:
+
+  evo/styles/ambient/habitat-notes.jsonl   one JSON line per note or kick, appended, never rewritten
+
+  {"kind": "note", "id", "text", "tone": "good" | "bad" | "", "role", "world", "t"}
+  {"kind": "kick", "id", "why", "role", "world", "t"}
+
+Nothing here is the breeder's: the Pi's pull never touches this file (it copies only its own),
+so a note survives every sync and restart. A kick also goes to the breeder through the mailbox
+(nodes/evolution.py): a strong down-vote and "retire", which archives it (kept, never deleted).
+Meanwhile kicked() keeps it out of the habitat at once (evo/view.py leaves it out of the living).
+
+Claude reads them back with the /notes command:
+
+  python -m sonic_bin.evo.notes                 every organism with notes or a kick: what Ben wrote,
+                                                how it sounded to Ears, its votes and where it is now
+  python -m sonic_bin.evo.notes --new           only what came in since the last review
+  python -m sonic_bin.evo.notes reviewed        mark everything so far as reviewed
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+FILE = "habitat-notes.jsonl"
+REVIEWED = "habitat-notes-reviewed.json"
+MAX_TEXT = 2000             # characters in one note
+TONES = ("good", "bad", "")
+_lock = threading.Lock()    # the page's thread and the main thread both append
+_kicked_cache: dict = {}    # path -> (mtime_ns, size, set of ids)
+
+
+def _path(root) -> Path:
+    return Path(root) / FILE
+
+
+def _append(root, d: dict) -> dict:
+    d = {**d, "t": round(time.time(), 3)}
+    line = json.dumps(d, ensure_ascii=False) + "\n"
+    with _lock, open(_path(root), "a", encoding="utf-8") as f:
+        f.write(line)                           # one write per line: never half a line between two
+        f.flush()
+        os.fsync(f.fileno())
+    return d
+
+
+def clean_id(gid) -> str:
+    """An organism id as the page sends it (a00123, nebula ...): letters, digits, _ and -, short."""
+    gid = str(gid or "").strip()
+    if not gid or len(gid) > 40 or not all(c.isalnum() or c in "_-" for c in gid):
+        raise ValueError("not an organism id")
+    return gid
+
+
+def add(root, gid: str, text: str, tone: str = "", role: str = "", world: str = "") -> dict:
+    """Keep one note. Raises ValueError for an empty note or a bad id."""
+    text = " ".join(str(text or "").split())[:MAX_TEXT]
+    if not text:
+        raise ValueError("an empty note")
+    if tone not in TONES:
+        raise ValueError("tone: good, bad or nothing")
+    return _append(root, {"kind": "note", "id": clean_id(gid), "text": text, "tone": tone,
+                          "role": str(role or "")[:16], "world": str(world or "")[:32]})
+
+
+def kick(root, gid: str, role: str = "", world: str = "", why: str = "") -> dict:
+    """Record a kick-out (the habitat stops playing it at once; see kicked())."""
+    return _append(root, {"kind": "kick", "id": clean_id(gid), "role": str(role or "")[:16],
+                          "world": str(world or "")[:32], "why": " ".join(str(why or "").split())[:MAX_TEXT]})
+
+
+def read(root) -> list:
+    """Every line, oldest first; a damaged line is skipped."""
+    try:
+        lines = _path(root).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    out = []
+    for ln in lines:
+        try:
+            d = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(d, dict) and d.get("id") and d.get("kind") in ("note", "kick"):
+            out.append(d)
+    return out
+
+
+def for_ids(root, ids) -> dict:
+    """id -> {"notes": [...oldest first], "kicked": bool} for each id asked for."""
+    want = {str(i) for i in ids}
+    out = {i: {"notes": [], "kicked": False} for i in want}
+    for d in read(root):
+        if d["id"] in want:
+            if d["kind"] == "note":
+                out[d["id"]]["notes"].append({k: d.get(k) for k in ("text", "tone", "world", "t")})
+            else:
+                out[d["id"]]["kicked"] = True
+    return out
+
+
+def kicked(root) -> set:
+    """The ids Ben kicked out here (re-read only when the file changed)."""
+    p = _path(root)
+    try:
+        s = p.stat()
+    except OSError:
+        return set()
+    hit = _kicked_cache.get(str(p))
+    if hit and hit[0] == s.st_mtime_ns and hit[1] == s.st_size:
+        return hit[2]
+    ids = {d["id"] for d in read(root) if d["kind"] == "kick"}
+    _kicked_cache[str(p)] = (s.st_mtime_ns, s.st_size, ids)
+    return ids
+
+
+# --- Claude's review (/notes) ---------------------------------------------------------------
+def _last_reviewed(root) -> float:
+    try:
+        return float(json.loads((Path(root) / REVIEWED).read_text())["t"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0.0
+
+
+def mark_reviewed(root) -> float:
+    t = time.time()
+    (Path(root) / REVIEWED).write_text(json.dumps({"t": t}))
+    return t
+
+
+def _when(t) -> str:
+    return time.strftime("%d %b %H:%M", time.localtime(float(t or 0)))
+
+
+def report(root, new_only: bool = False) -> str:
+    """Every organism with notes or a kick: Ben's words, how Ears heard it, its votes, where it is."""
+    from .population import history, read_json, score
+    root = Path(root)
+    since = _last_reviewed(root) if new_only else 0.0
+    by_id: dict = {}
+    for d in read(root):
+        by_id.setdefault(d["id"], []).append(d)
+    if new_only:
+        by_id = {g: ds for g, ds in by_id.items() if any(float(d.get("t", 0)) > since for d in ds)}
+    lin = history(root) if (root / "lineage.json").exists() else {}
+    st = read_json(root / "state.json", {})
+    living = set(st.get("living", []))
+    head = f"# Habitat notes ({len(by_id)} organisms"
+    head += f", new since {_when(since)})" if new_only and since else ")"
+    lines = [head, ""]
+    if not by_id:
+        lines.append("No notes yet." if not new_only else "Nothing new since the last review.")
+        return "\n".join(lines)
+    n_good = sum(1 for ds in by_id.values() for d in ds if d.get("tone") == "good")
+    n_bad = sum(1 for ds in by_id.values() for d in ds if d.get("tone") == "bad")
+    n_kick = sum(1 for ds in by_id.values() if any(d["kind"] == "kick" for d in ds))
+    lines += [f"{n_good} good notes, {n_bad} bad notes, {n_kick} kicked out.", ""]
+    order = sorted(by_id, key=lambda g: -max(float(d.get("t", 0)) for d in by_id[g]))
+    for g in order:
+        L = lin.get(g, {})
+        kicks = [d for d in by_id[g] if d["kind"] == "kick"]
+        where = ("kicked out" + (" (still living on the Pi's last copy)" if g in living else "")) if kicks \
+            else "living" if g in living else (L.get("status") or "not in this population (a donor?)")
+        lines.append(f"## {g} ({where})")
+        if L:
+            pre = [f for f in L.get("fitness", []) if f.get("kind") == "prelisten"]
+            p = pre[-1] if pre else {}
+            dsc = p.get("descriptors", {})
+            votes = [f for f in L.get("fitness", []) if f.get("kind") == "vote"]
+            tally = sum(float(f.get("value", 0)) for f in votes)
+            lines.append(f"- made of: {L.get('describe', '?')}")
+            lines.append(f"- gen {L.get('generation', 0)}, parents {' x '.join(L.get('parents', [])) or 'founder'}, "
+                         f"fitness {score(L, st, g):.2f}, votes {len(votes)} (net {tally:+g})")
+            if dsc:
+                lines.append("- Ears (pre-listen" + (f", {p.get('world')}" if p.get("world") else "") + "): "
+                             + ", ".join(f"{k} {v:.3g}" if isinstance(v, (int, float)) else f"{k} {v}"
+                                         for k, v in sorted(dsc.items()) if v is not None))
+        for d in by_id[g]:
+            ctx = ", ".join(x for x in (d.get("role"), d.get("world")) if x)
+            if d["kind"] == "note":
+                tone = {"good": "GOOD", "bad": "BAD"}.get(d.get("tone"), "NOTE")
+                lines.append(f"- {_when(d.get('t'))} {tone}" + (f" ({ctx})" if ctx else "") + f": {d['text']}")
+            else:
+                lines.append(f"- {_when(d.get('t'))} KICKED OUT" + (f" ({ctx})" if ctx else "")
+                             + (f": {d['why']}" if d.get("why") else ""))
+        lines.append("")
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    from .view import home
+    argv = list(sys.argv[1:] if argv is None else argv)
+    root = home()
+    if argv[:1] == ["reviewed"]:
+        print(f"notes reviewed up to {_when(mark_reviewed(root))}")
+        return
+    print(report(root, new_only="--new" in argv))
+
+
+if __name__ == "__main__":
+    main()

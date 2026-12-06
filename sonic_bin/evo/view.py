@@ -112,9 +112,13 @@ class PopulationView:
         return self._cached("lineage.json", {})
 
     def living(self, exclude=()) -> list:
-        """The living and healthy, in the breeder's order."""
+        """The living and healthy, in the breeder's order; never one Ben kicked out on the habitat
+        page (evo/notes.py), even before the breeder (maybe the Pi's) has retired it."""
+        from .notes import kicked
         st = self.state()
-        return [g for g in st.get("living", []) if g not in st.get("unhealthy", []) and g not in exclude]
+        out = kicked(self.root)
+        return [g for g in st.get("living", []) if g not in st.get("unhealthy", []) and g not in exclude
+                and g not in out]
 
     def has(self, gid: str) -> bool:
         return genome_path(self.root, gid) is not None

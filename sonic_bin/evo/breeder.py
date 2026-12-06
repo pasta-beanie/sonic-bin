@@ -3,6 +3,7 @@ pre-listens to every offspring offline with Ears, keeps the population bounded.
 
 It is the only writer of evo/. The live session talks to it through queues:
   in:  ("playing", id) ("vote", id, +1|-1) ("bookmark", id) ("live", id, metrics) ("unhealthy", id, why) ("quit",)
+       ("retire", id, why): Ben kicked it out on the habitat page; it leaves the living now (archived, kept)
        ("pause", True|False): no new offspring while paused (those being pre-listened finish)
   out: ("born", id, fitness, parents, mutations, status) ("log", text) ("ready",)
 
@@ -333,6 +334,11 @@ def _handle(pop: Population, m):
                         metrics=metrics)
         if healthy_memory := (m[2].get("memory") if m[2].get("healthy", True) else None):
             pop.remember(m[1], healthy_memory)          # live experience is inherited too
+    elif op == "retire":                            # kicked out on the habitat page (its vote comes on its own)
+        if m[1] in pop.state["living"]:
+            pop.archive(m[1])
+        if m[1] in pop.lineage:
+            pop.lineage[m[1]]["kicked"] = {"t": time.time(), "why": m[2] if len(m) > 2 else ""}
     elif op == "unhealthy":
         if m[1] not in pop.state["unhealthy"]:
             pop.state["unhealthy"].append(m[1])
@@ -387,6 +393,8 @@ def main(inq, outq, cfg: dict, root=None):
                 if m[0] == "vote":                   # the nursery's log shows each one (its Nursery page)
                     put(("log", f"vote counted: {m[1]} {VOTE_WORD.get(int(m[2]), m[2])}"
                                 + (f" ({m[4]})" if len(m) > 4 and m[4] else "")))
+                elif m[0] == "retire":
+                    put(("log", f"kicked out on the habitat page: {m[1]} retired (kept in the archive)"))
             # the next world's turn: the offspring still being heard finish in the old one, then the
             # living are heard again in the new one before any newcomer is judged there
             turning = turn_world(c) != world

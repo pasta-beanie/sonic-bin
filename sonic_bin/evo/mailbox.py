@@ -8,6 +8,7 @@ Claude's review and live judge, the Pi sync) tells it things through here:
   unhealthy(gid, why)         it misbehaved live
   bookmark(gid)               keep it
   playing(gid)                it is playing now
+  retire(gid, why)            Ben kicked it out on the habitat page: archive it now (kept, never deleted)
 
 Three boxes carry them, by where the breeder runs:
 
@@ -32,7 +33,7 @@ from pathlib import Path
 INBOX = "inbox.jsonl"
 OUTBOX = "outbox.jsonl"
 COUNTED_KEEP = 200          # the newest message ids the breeder remembers as counted (state.json "counted")
-OPS = ("vote", "live", "unhealthy", "bookmark", "playing")
+OPS = ("vote", "live", "unhealthy", "bookmark", "playing", "retire")
 
 
 # --- the messages ---------------------------------------------------------------------------
@@ -56,6 +57,10 @@ def playing(gid: str) -> tuple:
     return ("playing", gid)
 
 
+def retire(gid: str, why: str = "") -> tuple:
+    return ("retire", gid, why)
+
+
 # --- as lines -------------------------------------------------------------------------------
 # One JSON line per message, {"op", "id", ...}. A line without "op" is a vote (the first format).
 # Unknown ops are skipped.
@@ -67,7 +72,7 @@ def line(m: tuple, mid: str | None = None) -> str:
         d.update(value=int(m[2]), by=m[3] if len(m) > 3 else "user", why=m[4] if len(m) > 4 else "")
     elif op == "live":
         d["metrics"] = m[2]
-    elif op == "unhealthy":
+    elif op in ("unhealthy", "retire"):
         d["why"] = m[2]
     elif op not in ("bookmark", "playing"):
         raise ValueError(f"not a breeder message: {op!r}")
@@ -83,6 +88,8 @@ def message(d: dict) -> tuple | None:
         return live(gid, d["metrics"])
     if op == "unhealthy":
         return unhealthy(gid, d.get("why", ""))
+    if op == "retire":
+        return retire(gid, d.get("why", ""))
     if op in ("bookmark", "playing"):
         return (op, gid)
     return None
@@ -160,6 +167,9 @@ class Mailbox:
 
     def vote(self, gid: str, value: int, by: str = "user", why: str = "") -> str | None:
         return self.send(vote(gid, value, by, why))
+
+    def retire(self, gid: str, why: str = "") -> str | None:
+        return self.send(retire(gid, why))
 
 
 class QueueBox(Mailbox):

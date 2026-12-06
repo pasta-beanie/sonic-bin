@@ -169,6 +169,24 @@
   .part .acts .mute { margin-left: auto; min-height: 34px; padding: 4px 12px; }
   .btn.mute[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
   .part.muted .lvl, .part.muted .meta { opacity: .45; }
+  /* Ben's notes under each organism, and its kick-out */
+  .notes { display: grid; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+  .note-list { list-style: none; margin: 0; padding: 0; max-height: 4.8em; overflow-y: auto; color: var(--text-2); }
+  .note-list li { display: grid; grid-template-columns: 2ch minmax(0, 1fr); gap: 4px; }
+  .note-list li .tn { color: var(--text); }
+  .note-list li.empty { display: block; color: var(--text-3); }
+  .notes textarea {
+    width: 100%; min-height: 2.6em; resize: vertical; padding: 5px 8px; background: transparent; color: var(--text);
+    border: 1px solid var(--line-2); font: inherit; line-height: 1.4;
+  }
+  .notes textarea::placeholder { color: var(--text-3); }
+  .notes textarea:focus { border-color: var(--text-3); outline: none; }
+  .note-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .note-acts .btn { min-height: 30px; padding: 3px 10px; }
+  .note-acts .kick { margin-left: auto; border-style: dashed; color: var(--text-2); }
+  .note-acts .kick.arm { border-style: solid; border-color: var(--text); background: var(--text); color: var(--bg); }
+  .note-hint { color: var(--text-3); min-height: 1.3em; }
+  .part.kicked .lvl, .part.kicked .meta, .part.kicked .note-list { opacity: .45; }
   .log-lines { list-style: none; margin: 0; padding: 10px 16px 0; max-height: 15.5em; overflow-y: auto; }
   .log-lines li { display: grid; grid-template-columns: 6ch 9ch minmax(0, 1fr); gap: 14px; color: var(--text-2); }
   .log-lines .t { color: var(--text-3); font-variant-numeric: tabular-nums; }
@@ -229,6 +247,10 @@
     body.pro .part .acts { margin-top: 6px; }
     body.pro .part .btn.sq { width: 30px; min-height: 30px; }
     body.pro .part .acts .mute { min-height: 30px; }
+    body.pro .notes { margin-top: 6px; padding-top: 6px; gap: 4px; }
+    body.pro .note-list { max-height: 3.2em; }
+    body.pro .notes textarea { min-height: 2.2em; padding: 3px 6px; }
+    body.pro .note-acts .btn { min-height: 26px; padding: 2px 8px; }
     body.pro .log-lines { padding: 6px 12px 0; max-height: 7.2em; }
     body.pro .prompt { padding: 0 12px 6px; }
   }
@@ -371,7 +393,7 @@
 
   <!-- PRO: the four parts, the log, the keys -->
   <section class="panel parts pro-only" aria-labelledby="hParts">
-    <div class="panel-head"><span class="b" id="hParts">[ parts ]</span><span class="r">− less like this · + more like this</span></div>
+    <div class="panel-head"><span class="b" id="hParts">[ parts ]</span><span class="r">− less like this · + more like this · notes: what's good or bad · kick out: retire it</span></div>
     <div class="parts-grid" id="parts"></div>
   </section>
 
@@ -465,6 +487,10 @@ function demoCmd(cmd, extra) {
   else if (cmd === "evo_rate") d.rate = extra.value;
   else if (cmd === "volume") d.volume = Math.max(0, Math.min(1, extra.value));
   else if (cmd === "mute") d.muted[extra.role] = extra.on;
+  else if (cmd === "kick" && d.ids[extra.role] === extra.id) setTimeout(() => {
+    const r = extra.role, old = d.ids[r]; d.ids[r] = "g0" + (d.gidN++); d.age[r] = 0;
+    d.swaps.push([now() - d.t0, r, old, d.ids[r], "kicked out", []]);
+  }, 4000);
   demoSnap();
 }
 function swellOf(role, t) {
@@ -624,17 +650,109 @@ for (const r of ROLES) {
       <output aria-live="polite">0</output>
       <button class="btn sq" data-v="1" aria-label="more like this ${r}">+</button>
       <button class="btn mute" aria-pressed="false">mute</button>
+    </div>
+    <div class="notes">
+      <ol class="note-list" aria-label="notes on ${r}'s organism"></ol>
+      <textarea rows="2" maxlength="2000" aria-label="a note on ${r}'s organism: what is good or bad about it"></textarea>
+      <div class="note-acts">
+        <button class="btn" data-tone="good" title="Keep the note as something good about it">+ good</button>
+        <button class="btn" data-tone="bad" title="Keep the note as something bad about it">− bad</button>
+        <button class="btn kick" title="Retire this organism for good (kept in the archive) and vote it down hard; press twice">kick out</button>
+      </div>
+      <div class="note-hint" aria-live="polite"></div>
     </div>`;
   el.querySelectorAll("[data-v]").forEach(b => b.onclick = () => { vote(r, +b.dataset.v); flashBtn(b); });
   el.querySelector(".mute").onclick = () => mute(r);
   $("parts").appendChild(el);
   parts[r] = { el, lvl: el.querySelector(".lvl"), meta: el.querySelector(".meta"), note: el.querySelector(".note"),
-               count: el.querySelector("output"), mute: el.querySelector(".mute") };
+               count: el.querySelector("output"), mute: el.querySelector(".mute"),
+               list: el.querySelector(".note-list"), text: el.querySelector("textarea"),
+               kick: el.querySelector(".kick"), hint: el.querySelector(".note-hint"), draftFor: null, armed: 0 };
+  const P = parts[r];
+  P.text.addEventListener("input", () => { if (!P.text.value.trim()) P.draftFor = null; else if (!P.draftFor && view) P.draftFor = view.nodes[r].id; });
+  P.text.addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveNote(r, ""); } });
+  el.querySelectorAll("[data-tone]").forEach(b => b.onclick = () => { saveNote(r, b.dataset.tone); });
+  P.kick.onclick = () => kickOut(r);
+}
+
+/* ---------------- notes and kick-outs (sonic_bin/evo/notes.py, kept on this Mac) ---------------- */
+const notesById = {}, kickedIds = new Set();
+let notesFor = "";
+function loadNotes() {
+  if (!view) return;
+  const ids = ROLES.map(r => view.nodes[r].id), key = ids.join(",");
+  if (key === notesFor) return;
+  notesFor = key;
+  if (DEMO) { renderNotes(); return; }
+  fetch("/notes?ids=" + encodeURIComponent(key)).then(r => r.ok ? r.json() : {}).then(d => {
+    for (const [id, v] of Object.entries(d || {})) { notesById[id] = v.notes || []; if (v.kicked) kickedIds.add(id); }
+    renderNotes();
+  }).catch(() => { notesFor = ""; });
+}
+function hint(r, s) {
+  const P = parts[r]; setText(P.hint, s);
+  clearTimeout(P.hintTimer); P.hintTimer = setTimeout(() => setText(P.hint, ""), 5000);
+}
+function saveNote(r, tone) {
+  const P = parts[r], text = P.text.value.trim();
+  if (!view) return;
+  if (!text) { hint(r, "write something first"); P.text.focus(); return; }
+  const id = P.draftFor || view.nodes[r].id;
+  const done = d => {
+    (notesById[id] = notesById[id] || []).push(d);
+    P.text.value = ""; P.draftFor = null;
+    hint(r, `kept · ${tone || "note"} on ${id}`);
+    logAdd(view.t, r, `note ${tone === "good" ? "+" : tone === "bad" ? "−" : "·"} ${id} · ${text.length > 40 ? text.slice(0, 40) + "…" : text}`);
+    renderNotes(); render();
+  };
+  if (DEMO) return done({ text, tone, world: view.style, t: Date.now() / 1000 });
+  fetch("/notes", { method: "POST", headers: { "Content-Type": "application/json", "X-Sonicbin": "1" },
+                    body: JSON.stringify({ id, text, tone, role: r, world: view.style }) })
+    .then(res => res.ok ? res.json().then(done) : res.json().then(e => hint(r, "not kept: " + (e.error || res.status))))
+    .catch(() => hint(r, "not kept: sonic-bin isn't answering"));
+}
+function kickOut(r) {
+  if (!view) return;
+  const P = parts[r], id = view.nodes[r].id;
+  if (kickedIds.has(id)) return;
+  if (P.armed && now() - P.armed < 4 && P.armedId === id) {         // the second press: out it goes
+    P.armed = 0; kickedIds.add(id);
+    post("kick", { role: r, id });
+    hint(r, `${id} kicked out · retired, voted down · a newcomer at the next bar line`);
+    logAdd(view.t, r, `kicked out ${id} · retired, strong down-vote`);
+    renderNotes(); render();
+    return;
+  }
+  P.armed = now(); P.armedId = id;                                  // the first press only asks
+  hint(r, `press again within 4 s to kick ${id} out for good`);
+  renderNotes();
+  setTimeout(renderNotes, 4100);
+}
+function renderNotes() {
+  if (!view) return;
+  for (const r of ROLES) {
+    const P = parts[r], id = view.nodes[r].id, list = notesById[id] || [], out = kickedIds.has(id);
+    const k = id + "|" + list.length;
+    if (P.list._k !== k) {
+      P.list._k = k;
+      P.list.innerHTML = list.length
+        ? list.slice().reverse().map(n => `<li><span class="tn">${n.tone === "good" ? "+" : n.tone === "bad" ? "−" : "·"}</span><span>${esc(n.text)}</span></li>`).join("")
+        : `<li class="empty">no notes on ${esc(id)} yet</li>`;
+    }
+    const ph = P.draftFor && P.draftFor !== id ? `about ${P.draftFor} (it has left)` : `what's good or bad about ${id}?`;
+    if (P.text.placeholder !== ph) P.text.placeholder = ph;
+    const armed = P.armed && now() - P.armed < 4 && P.armedId === id;
+    P.kick.classList.toggle("arm", !!armed);
+    setText(P.kick, out ? "kicked out" : armed ? "sure? kick out" : "kick out");
+    P.kick.disabled = out;
+    P.el.classList.toggle("kicked", out);
+  }
 }
 function levelBar(v) { const n = Math.max(0, Math.min(10, Math.round(v * 10))); return "█".repeat(n) + "░".repeat(10 - n) + "  " + Math.round(v * 100) + "%"; }
 function lastSwap(r, id) { const s = (view.swaps || []).filter(w => w[1] === r && w[3] === id); return s.length ? s[s.length - 1] : null; }
 function noteOf(r, nd) {
   const s = stateOf(nd);
+  if (kickedIds.has(nd.id)) return "kicked out · a newcomer comes in at the next bar line";
   if (isMuted(r)) return "muted · mute again to bring it back";
   if (s === "waiting") return "waiting to come in";
   if (s === "new") { const w = lastSwap(r, nd.id); return "just arrived" + (w ? ` · ${w[4]}` : ""); }
@@ -655,6 +773,8 @@ function renderParts() {
     P.mute.setAttribute("aria-pressed", String(m));
     P.mute.setAttribute("aria-label", (m ? "unmute " : "mute ") + r);
   }
+  loadNotes();
+  renderNotes();
 }
 // the page's idea of the mutes, until sonic-bin's status confirms them
 let mutedNow = {}, mutedAt = -9;
@@ -785,6 +905,7 @@ rateEl.onchange = () => { rateTouched = now(); post("evo_rate", { value: +rateEl
 addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const a = document.activeElement, k = e.key;
+  if (a && a.tagName === "TEXTAREA") { if (k === "Escape") a.blur(); return; }     // typing a note
   if (a && a.tagName === "INPUT") {
     if (k === "Escape") { a.blur(); return; }
     if (k.startsWith("Arrow") || k === "Home" || k === "End" || k === "PageUp" || k === "PageDown") return;

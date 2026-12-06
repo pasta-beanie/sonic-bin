@@ -10,12 +10,15 @@ POST /workbench/render   {"id", "edits", "world", "seconds", "warm"} -> audio/wa
 GET /stream    Server-Sent Events: "snap" (the status, sent only when it changed, at most 10 a
                second; "meters" holds each voice's level) and "o" (an onset: layer) and "s" (a step: step, bar; one a second), at the moment
                they are heard
+GET /notes?ids=a,b,...   Ben's notes on those organisms and whether he kicked them out (evo/notes.py)
+POST /notes    {"id", "text", "tone": "good" | "bad" | "", "role", "world"}: keep one note (written here, at once)
 POST /cmd      {"cmd": "play_toggle" | "panic" | "td_toggle" | "td_up" | "td_down" | "style" | "save" | "load"},
                or {"cmd": "style", "world": "deep_space"} (that world from the next bar line, not the next in order),
                or {"cmd": "evo_rate", "value": 0-1} (the evolution rate slider),
                or {"cmd": "vote", "role": "pad", "value": 1 | -1} (a node's + or -),
                or {"cmd": "volume", "value": 0-1} (the master gain, before the limiter; it can only turn down),
                or {"cmd": "mute", "role": "texture", "on": true | false} (silence one voice, from the page only)
+               or {"cmd": "kick", "role": "pad", "id": "a01234"} (kick that organism out: confirmed on the page)
 
 Closing the page quits sonic-bin: once a page has been open,
 and the last one has gone for CLOSE_GRACE_S (long enough for a reload), commands() says quit.
@@ -78,6 +81,7 @@ class WebBridge:
         self.quit_when_closed = bool(cfg.get("quit_when_closed", True))
         self._seen_page = False       # a page has been open ...
         self._gone_at = None          # ... and when the last one left (None while one is open)
+        self.notes_root = cfg.get("notes_root")   # where the notes are kept (None: the population, evo/view.home())
 
     # --- the server ----------------------------------------------------------------------
     def start(self) -> None:
@@ -115,7 +119,40 @@ class WebBridge:
                     return self._reply(200, WORKBENCH.read_bytes(), "text/html; charset=utf-8")
                 if path.startswith("/workbench/"):
                     return self._workbench_get(path, self.path.partition("?")[2])
+                if path == "/notes":
+                    return self._notes_get(self.path.partition("?")[2])
                 return self._reply(404)
+
+            def _notes_root(self):
+                from ..evo.view import home
+                return bridge.notes_root or home()
+
+            def _notes_get(self, query: str):
+                from urllib.parse import parse_qs
+                from ..evo import notes as N
+                ids = [i for i in ",".join(parse_qs(query).get("ids") or [""]).split(",") if i][:16]
+                try:
+                    ids = [N.clean_id(i) for i in ids]
+                except ValueError as ex:
+                    return self._json({"error": str(ex)}, 400)
+                return self._json(N.for_ids(self._notes_root(), ids))
+
+            def _notes_post(self):
+                from ..evo import notes as N
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                    if n > 16000:
+                        return self._json({"error": "too long"}, 413)
+                    body = json.loads(self.rfile.read(n) or b"{}")
+                    d = N.add(self._notes_root(), body.get("id"), body.get("text", ""), body.get("tone", "") or "",
+                              body.get("role", ""), body.get("world", ""))
+                except (ValueError, AttributeError, TypeError) as ex:
+                    return self._json({"error": str(ex)}, 400)
+                except OSError as ex:
+                    log.exception("habitat page: a note could not be kept")
+                    return self._json({"error": str(ex)}, 500)
+                log.info("habitat: note on %s (%s)", d["id"], d["tone"] or "note")
+                return self._json(d)
 
             def _json(self, obj, code: int = 200):
                 return self._reply(code, json.dumps(obj).encode(), "application/json")
@@ -166,6 +203,8 @@ class WebBridge:
                     return self._reply(403)
                 if self.path.split("?", 1)[0] == "/workbench/render":
                     return self._workbench_render()
+                if self.path.split("?", 1)[0] == "/notes":
+                    return self._notes_post()
                 try:
                     n = min(int(self.headers.get("Content-Length") or 0), 1000)
                     body = json.loads(self.rfile.read(n) or b"{}")
@@ -182,6 +221,10 @@ class WebBridge:
                     elif body.get("cmd") == "vote":       # a node's + or -
                         r, v = body.get("role"), body.get("value")
                         cmd = ("nodes", "vote", r, v) if r in VOTE_ROLES and v in (1, -1) else None
+                    elif body.get("cmd") == "kick":       # a node's kick-out (confirmed on the page)
+                        from ..evo.notes import clean_id
+                        r = body.get("role")
+                        cmd = ("nodes", "kick", r, clean_id(body.get("id"))) if r in VOTE_ROLES else None
                     elif body.get("cmd") == "mute":       # a voice's mute button
                         r, on = body.get("role"), body.get("on")
                         cmd = ("mute", r, on) if r in VOTE_ROLES and isinstance(on, bool) else None

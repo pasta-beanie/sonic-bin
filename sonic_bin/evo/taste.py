@@ -42,6 +42,8 @@ MIN_VOTES = 12
 MIN_ACCURACY = 0.60
 MAX_WEIGHT = 0.8
 CLAUDE_WEIGHT = 0.5
+KICKED_WHY = "kicked out"  # how a kick-out's vote begins its why (nodes/evolution.py)
+KICK_WEIGHT = 3.0           # a kick-out on the habitat page (6 Dec): a strong dislike, three votes' worth
 
 
 def gate(n_votes: int, accuracy) -> float:
@@ -123,7 +125,8 @@ def votes(pop):
                 voted.add(by)
                 X.append(x)
                 y.append(1.0 if f["value"] > 0 else 0.0)
-                sw.append(CLAUDE_WEIGHT if f.get("by") == "claude" else 1.0)
+                sw.append(CLAUDE_WEIGHT if f.get("by") == "claude"
+                          else KICK_WEIGHT if str(f.get("why", "")).startswith(KICKED_WHY) else 1.0)
                 ids.append(gid)
     return X, y, sw, ids
 

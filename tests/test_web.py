@@ -73,7 +73,7 @@ class TestWebBridge(unittest.TestCase):
         from sonic_bin.web.bridge import COMMANDS, PAGE
         sent = set(re.findall(r'post\("([a-z_]+)"', PAGE.read_text()))
         self.assertTrue({"play_toggle", "style", "vote", "volume"} <= sent)       # the simple player
-        self.assertLessEqual(sent, set(COMMANDS) | {"evo_rate", "volume", "vote", "mute"})
+        self.assertLessEqual(sent, set(COMMANDS) | {"evo_rate", "volume", "vote", "mute", "kick"})
 
     def test_the_volume_slider_sends_a_value_between_0_and_1(self):
         h = {"X-Sonicbin": "1"}
