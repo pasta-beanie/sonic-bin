@@ -48,6 +48,17 @@ def db(x: float) -> float:
     return 10.0 ** (x / 20.0)
 
 
+def fold_under(hz: float, top: float | None, reach: float = 1.0, floor: float = 110.0) -> float:
+    """hz moved down by octaves until hz x reach (its highest grain or partial) is under top, never
+    below floor: the world's ceiling (5 Dec live session: the same texture is lovely on a 37 Hz key and
+    unlistenable on a 65 Hz one, because its pitch follows the key)."""
+    if not top:
+        return hz
+    while hz * reach > top and hz / 2 >= floor:
+        hz /= 2
+    return hz
+
+
 class Soundscape:
     """The harmony and the weather that the four parts share."""
 
@@ -125,6 +136,7 @@ class Part:
         self.layers = tuple(layer_names or LAYERS[self.role])
         self.gain = 1.0                         # the world's level for this part
         self.bright_add = 0.0                   # the world's brightness offset (the pad)
+        self.ceiling: dict = {}                 # the world's ceiling (Style.ceiling): texture_hz, accent_hz, shimmer
         self.held: list = []
 
     def level(self, p, sc) -> float:
@@ -305,9 +317,11 @@ class TexturePart(Part):
         self.n += 1
         tones = sc.tones(self.genome["pad"]["colour"], sc.root * REGISTER["texture"] * 2 ** d["octave"])
         hz = tones[int(sc.rng.integers(len(tones)))]
+        hz = fold_under(hz, self.ceiling.get("texture_hz"), reach=max(d["pitch_ratios"]))
+        shimmer = min(d["shimmer"], self.ceiling.get("shimmer", d["shimmer"]))
         p.granular(self.layers[0], hz, ms=d["cloud_s"] * 1000.0, amp=d["level"] * CALIBRATE["texture"] * self.level(p, sc),
                    pan=float(sc.rng.uniform(-0.3, 0.3)), grain_ms=d["grain_ms"], density_hz=d["density_hz"],
-                   scan_jitter=d["scan_jitter"], reverse=d["reverse"], shimmer=d["shimmer"],
+                   scan_jitter=d["scan_jitter"], reverse=d["reverse"], shimmer=shimmer,
                    pitch_ratios=tuple(d["pitch_ratios"]))
 
     def busy(self) -> float:
@@ -325,7 +339,7 @@ class AccentPart(Part):
         if d["level"] <= 0 or sc.rng.random() >= rate:
             return
         tones = sc.tones(self.genome["pad"]["colour"], sc.root * REGISTER["accents"] * 2 ** (d["octave"] - 1))
-        hz = tones[int(sc.rng.integers(len(tones)))]
+        hz = fold_under(tones[int(sc.rng.integers(len(tones)))], self.ceiling.get("accent_hz"))
         amp = d["level"] * CALIBRATE["accents"] * self.level(p, sc)
         pan = float(sc.rng.uniform(-0.6, 0.6))
         delay = int(sc.rng.integers(0, p.sr))       # anywhere in the second: no grid to be heard
@@ -334,10 +348,12 @@ class AccentPart(Part):
             b = self.bell_spec or {}
             p.bell(self.layers[0], hz, ms=dec * 4, amp=amp * 0.8 * db(float(b.get("db", 0.0))), pan=pan, delay=delay,
                    decay_ms=dec, attack_ms=float(b.get("attack_ms", 0.0)), top_hz=b.get("top_hz"))
-        elif d["timbre"] == "pluck":
-            p.pluck(self.layers[0], hz, ms=dec * 4, amp=amp, pan=pan, delay=delay, decay_ms=dec)
+        elif d["timbre"] == "pluck":                # the world's bell level for every accent (5 Dec: plucks were 18 dB over)
+            soft = db(float((self.bell_spec or {}).get("db", 0.0)))
+            p.pluck(self.layers[0], hz, ms=dec * 4, amp=amp * soft, pan=pan, delay=delay, decay_ms=dec)
         else:                                       # a short reversed swell into its tone
-            p.granular(self.layers[0], hz, ms=max(1500.0, dec * 1.5), amp=amp * 1.2, pan=pan, delay=delay,
+            soft = db(float((self.bell_spec or {}).get("db", 0.0)))
+            p.granular(self.layers[0], hz, ms=max(1500.0, dec * 1.5), amp=amp * 1.2 * soft, pan=pan, delay=delay,
                        grain_ms=90.0, density_hz=30.0, reverse=True, shimmer=0.3)
 
     def busy(self) -> float:

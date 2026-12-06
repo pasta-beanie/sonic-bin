@@ -22,6 +22,8 @@ drifts, what room they share, and how the set opens:
              it shares); played whatever the texture brings (goal loop iter13-14)
   bell       None, or a softer bell for accents that strike one (5 Dec): attack_ms (a slower strike),
              top_hz (its partials above this left out), db (its level)
+  ceiling    None, or the world's top for the high parts (5 Dec live session): texture_hz (a cloud's highest
+             grain), accent_hz (an accent's note), shimmer (the most a cloud's shimmer may be); pitches fold down by octaves
   enter      component -> the bar (4 s) it comes in on; fade_bars: how long it fades in
 
 One file per world in this package, each defining STYLE; the registry (__init__.py) finds them.
@@ -91,6 +93,7 @@ class Style:
     bed: dict | None = None
     stretch: tuple = ()
     bell: dict | None = None
+    ceiling: dict | None = None
     enter: dict = field(default_factory=dict)
     fade_bars: int = 3
     hidden: bool = False
@@ -121,7 +124,7 @@ class Style:
                 ch["space"] = Space(cur)
             elif k in ("gains_db", "enter") and isinstance(v, dict):
                 ch[k] = {**getattr(self, k), **v}
-            elif k in ("mode", "bright", "bed", "stretch", "bell", "fade_bars", "about"):
+            elif k in ("mode", "bright", "bed", "stretch", "bell", "ceiling", "fade_bars", "about"):
                 ch[k] = v
         if wx:
             ch["weather"] = replace(self.weather, **wx)
