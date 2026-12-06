@@ -1,5 +1,7 @@
 # Plan: the Pi nursery (4 December 2026)
 
+> **Since 6 December 2026 the Pi breeds ambient only** (IDEAS 47): `[nursery] root = "evo/styles/ambient"`, the clip page serves ambient clips (`renders/clips-ambient`), and chip is off the Pi (its population is kept on the Mac in `evo/styles/chip/`). Read "chip" below as the history of how the nursery was built; every step applies to ambient the same way.
+
 The Raspberry Pi 5 breeds the chip population all the time. The Mac is the stage: it plays, votes, saves combos and performs, but never breeds chip. Ratings come in from Ben's phone through the clip page, which the Pi serves on the home network.
 
 Design (agreed with Ben, 4 December):
