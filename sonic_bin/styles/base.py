@@ -11,7 +11,7 @@ drifts, what room they share, and how the set opens:
   space      the room: engine/depth.py keys (reverb_seconds, delay_beats as (left, right) seconds at
              the clock's 60 bpm, feedback, delay_to_reverb, reverb_hpf_hz, and each component's
              sends: drone almost dry, pad deep, texture wide, accents into the echo)
-  mode       None: the drone organism's mode; or one the world insists on (dark_void: aeolian)
+  mode       None: the drone organism's mode; or one the world insists on (e.g. "aeolian")
   bright     added to every pad's brightness (-0.5..0.5)
   bed        None, or {"name": "forest", "level": 0.2}: a field-recording bed under the world
              (for texture organisms that bring none of their own)

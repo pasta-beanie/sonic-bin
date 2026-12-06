@@ -17,20 +17,19 @@ Four components, each played by one organism from the population, all in one key
 
 - **Drone:** the low foundation, a held tone on the key's root (and its fifth), drifting very slowly.
 - **Pad:** the evolving pad: soft chords that swell and breathe, voice-led from chord to chord.
-- **Texture:** granular clouds (reversed or not, shimmering) and, in some worlds, a field recording (forest, rain).
+- **Texture:** granular clouds (reversed or not, shimmering) and a field recording under them (their own, or the world's forest), kept under 1.2 kHz as if through a wall.
 - **Accents:** sparse foreground notes (bells, plucks, swells) that ring out into the echo and the room.
 
-- **Worlds:** **ambient** (warm and wide, a 9 s room), **deep space** (vast and slow, lydian, a 14 s room, long echoes), **organic rain** (close and earthy, a forest bed, a warm 6 s room) and **dark void** (low and heavy, aeolian, a dark pad, deep slow swells). Each opens with the drone and the texture, then the pad, then the accents. **Y** moves to the next world on the next bar line (`styles_on` in `config.toml` under `[nodes]`); `python3 run.py --style dark_void` starts in a given one.
+- **The world:** one, **ambient** (`sonic_bin/styles/ambient.py`): warm, vast and low. A 12 s room with long echoes, the drone a little forward with a slow throb, a stretched wash in place of the pad, reversed clouds over a forest bed, a soft far bell now and then, big slow swells. On 6 December the four worlds (ambient, deep space, organic rain, dark void) were mixed into this one; git tag `before-merge-worlds` keeps them. It opens with the drone and the texture, then the pad, then the accents.
 - **Weather:** every component swells slowly (minutes, not seconds), each a little after the other, so the whole breathes. There is no beat: the clock (one step a second, a bar of 4 s) only decides when things change.
 - **Chords:** the chord moves every 25–90 s (the world's range); tones that the chords share hold, the rest crossfade. A new drone brings its own key, and everything follows it.
 - **Evolution:** newcomers come from the population, which the Pi breeds (see below). The evolution rate sets how long each organism lives: 0 = most of a set (~45 min), 0.5 = about 8 minutes, 1 = about 90 seconds.
-- **Saves:** **S** saves the four with their world and chord (in `evo/combos/<world>/`), and gives each of the four two votes. **L** plays the newest save from the next bar line; press again for older ones.
+- **Saves:** **S** saves the four with their chord (in `evo/combos/ambient/`), and gives each of the four two votes. **L** plays the newest save from the next bar line; press again for older ones.
 
 Useful variations:
 
 | Command | What it does |
 |---|---|
-| `python3 run.py --style deep_space` | start in another world |
 | `python3 run.py --device none` | silent: visuals and OSC only, for building a TouchDesigner patch |
 | `python3 run.py --device "MacBook"` | play through a particular output, matched by part of its name |
 | `python3 run.py --no-gui` | no page: terminal keys only |
@@ -43,7 +42,7 @@ sonic-bin serves it itself at `http://127.0.0.1:8765` (this Mac only; the termin
 The ambient player keeps the instrument in front: the harmonic core in the middle (the chord written under it) and the four around it: the drone below (wide and slow), the pad left (a soft shifting shape), the texture right (a cloud of grains), the accents above (a small clear point that rings when it plays). Each has its own **−** and **+** (one vote each).
 
 - **Header:** the Pi line (its last sync, and how many of this session's votes it has counted) and **More**.
-- **Player bar:** the world (and the next one, after **Y**), chord, bar and time; save, play / stop, next world; the **Change** slider (how long each organism lives; greyed out with no breeder), **volume** and **Silence**.
+- **Player bar:** the world, chord, bar and time; save, play / stop; the **Change** slider (how long each organism lives; greyed out with no breeder), **volume** and **Silence**.
 - **More (D):** each component's level, swell, age and lineage; the weather (chord, room, echo, the TouchDesigner picture); evolution and recent arrivals; the TouchDesigner loop and coupling; the last minute's notes and a sketch of the four together; the connection.
 - **Volume** is a master gain before the limiter and the −1 dBFS ceiling: it can only turn sonic-bin down (0–1), and it ramps over 50 ms so it never clicks. Ears' live tap hears what the speakers get, so measure live at full volume.
 - Opened as a file, or with `?demo`, the page runs on simulated data (for design work). Served live it never does: if the stream drops it says "Waiting for sonic-bin…".
@@ -53,13 +52,12 @@ The ambient player keeps the instrument in front: the harmonic core in the middl
 | **Space** | play / stop |
 | **S** | save these four |
 | **L** | play a saved combination (newest first) |
-| **Y** | next world (from the next bar line) |
 | **C** | TouchDesigner loop on / off |
 | **[ ]** | coupling down / up |
 | **P** | panic (Silence) |
 | **D** | the More panel (**Esc** closes it) |
 
-The terminal accepts Space, S, L, Y, C, [ ], P and Esc too. **Closing the page quits sonic-bin** (a reload doesn't); `quit_when_closed = false` under `[web]` in `config.toml` keeps it playing without a page.
+The terminal accepts Space, S, L, C, [ ], P and Esc too. **Closing the page quits sonic-bin** (a reload doesn't); `quit_when_closed = false` under `[web]` in `config.toml` keeps it playing without a page.
 
 sonic-bin sends TouchDesigner a small set of OSC addresses (each component's level and swell, the whole swell, every accent note, chord changes and the world): see `docs/td_quickstart.md`. With the TouchDesigner loop on (**C**), a busy picture brings the accents more often and a still one less.
 
@@ -68,7 +66,7 @@ sonic-bin sends TouchDesigner a small set of OSC addresses (each component's lev
 - **`config.toml`**: settings (restart sonic-bin after changing it):
   - audio device and buffer size
   - OSC target (the TouchDesigner computer's address and ports), and `visual_offset_ms` to nudge visuals earlier or later
-  - `[nodes]`: the world, which worlds **Y** moves between, each component's level, and the evolution rate
+  - `[nodes]`: the world's overrides, each component's level, and the evolution rate
   - `[depth]`: the room and the echo (each style can set its own in `sonic_bin/styles/`)
   - `[web]`: the habitat page's port, whether it opens the browser, and whether closing it quits
 - **`sonic_bin/styles/`**: one file per world (levels, weather, room, mode, field bed, the opening build).
@@ -84,7 +82,7 @@ sonic-bin sends TouchDesigner a small set of OSC addresses (each component's lev
 
 ## Giving feedback
 
-Describe what you hear in plain words: "fewer bells", "the drone is too loud", "deep space should swell more slowly", "the texture hisses". Vote with + and − on the page or rate clips on the phone; Claude maps the rest onto the styles and settings.
+Describe what you hear in plain words: "fewer bells", "the drone is too loud", "the room should swell more slowly", "the texture hisses". Vote with + and − on the page or rate clips on the phone; Claude maps the rest onto the styles and settings.
 
 ## Safety
 

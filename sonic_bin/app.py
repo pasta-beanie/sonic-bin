@@ -16,7 +16,6 @@ from . import config as config_mod
 from .engine.audio import AudioStream, Engine, NullStream
 from .engine.piece import PieceInstance
 from .engine.reload import Reloader
-from . import styles as _styles
 
 log = logging.getLogger("sonic-bin")
 
@@ -321,17 +320,13 @@ class Session:
         }
 
     def nodes_key(self, op: str, *args):
-        """The four-node mode's own keys and buttons: Y the next world, S save, L load, and a kicked-out
+        """The four-node mode's own keys and buttons: S save, L load, and a kicked-out
         organism leaving the group (its verdict is already kept: evo/verdicts.py, from the page)."""
         c = self.console
         playing = c.playing()
         if playing is None:
             return
-        if op == "style":
-            log.info("nodes: style %s from the next 4-bar line", c.next_world(*args[:1]))
-            if self.cfg.get("nodes", {}).get("favourite_with_style", False):
-                self.load_combo(newest=True)            # the style starts from its newest favourite
-        elif op == "save":
+        if op == "save":
             from .nodes import combos
             path, four, world = c.save()
             w = int(self.cfg.get("nodes", {}).get("combo_votes", combos.VOTES))
@@ -522,15 +517,11 @@ def run(argv: list[str]) -> int:
                     help="send every OSC message (the /sonicbin/... set, CHOP mirror, tree), not only the /sb/ contract")
     ap.add_argument("--coupling", type=float, help="TouchDesigner loop: start with the loop ON at this coupling 0-1 "
                          "(without it the loop starts off; C turns it on)")
-    ap.add_argument("--style", choices=_styles.playable(),
-                    help="start in this style (default: config.toml [nodes] style); Y moves on")
     ap.add_argument("--rate", type=float, help="how fast organisms are replaced, 0-1 (default: config.toml [nodes] "
                          "evolution_rate; the page's slider moves it); 1 = ~4 min each")
     args = ap.parse_args(argv)
     if args.rate is not None:
         os.environ["SONICBIN_NODES_RATE"] = str(min(1.0, max(0.0, args.rate)))   # read by pieces/nodes.py
-    if args.style:
-        os.environ["SONICBIN_NODES_STYLE"] = args.style     # read by pieces/nodes.py when it is built
 
     sys.setswitchinterval(0.001)     # let the audio thread get the interpreter quickly
     gc_pauses = []
@@ -578,9 +569,7 @@ def run(argv: list[str]) -> int:
 
     keys = Keys(enabled=not args.no_keys)
     print()
-    on = sess.cfg.get("nodes", {}).get("styles_on")
-    y = "" if on is not None and len(on) < 2 else "y: next style   "     # one style: nothing to move to
-    print(f"sonic-bin — {y}s: save this combination   l: load a saved one   space: play/stop   p: panic   c: TD loop   [ ]: coupling   esc/q: quit")
+    print(f"sonic-bin — s: save this combination   l: load a saved one   space: play/stop   p: panic   c: TD loop   [ ]: coupling   esc/q: quit")
     print(f"output: {sess.stream.device_name}  ({1000 * sess.stream.output_latency_samples / sess.sr:.1f} ms latency)")
     print(sess.osc_line())
     if sess.warning:
@@ -603,8 +592,6 @@ def run(argv: list[str]) -> int:
                 sess.td_key("toggle")
             elif k in ("[", "]"):
                 sess.td_key("down" if k == "[" else "up")
-            elif k == "y":
-                sess.nodes_key("style")
             elif k == "s":
                 sess.nodes_key("save")
             elif k == "l":

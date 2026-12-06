@@ -7,10 +7,8 @@ It is the only writer of evo/. The live session talks to it through queues:
        ("pause", True|False): no new offspring while paused (those being pre-listened finish)
   out: ("born", id, fitness, parents, mutations, status) ("log", text) ("ready",)
 
-World turns (6 Dec, Ben): with cfg "worlds" (the Pi's [nursery] worlds) the worlds take turns as
-the one offspring are heard and judged in, each for world_turn_h hours, by the clock (so a restart
-keeps the turn). When the turn passes, the living are listened to again in the new world first,
-so everyone competes in the same world. Without "worlds" every pre-listen is in the ambient world.
+Every pre-listen is in the one world, ambient (6 Dec evening: the four worlds became one; the
+world turns between them went with them, git tag before-merge-worlds).
 """
 from __future__ import annotations
 
@@ -31,32 +29,11 @@ DEFAULTS = {"population": 16, "min_fitness": 0.3, "interval_s": 2.0, "duty": 0.5
             "fresh_blood_every": 50, "adaptive_mutation": True}
 FOSSIL_EVERY = 50   # births between moves of what's out of play to the fossil record (block 5b)
 VOTE_WORD = {1: "like", -1: "dislike"}
-WORLD_TURN_H = 6.0  # hours each world is the one offspring are judged in (cfg "world_turn_h")
 FAST = {"workers": 3, "duty": 0.7, "interval_s": 1.0, "prelisten_s": 70.0, "quick_s": 10.0}
 
 
-def turn_world(cfg: dict, now: float | None = None) -> str:
-    """Whose turn it is: cfg "worlds" in order, world_turn_h hours each, counted from the clock
-    (1 Jan 1970), so every restart lands on the same turn. One world or none: that one, or ambient."""
-    from .audition import JUDGE_WORLD
-    worlds = [w for w in (cfg.get("worlds") or []) if w]
-    if not worlds:
-        return JUDGE_WORLD
-    turn_s = max(0.1, float(cfg.get("world_turn_h") or WORLD_TURN_H)) * 3600
-    return worlds[int((time.time() if now is None else now) // turn_s) % len(worlds)]
-
-
-def check_worlds(cfg: dict):
-    """A world in cfg "worlds" that doesn't exist is an error at start, not a crash hours later."""
-    from ..styles import playable
-    bad = [w for w in (cfg.get("worlds") or []) if w not in playable()]
-    if bad:
-        raise ValueError(f"[nursery] worlds: no world called {', '.join(map(str, bad))} "
-                         f"(the worlds: {', '.join(playable())})")
-
-
 def heard_in(pop: Population, gid: str) -> str:
-    """The world its latest pre-listen was in (before world turns: ambient)."""
+    """The world its latest pre-listen was in (before 6 Dec's world turns: ambient)."""
     from .audition import JUDGE_WORLD
     return pop.latest_prelisten(gid).get("world") or JUDGE_WORLD
 
@@ -90,7 +67,7 @@ def seed_population(pop: Population, founders_dir, out=None, seconds: float = 70
 def relisten_stale(pop: Population, out=None, seconds: float = 70.0, world: str | None = None,
                    pool=None, duty: float = 1.0) -> list:
     """Every living organism whose last pre-listen was judged under older rules (its version isn't
-    SCORING_VERSION) or in another world than this turn's is listened to again, so newborns and
+    SCORING_VERSION) or in another world (the four before 6 Dec) is listened to again, so newborns and
     the living compete on the same terms. Once per change; the old entries stay in the lineage.
     pool: the breeder's helpers share the listening (at their duty), else it is done here."""
     from .audition import JUDGE_WORLD
@@ -245,7 +222,7 @@ def evaluate_staged(child: dict, quick_s: float, full_s: float, min_fitness: flo
     """Pre-listen in two stages: a quick listen rejects only the unhealthy (non-finite,
     safety mute, inaudible, all silence); every healthy offspring gets the full listen, so a
     quiet opening or a slowly developing form is judged on enough music. Runs in a helper process.
-    world: the world it is heard in (this turn's, turn_world)."""
+    world: the world it is heard in (default: ambient)."""
     t0 = time.time()
     F = evaluate(child, quick_s, world=world)
     if F.get("gate", 0) == 0:
@@ -356,11 +333,8 @@ def main(inq, outq, cfg: dict, root=None):
     from .population import EVO
     pop = Population(Path(root) if root else EVO, c["population"])
     put = lambda m: outq.put(m)
-    check_worlds(c)
-    world = turn_world(c)
-    if c.get("worlds"):
-        put(("log", f"world turns: {', '.join(c['worlds'])}, {float(c.get('world_turn_h') or WORLD_TURN_H):g} h "
-                    f"each; now {world}"))
+    from .audition import JUDGE_WORLD
+    world = JUDGE_WORLD
     seed_population(pop, pop.root / "founders", put, c["prelisten_s"], world)
     put(("ready",))
     rng = np.random.default_rng([int(c["seed"]), pop.state["counter"]])
@@ -395,11 +369,7 @@ def main(inq, outq, cfg: dict, root=None):
                                 + (f" ({m[4]})" if len(m) > 4 and m[4] else "")))
                 elif m[0] == "retire":
                     put(("log", f"kicked out on the habitat page: {m[1]} retired (kept in the archive)"))
-            # the next world's turn: the offspring still being heard finish in the old one, then the
-            # living are heard again in the new one before any newcomer is judged there
-            turning = turn_world(c) != world
-            # collect finished pre-listens (all of them when the turn passes)
-            for fut in (list(pending) if turning else [f for f in pending if f.done()]):
+            for fut in [f for f in pending if f.done()]:      # collect finished pre-listens
                 child, parents, notes = pending.pop(fut)
                 try:
                     F = fut.result()
@@ -409,13 +379,6 @@ def main(inq, outq, cfg: dict, root=None):
                         pop.fossilise()
                 except Exception as ex:                       # never let one child stop breeding
                     put(("log", f"breeding error: {type(ex).__name__}: {ex}"))
-            if turning:
-                old, world = world, turn_world(c)
-                put(("log", f"world turn: {old} -> {world}; the living are heard again in {world}"))
-                try:
-                    relisten_stale(pop, put, c["prelisten_s"], world, pool, c["duty"])
-                except Exception as ex:                       # never let a relisten stop breeding
-                    put(("log", f"relisten error: {type(ex).__name__}: {ex}"))
             now = time.time()
             if not paused and len(pending) < workers and now >= next_t:
                 if pop.state["counter"] % 5 == 0 and disk_over(pop, c):

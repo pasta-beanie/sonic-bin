@@ -9,7 +9,7 @@ messages a second per address (docs/td_quickstart.md, "four layers of a soundsca
   /sb/accent  velocity 0-1      on every accent note (the foreground: bells, plucks)
   /sb/chord/change  1  when the chord moves
   /sb/node/<role>/new  1        when a new organism comes in to that component (a swap)
-  /sb/style  "ambient" | "deep_space" | "organic_rain" | "dark_void"  (when it changes, and every few seconds)
+  /sb/style  "ambient"  (the one world since 6 Dec; at the start and every few seconds)
 Everything below is sent only with --osc-verbose (config osc.verbose); in-process listeners
 (the habitat page, Ears) always get it.
 

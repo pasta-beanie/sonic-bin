@@ -1,4 +1,4 @@
-"""The ambient worlds (sonic_bin/styles/, 5 Dec): the registry, config.toml overrides, and what a
+"""The ambient world (sonic_bin/styles/, 5 Dec; one since 6 Dec evening): the registry, config.toml overrides, and what a
 world changes (levels, room, mode, the pad's brightness, a field bed). Each world's sound is pinned
 by test_style_regression."""
 import unittest
@@ -13,13 +13,13 @@ FOUNDERS = {"drone": "nebula", "pad": "lumen", "texture": "frost", "accents": "p
 
 
 class Registry(unittest.TestCase):
-    def test_the_four_worlds_and_nothing_retired(self):
+    def test_one_world_and_nothing_retired(self):
         self.assertEqual(playable(), ORDER)
-        self.assertEqual(ORDER, ("ambient", "deep_space", "organic_rain", "dark_void"))
+        self.assertEqual(ORDER, ("ambient",))
         for name in ORDER:
             self.assertIsInstance(get(name), Style)
             self.assertEqual(set(get(name).gains_db) <= set(ROLES), True)
-        for gone in ("chip", "idm", "ambient_v0"):
+        for gone in ("chip", "idm", "ambient_v0", "deep_space", "organic_rain", "dark_void"):
             self.assertNotIn(gone, REGISTRY)
             with self.assertRaises(ValueError):
                 get(gone)
@@ -34,7 +34,6 @@ class Registry(unittest.TestCase):
         self.assertEqual(a.space.depth["reverb_seconds"], 6.0)
         self.assertEqual(a.space.depth["reverb_send"]["pad"], 0.1)
         self.assertEqual(a.space.depth["reverb_send"]["texture"], REGISTRY["ambient"].space.depth["reverb_send"]["texture"])
-        self.assertEqual(out["dark_void"], REGISTRY["dark_void"])
         with self.assertRaises(TypeError):
             REGISTRY["ambient"].gains_db["pad"] = 9.0       # the registry cannot be changed by accident
 
@@ -46,14 +45,11 @@ class Worlds(unittest.TestCase):
         render(inst, seconds, sr=48000, capture_pre=False, depth=True)
         return inst.ctx.state.group
 
-    def test_each_world_sets_its_mode_room_and_bed(self):
-        dv = self.play("dark_void")
-        self.assertEqual(dv.sc.mode, __import__("sonic_bin.evo.organism", fromlist=["MODES"]).MODES["aeolian"])
-        self.assertEqual(dv.seats["pad"].node.part.world.bright, REGISTRY["dark_void"].bright)
-        rain = self.play("organic_rain")
-        self.assertIsNotNone(rain.beds.bed)                  # frost brings no recording: the world's bed
-        self.assertEqual(rain.beds.bed_spec.name, REGISTRY["organic_rain"].bed.name)
-        self.assertIsNone(self.play("ambient").beds.bed)
+    def test_the_world_lays_its_bed_and_brightness(self):
+        amb = self.play("ambient")
+        self.assertIsNotNone(amb.beds.bed)                   # frost brings no recording: the world's forest
+        self.assertEqual(amb.beds.bed_spec.name, "forest")
+        self.assertEqual(amb.seats["pad"].node.part.world.bright, REGISTRY["ambient"].bright)
 
     def test_each_part_hears_its_world_through_one_record(self):
         from sonic_bin.styles.base import Bell, Ceiling, PartWorld
@@ -63,7 +59,7 @@ class Worlds(unittest.TestCase):
         self.assertAlmostEqual(acc.gain, 10 ** ((amb.gains_db["accents"] - 1.0) / 20))
         self.assertEqual(acc.bell, amb.bell)
         self.assertEqual(acc.ceiling.texture_hz, 800.0)
-        plain = REGISTRY["deep_space"].for_part("accents")
+        plain = Style(name="plain").for_part("accents")
         self.assertEqual((plain.bell, plain.ceiling, plain.throb), (Bell(), Ceiling(), None))   # as bred
 
     def test_a_mistyped_world_setting_is_an_error_not_a_silent_default(self):
@@ -110,6 +106,6 @@ class FieldCeiling(unittest.TestCase):
         lo, hi = bands[-1]
         self.assertLessEqual(hi, 1200.0)
         self.assertLess(lo, hi)
-        part.world = get("deep_space").for_part("texture")                # a world without one: the old top
+        part.world = Style(name="plain").for_part("texture")             # a world without one: the old top
         part.begin(p, sc, 4.0)
         self.assertEqual(bands[-1], (1500.0, 3500.0))

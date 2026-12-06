@@ -34,7 +34,7 @@ RENDER_S = 10.0
 WARM_S = 20.0               # heard first and left out, so the parts have faded in (a drone's attack is up to 20 s,
                             # a pad's 15): without it a 10 s render is mostly the drone arriving
 MAX_RENDER_S = 30.0
-WORLDS = ("ambient", "deep_space", "organic_rain", "dark_void")
+WORLDS = ("ambient",)       # one world since 6 Dec evening (the four merged)
 TIMEOUT_S = 180
 _ONE_AT_A_TIME = threading.Lock()
 

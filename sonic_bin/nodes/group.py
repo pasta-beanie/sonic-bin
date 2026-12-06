@@ -12,7 +12,7 @@ Soundscape (sonic_bin/evo/organism.py): one harmony and one weather.
                the pad's brightness, how often clouds and accents come.
   The world    the style (sonic_bin/styles/): component levels, weather, room, mode, a field bed,
                the opening build (drone and texture first, the pad, then the accents).
-  The clock    one step a second, a bar of four: it schedules (bar lines are where swaps, worlds
+  The clock    one step a second, a bar of four: it schedules (bar lines are where swaps
                and saved combinations change), it is never heard. No pulse, no beat.
 
 Evolution. Each organism has a lifespan in bars, set by the evolution rate (0 = most of a set,
@@ -36,7 +36,7 @@ from ..evo.genome import validate
 from ..evo.population import EVO  # noqa: F401  (nodes/combos.py's)
 from ..evo.view import find_genome
 from ..evo.organism import BPM, LAYERS, PARTS, STEPS_PER_BAR, Soundscape, set_space
-from ..styles import ORDER, REGISTRY
+from ..styles import REGISTRY
 from ..styles.base import db as base_db
 from .beds import WorldBeds, prepare as prepare_washes
 from .key import on_grid, related_root, with_root
@@ -44,7 +44,6 @@ from .key import on_grid, related_root, with_root
 
 ROLES = NODES = ("drone", "pad", "texture", "accents")
 SLOTS = {r: LAYERS[r] for r in ROLES}                # the layers each node sounds on
-STYLE_ORDER = ORDER
 XFADE_S = 8.0               # a newcomer crossfades with the one it replaces over this long
 OPEN_S = 6.0                # the opening parts rise over this long
 LIFE_BARS = (675, 60)       # an organism's lifespan (bars of 4 s) at evolution rate 0 and 1: ~45 min, ~4 min (6 Dec: at ~90 s
@@ -163,7 +162,6 @@ class Group:
         self.slot_index = {name: p._inst.layer(name).index for r in ROLES for name in SLOTS[r]}
         self.style_name = spec.style
         self.style = spec.styles[spec.style]
-        self.next_style = None                      # asked for (Y): from the next bar line
         self.pending: Pending | None = None         # a saved combination (L), built by the main thread
         self.combo = None
         self.seats = {r: Seat(Node(r, spec.donors[r], copy.deepcopy(spec.genomes[spec.donors[r]])),
@@ -265,8 +263,6 @@ class Group:
         self._build(p.bar)
         if p.bar > 0 and self.pending is not None:
             self._load_combo(self.pending)
-        elif p.bar > 0 and self.next_style:
-            self._set_style(self.next_style)
         if p.bar > 0:
             self._lives()
         t = p.now / p.sr
@@ -369,47 +365,13 @@ class Group:
         if abs(root - float(node.genome["tuning"]["root_hz"])) > 1e-6:
             node.genome = with_root(node.genome, root)
 
-    # --- the world (Y), saved combinations (S / L) -------------------------------------
-    def cycle_style(self) -> str:
-        order = [s for s in self.spec.order if s in self.spec.styles] or list(self.spec.styles)
-        cur = self.next_style or self.style_name
-        self.next_style = order[(order.index(cur) + 1) % len(order)] if cur in order else order[0]
-        if self.next_style == self.style_name:
-            self.next_style = None
-        return self.next_style or self.style_name
-
-    def ask_style(self, name: str) -> str:
-        """A world by name (the page's list), from the next bar line, as Y does; an unknown name changes nothing."""
-        if name in self.spec.styles:
-            self.next_style = None if name == self.style_name else name
-        return self.next_style or self.style_name
-
-    def _set_style(self, name: str) -> None:
-        """Another world from this bar line: levels, weather, room, mode, bed. The organisms stay."""
-        p = self.p
-        self.next_style = None
-        if name == self.style_name or name not in self.spec.styles:
-            return
-        old_mode = self._tuning()["mode"]
-        self.style_name, self.style = name, self.spec.styles[name]
-        self.sc.weather = self.style.weather.genome()
-        self._gains()
-        self._space()
-        if self._tuning()["mode"] != old_mode:
-            self.sc.retune(self._tuning())
-            self._chord_change(XFADE_S)
-        self._beds()
-        p._engine.events.emit((p.now, "style", name))
-
+    # --- saved combinations (S / L) ----------------------------------------------------
     def _load_combo(self, c: Pending) -> None:
         p = self.p
         self.pending = None
         for r, (gid, node) in c.nodes.items():
             if gid != self.seats[r].node.gid and node is not None:
                 self._arrive(r, Offer(gid, node, dict(c.info.get(r) or {})), "loaded")
-        if c.style in self.spec.styles and c.style != self.style_name:
-            self._set_style(c.style)
-        self.next_style = None
         self.combo = c.name
         p._engine.events.emit((p.now, "combo", c.name, self.style_name))
 
@@ -427,8 +389,8 @@ class Group:
         return {s.node.gid for s in self.seats.values()} | {s.offer.gid for s in self.seats.values() if s.offer}
 
     def world(self) -> str:
-        """The world playing, or the one asked for next."""
-        return self.next_style or self.style_name
+        """The world playing (one since 6 Dec evening: ambient)."""
+        return self.style_name
 
     def snapshot(self) -> Snapshot:
         return Snapshot(self.style_name, int(self.sc.degree), self.sc.name(), self.playing())
@@ -498,9 +460,8 @@ class Group:
             "motion": dict(self.motion),
             "rate": round(self.rate, 3), "life_range": list(LIFE_BARS), "breeder": self.breeder,
             "breeder_note": self.breeder_note, "breeder_warn": self.breeder_warn,
-            "style": self.style_name, "styles": list(self.spec.order), "next_style": self.next_style,
+            "style": self.style_name,
             "about": self.style.about, "weather": self.style.weather.genome(),
-            "rooms": {n: s.space.depth.get("reverb_seconds") for n, s in self.spec.styles.items()},
             "combo": self.combo, "pending": self.pending.name if self.pending else None,
             "chord": [self.sc.degree, self.sc.name(), self._tuning()["mode"]],
             "root_hz": round(self.sc.root, 2),
@@ -527,7 +488,6 @@ class Spec:
     seed: int
     styles: dict                # name -> Style
     gains_db: dict
-    order: tuple
     rate: float
     candidates: dict            # part -> ids, offline (Candidates)
     judge: bool
@@ -535,11 +495,11 @@ class Spec:
 
 
 def build_group(donors: dict, style: str = "ambient", gains_db: dict | None = None, seed: int = 1,
-                candidates: dict | None = None, rate: float = 0.5, styles: dict | None = None, order=None,
+                candidates: dict | None = None, rate: float = 0.5, styles: dict | None = None,
                 genomes: dict | None = None, judge: bool = False, **_retired):
     """donors: component -> organism id, for all four. candidates: component -> ids that may be swapped
     in when no breeder offers a newcomer (None or {}: none). rate: the evolution rate, 0-1. styles:
-    config.toml's [nodes.styles]. order: the worlds Y moves between. genomes: id -> genome for organisms
+    config.toml's [nodes.styles]. genomes: id -> genome for organisms
     not (or not yet) on disk. judge: the pre-listen's way (evo/audition.py): this world only, all four from the first bar.
     Returns a playable piece module. Raises if an organism can't be found or isn't a genome."""
     missing = [r for r in ROLES if not donors.get(r)]
@@ -556,7 +516,6 @@ def build_group(donors: dict, style: str = "ambient", gains_db: dict | None = No
     found = {gid: validate(given[gid] if gid in given else load_genome(gid))[0]   # read now, off the audio thread
              for gid in {*donors.values(), *(g for ids in cands.values() for g in ids)}}
     spec = Spec(donors=dict(donors), style=style, seed=int(seed), styles=blocks, gains_db=dict(gains_db or {}),
-                order=tuple(o for o in (order or STYLE_ORDER) if o in blocks) or tuple(blocks),
                 rate=float(rate), candidates=cands, judge=bool(judge), genomes=found)
 
     m = types.ModuleType("nodes")

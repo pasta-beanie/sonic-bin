@@ -46,7 +46,7 @@ class TestPlayFromThePi(unittest.TestCase):
                         mock.patch.object(PS, "push", lambda: self.calls.append("push") or "sent")]
         for p in self.patches:
             p.start()
-        self.ev = NE.NodesEvolution(Console(lambda: self.inst), {}, root=self.main, style="deep_space", breeder="pi",
+        self.ev = NE.NodesEvolution(Console(lambda: self.inst), {}, root=self.main, style="ambient", breeder="pi",
                                     pull_min=10)
         self.v = Verdicts(self.ev.root, self.ev.box, self.main)       # as the app makes them
 
@@ -105,7 +105,7 @@ class TestPlayFromThePi(unittest.TestCase):
 
     def test_the_session_opens_with_the_pulled_copy(self):
         for _ in range(10):                                  # two living: each plays somewhere, and both are used
-            o = NE.opening("organic_rain", FOUNDERS, main=self.main)
+            o = NE.opening("ambient", FOUNDERS, main=self.main)
             self.assertEqual(set(o.values()), {"a00001", "a00002"})
             self.assertNotEqual(o["drone"], o["pad"])
         st = json.loads((self.root / "state.json").read_text())
@@ -160,7 +160,7 @@ class TestPlayFromThePi(unittest.TestCase):
             self.assertFalse(s._soon.is_set())                              # back to every pull_min
 
     def test_every_world_plays_from_the_pi_s_population(self):
-        for world in ("ambient", "dark_void"):
+        for world in ("ambient",):
             ev = NE.NodesEvolution(Console(lambda: self.inst), {}, root=self.main, style=world, breeder="pi")
             self.assertEqual(ev.root, self.root)
             self.assertIsNotNone(ev.sync)                                   # one population, bred on the Pi

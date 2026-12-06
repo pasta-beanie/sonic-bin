@@ -116,7 +116,7 @@
 
   /* ---------- simple mode controls ---------- */
   .simple-ctl { max-width: 880px; margin: 18px auto 0; display: grid; gap: 14px; }
-  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .row2 { display: grid; grid-template-columns: 1fr; gap: 12px; }
   .row2 .btn { min-height: 44px; }
   .vol label { color: var(--text-2); font-variant-numeric: tabular-nums; }
   .votes { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px 26px; margin-top: 4px; }
@@ -130,16 +130,6 @@
   .side { display: grid; gap: 22px; }
   .side .panel-head { border-bottom: 0; padding: 12px 16px 8px; }
   .pbody { padding: 4px 16px 16px; display: grid; gap: 10px; }
-  .worlds { display: grid; gap: 8px; }
-  .wbtn {
-    display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 9px 12px;
-    background: transparent; border: 1px solid var(--line); cursor: pointer; color: var(--text-2);
-  }
-  .wbtn:hover:not(:disabled) { border-color: var(--text-3); color: var(--text); }
-  .wbtn .room { color: var(--text-3); font-variant-numeric: tabular-nums; }
-  .wbtn[aria-current="true"] { border-color: var(--text); color: var(--text); background: #121212; }
-  .wbtn.next { border-style: dashed; border-color: var(--text-3); color: var(--text); }
-  .wbtn:disabled { opacity: .35; cursor: default; }
   .hint { color: var(--text-3); }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .k { color: inherit; opacity: .7; }
@@ -238,9 +228,6 @@
     body.pro .panel-head { padding: 6px 12px; }
     body.pro .side .panel-head { padding: 8px 12px 4px; }
     body.pro .pbody { padding: 4px 12px 12px; gap: 7px; }
-    body.pro .worlds { gap: 5px; }
-    body.pro .world-hint { display: none; }
-    body.pro .wbtn { padding: 5px 10px; }
     body.pro .side .btn { min-height: 30px; padding: 4px 10px; }
     body.pro .side .btn.sq { width: 30px; min-height: 30px; }
     body.pro .side input[type=range] { height: 16px; }
@@ -259,7 +246,6 @@
   @media (max-width: 720px) {
     .wrap { padding: 0 16px 24px; }
     .tag { display: none; }
-    .row2 { grid-template-columns: 1fr; }
     .field svg, body.pro .field svg { height: auto; aspect-ratio: 800 / 476; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -342,20 +328,11 @@
 
     <!-- PRO: the side column -->
     <aside class="side pro-only" aria-label="Controls">
-      <section class="panel" aria-labelledby="hWorld">
-        <div class="panel-head"><span class="b" id="hWorld">[ world ]</span><span class="r">Y · at the next bar line</span></div>
-        <div class="pbody">
-          <div class="worlds" id="worldList"></div>
-          <span class="hint world-hint">pick a world, or press Y</span>
-        </div>
-      </section>
-
       <section class="panel" aria-labelledby="hPlayer">
         <div class="panel-head"><span class="b" id="hPlayer">[ player ]</span></div>
         <div class="pbody">
           <div class="grid2">
-            <button class="btn primary play-btn" aria-keyshortcuts="Space"><span class="ico-play"></span><span class="play-txt">play</span> <span class="k">space</span></button>
-            <button class="btn" id="nextBtn" aria-keyshortcuts="Y">next world <span class="k">Y</span></button>
+            <button class="btn primary play-btn" style="grid-column: 1 / -1" aria-keyshortcuts="Space"><span class="ico-play"></span><span class="play-txt">play</span> <span class="k">space</span></button>
             <button class="btn" id="saveBtn" aria-keyshortcuts="S" title="Save these four: each gets two votes">save four <span class="k">S</span></button>
             <button class="btn" id="loadBtn" aria-keyshortcuts="L" title="Play a saved combination; again for older ones">load <span class="k">L</span></button>
           </div>
@@ -406,15 +383,14 @@
   </section>
 
   <footer class="pro-foot pro-only">
-    <span>space play · S save · L load · Y world · C td · [ ] coupling · P silence · D simple</span>
+    <span>space play · S save · L load · C td · [ ] coupling · P silence · D simple</span>
     <span><a href="/classic">/classic</a> · <a href="http://raspberrypi.local:8770/nursery" target="_blank" rel="noopener">pi nursery</a> · <a href="http://raspberrypi.local:8770/" target="_blank" rel="noopener">clip ratings</a></span>
   </footer>
 
-  <!-- SIMPLE: play/stop, world, volume, one row of votes -->
+  <!-- SIMPLE: play/stop, volume, one row of votes -->
   <section class="simple-ctl simple-only" aria-label="Player">
     <div class="row2">
       <button class="btn primary play-btn" aria-keyshortcuts="Space"><span class="ico-play"></span><span class="play-txt">play</span></button>
-      <button class="btn" id="worldBtn" aria-keyshortcuts="Y" title="Next world, from the next bar line (Y)"><span id="worldTxt">–</span></button>
     </div>
     <div class="vol">
       <label for="volume">volume · <span class="vol-val">100%</span></label>
@@ -422,7 +398,7 @@
     </div>
     <div class="votes" id="votes" role="group" aria-label="Votes: less or more like this"></div>
   </section>
-  <p class="keys-line simple-only" id="keysLine" aria-live="polite">space play · Y world</p>
+  <p class="keys-line simple-only" id="keysLine" aria-live="polite">space play · D pro</p>
 </div>
 
 <script>
@@ -434,7 +410,6 @@
 
 const ROLES = ["drone", "pad", "texture", "accents"];
 const HUE = { drone: "#e8c49f", pad: "#c9b8e6", texture: "#aecfb8", accents: "#a9c8e6" };
-const ABOUT = { ambient: "warm and wide", deep_space: "vast and slow", organic_rain: "close and earthy", dark_void: "low and heavy" };
 const NEW_BARS = 8, STEP_S = 1;
 const $ = id => document.getElementById(id);
 const now = () => performance.now() / 1000;
@@ -467,9 +442,8 @@ if (!DEMO) {
 }
 
 /* ---------------- demo: a calm stand-in for sonic-bin ---------------- */
-const STYLES = ["ambient", "deep_space", "organic_rain", "dark_void"];
 const demo = {
-  playing: true, volume: 1, t0: now(), styleIdx: 0, nextStyle: null, rate: 0.5, coupling: 0.5, tdOn: false,
+  playing: true, volume: 1, t0: now(), rate: 0.5, coupling: 0.5, tdOn: false,
   chords: [["Dm9", "D dorian", 146.8], ["Bbmaj7", "D dorian", 116.5], ["Gm11", "D dorian", 98.0], ["Am7", "D dorian", 110.0]],
   ci: 0, chordAt: now(), saves: 0, loadIdx: 0, combo: null, swaps: [], gidN: 1204, step: 0, muted: {},
   ids: { drone: "g01187", pad: "g01192", texture: "g01201", accents: "g01203" },
@@ -479,10 +453,8 @@ function demoCmd(cmd, extra) {
   const d = demo;
   if (cmd === "play_toggle") d.playing = !d.playing;
   else if (cmd === "panic") d.playing = false;
-  else if (cmd === "style" && extra.world) d.nextStyle = extra.world === STYLES[d.styleIdx] ? null : extra.world;
-  else if (cmd === "style") d.nextStyle = STYLES[(STYLES.indexOf(d.nextStyle || STYLES[d.styleIdx]) + 1) % STYLES.length];
   else if (cmd === "save") { d.saves++; d.loadIdx = 0; }
-  else if (cmd === "load") { if (d.saves) { d.combo = `${STYLES[d.styleIdx]}/save-${d.saves - d.loadIdx}`; d.loadIdx = (d.loadIdx + 1) % d.saves; } }
+  else if (cmd === "load") { if (d.saves) { d.combo = `ambient/save-${d.saves - d.loadIdx}`; d.loadIdx = (d.loadIdx + 1) % d.saves; } }
   else if (cmd === "td_toggle") d.tdOn = !d.tdOn;
   else if (cmd === "td_up") d.coupling = Math.min(1, +(d.coupling + 0.05).toFixed(2));
   else if (cmd === "td_down") d.coupling = Math.max(0, +(d.coupling - 0.05).toFixed(2));
@@ -504,25 +476,24 @@ function demoSnap() {
   ROLES.forEach((r, i) => {
     const e = swellOf(r, t);
     nodes[r] = { id: d.ids[r], state: "playing", age: d.age[r], energy: +e.toFixed(3),
-                 level_db: STYLES[d.styleIdx] === "ambient" && r === "pad" ? -60 : -30 + 14 * e, busy: r === "texture" ? 0.6 : 0.15, life: 120, gen: 30 + i * 3,
+                 level_db: r === "pad" ? -60 : -30 + 14 * e, busy: r === "texture" ? 0.6 : 0.15, life: 120, gen: 30 + i * 3,
                  parents: ["g0" + (1100 + i * 7), "g0" + (1090 + i * 5)], ready: false };
   });
-  const level = r => STYLES[d.styleIdx] === "ambient" && r === "pad" ? 0 : Math.min(1, 0.3 + 0.35 * nodes[r].energy + 0.35 * Math.exp(-(now() - lastHit[r]) / 0.6));
+  const level = r => r === "pad" ? 0 : Math.min(1, 0.3 + 0.35 * nodes[r].energy + 0.35 * Math.exp(-(now() - lastHit[r]) / 0.6));
   snap = {
     playing: d.playing, warn: [], layers: [], volume: d.volume, mutes: ROLES.filter(r => d.muted[r]),
     meters: Object.fromEntries(ROLES.map(r => [r, d.playing ? +level(r).toFixed(2) : 0])),
     td: { linked: true, on: d.tdOn, coupling: d.coupling, events: [] },
     nodes: {
-      nodes, bar: Math.floor(t / 4), t, steps: 4, style: STYLES[d.styleIdx], next_style: d.nextStyle, styles: STYLES,
+      nodes, bar: Math.floor(t / 4), t, steps: 4, style: "ambient",
       chord: [d.ci, ch[0], ch[1]], root_hz: ch[2], next_chord_s: Math.max(0, 48 - (now() - d.chordAt)),
       swell: ROLES.reduce((a, r) => a + nodes[r].energy, 0) / 4, rate: d.rate, life_range: [700, 22],
       breeder: true, breeder_note: "pi · synced 2 min ago · 3 of 4 votes counted", breeder_warn: false,
       swaps: d.swaps, n_swaps: d.swaps.length, combo: d.combo, pending: null,
       chords: [[d.chordAt, d.ci]],
-      about: ["warm and wide", "vast and slow", "close and earthy", "low and heavy"][d.styleIdx] + ": a stand-in",
-      weather: { swell_s: [150, 330], depth: 0.6, chord_s: [30, 70] },
-      rooms: { ambient: 9, deep_space: 14, organic_rain: 6, dark_void: 12 },
-      space: { reverb_s: [9, 14, 6, 12][d.styleIdx], delay_s: [0.32, 0.48], to_reverb: 0.35 },
+      about: "warm, vast and low: a stand-in",
+      weather: { swell_s: [180, 420], depth: 0.7, chord_s: [40, 80] },
+      space: { reverb_s: 12, delay_s: [0.45, 0.7], to_reverb: 0.6 },
       motion: { picture: 0.52, weight: d.tdOn ? d.coupling : 0, activity: d.tdOn ? 1.06 : 1.0 },
     },
   };
@@ -535,7 +506,6 @@ function demoTick() {
     d.step++;
     if (d.step % 4 === 0) {
       for (const r of ROLES) d.age[r]++;
-      if (d.nextStyle) { d.styleIdx = STYLES.indexOf(d.nextStyle); d.nextStyle = null; }
     }
     if (now() - d.chordAt > 48) { d.ci = (d.ci + 1) % d.chords.length; d.chordAt = now(); }
     if (d.step % 150 === 0) {                                  // a newcomer, now and then
@@ -616,7 +586,7 @@ function say(s) {
   const el = $("keysLine"); setText(el, s);
   clearTimeout(sayTimer); sayTimer = setTimeout(() => setText(el, KEYS_LINE), 3000);
 }
-const KEYS_LINE = "space play · Y world";
+const KEYS_LINE = "space play · D pro";
 
 function render() {
   const playing = isPlaying();
@@ -640,10 +610,8 @@ function render() {
 
   if (snap && typeof snap.volume === "number" && now() - volTouched > 2) showVolume(snap.volume);
   if (!view) return;
-  const st = view.style, nx = view.next_style;
-  setText($("worldName"), st);
-  setText($("worldAbout"), (view.about || "").split(":")[0] || ABOUT[st] || "");
-  setText($("worldTxt"), nx ? `${st} → ${nx}` : `${st} →`);
+  setText($("worldName"), view.style);
+  setText($("worldAbout"), (view.about || "").split(":")[0]);
   setText($("coreChord"), view.chord[1]);
   setText($("coreMode"), view.chord[2]);
   setText($("proLine"), ` · bar ${view.bar} · ${mmss(view.t)}` + (view.breeder_note ? ` · ${view.breeder_note}` : ""));
@@ -651,12 +619,10 @@ function render() {
   renderPro();
 }
 
-/* ---------------- pro: world, player, weather, touchdesigner ---------------- */
-const ROOM = { ambient: 9, deep_space: 14, organic_rain: 6, dark_void: 12 };      // if sonic-bin doesn't say
+/* ---------------- pro: player, weather, touchdesigner ---------------- */
 const SPARK = "▁▂▃▄▅▆▇█", swellHist = []; let swellAt = -99;
 function lifeMin(rt) { const [slow, fast] = view.life_range || [700, 22]; return slow * Math.pow(fast / slow, rt) * (view.steps || 4) * STEP_S / 60; }
 function lifeText(rt) { const m = lifeMin(rt); return m < 2.5 ? "~" + Math.round(m * 6) * 10 + " s" : "~" + Math.round(m) + " min"; }
-function roomOf(w) { const r = (view.rooms || {})[w] ?? ROOM[w]; return r === undefined ? "" : `${Math.round(r)} s room`; }
 
 /* ---------------- pro: the four parts ---------------- */
 const WHERE = { drone: "below · wide, slow", pad: "left · soft shape", texture: "right · grain cloud", accents: "above · a clear point" };
@@ -832,12 +798,10 @@ function watch() {
     if (seenTd.has(k)) continue;
     seenTd.add(k); logAdd(at, "td", text);
   }
-  const p = prev; prev = { chord: view.chord[1], style: view.style, next: view.next_style, note: view.breeder_note,
+  const p = prev; prev = { chord: view.chord[1], note: view.breeder_note,
                            combo: view.combo, pending: view.pending, playing: !!snap.playing };
   if (!p) { logAdd(T, "habitat", `listening · ${view.style} · ${view.chord[1]} (${view.chord[2]})`); return; }
   if (p.chord !== prev.chord) logAdd(T, "harmony", `chord drift → ${prev.chord} (${view.chord[2]})`);
-  if (p.style !== prev.style) logAdd(T, "world", `→ ${prev.style}`);
-  else if (prev.next && p.next !== prev.next) logAdd(T, "world", `${prev.next} at the next bar line`);
   if (prev.note && p.note !== prev.note) logAdd(T, "nursery", prev.note);
   if (prev.pending && p.pending !== prev.pending) logAdd(T, "player", `loading ${prev.pending}`);
   else if (prev.combo && p.combo !== prev.combo) logAdd(T, "player", `save ${prev.combo}`);
@@ -851,27 +815,8 @@ function renderLog() {
     : `<li class="empty">nothing yet</li>`;
 }
 
-const worldBtns = {};
 function renderPro() {
   if (!document.body.classList.contains("pro") || !view) return;
-  // [ world ]: the four, the one playing, the one queued
-  const list = $("worldList"), names = view.styles || [];
-  if (list._k !== names.join()) {
-    list._k = names.join(); list.textContent = "";
-    for (const w of names) {
-      const b = document.createElement("button");
-      b.className = "wbtn"; b.innerHTML = `<span class="nm"></span><span class="room"></span>`;
-      b.onclick = () => post("style", { world: w });
-      list.appendChild(b); worldBtns[w] = b;
-    }
-  }
-  for (const w of names) {
-    const b = worldBtns[w], cur = w === view.style, nx = w === view.next_style;
-    b.setAttribute("aria-current", String(cur)); b.classList.toggle("next", nx);
-    setText(b.querySelector(".nm"), (cur ? "◉ " : "○ ") + w);
-    setText(b.querySelector(".room"), (nx ? "next · " : "") + roomOf(w));
-    b.setAttribute("aria-label", `${w}, ${roomOf(w)}` + (cur ? ", playing now" : nx ? ", comes in at the next bar line" : ", play from the next bar line"));
-  }
   // [ player ]
   const rateEl = $("evoRate");
   if (now() - rateTouched > 2) rateEl.value = view.rate;
@@ -907,8 +852,6 @@ for (const el of document.querySelectorAll(".vol-in")) el.oninput = () => {
   volTouched = now(); showVolume(+el.value); post("volume", { value: +el.value });
 };
 for (const b of document.querySelectorAll(".play-btn")) b.onclick = () => post("play_toggle");
-$("worldBtn").onclick = () => post("style");
-$("nextBtn").onclick = () => post("style");
 $("saveBtn").onclick = () => saveFour();
 $("loadBtn").onclick = () => post("load");
 $("panicBtn").onclick = () => post("panic");
@@ -940,7 +883,6 @@ addEventListener("keydown", e => {
   else if (k === "[") post("td_down");
   else if (k === "]") post("td_up");
   else if (k === "p" || k === "P") post("panic");
-  else if (k === "y" || k === "Y") post("style");
   else if (k === "s" || k === "S") saveFour();
   else if (k === "l" || k === "L") post("load");
 });

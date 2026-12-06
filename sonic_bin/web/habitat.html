@@ -133,7 +133,7 @@
       <span id="life"></span>
       <span id="pi" title="the Raspberry Pi breeds; this Mac plays its copy (config.toml [nodes] breeder)"></span>
     </span>
-    <span id="hint" class="diag">last 60 s · space play · Y next world · S save the four · L load · C TouchDesigner · [ ] · P panic · D</span>
+    <span id="hint" class="diag">last 60 s · space play · S save the four · L load · C TouchDesigner · [ ] · P panic · D</span>
   </div>
 </footer>
 <div id="details"></div>
@@ -328,7 +328,7 @@ function panels() {
   setText($("msg"), !connected ? "waiting for sonic-bin …" : !view ? "this page shows the four-node mode:  python3 run.py nodes" : "");
   if (!view) { setText($("clock"), ""); return; }
   setText($("clock"), `bar ${view.bar} · ${mmss(view.t)}`);
-  setText($("chip"), (view.style || "").replace("_", " ").toUpperCase() + (view.next_style ? " → " + view.next_style.replace("_", " ").toUpperCase() : ""));
+  setText($("chip"), (view.style || "").toUpperCase());
   setText($("chord"), `${view.chord[1]} · ${view.chord[2]} on ${Math.round(view.root_hz)} Hz`);
 
   for (const r of ROLES) {
@@ -388,7 +388,6 @@ addEventListener("keydown", e => {
   else if (k === "[") post("td_down");
   else if (k === "]") post("td_up");
   else if (k === "p" || k === "P") post("panic");
-  else if (k === "y" || k === "Y") post("style");
   else if (k === "s" || k === "S") saveCombo();
   else if (k === "l" || k === "L") post("load");
 });
@@ -792,7 +791,7 @@ function showDetails() {
   if (view.breeder_note) L.push(view.breeder_note);
   L.push("");
   L.push("<b>weather</b>");
-  L.push(`world ${view.style}${view.next_style ? "  → " + view.next_style + " from the next bar" : ""}   swell ${f(view.swell)}`);
+  L.push(`world ${view.style}   swell ${f(view.swell)}`);
   L.push(`chord ${view.chord[1]}  (${view.chord[2]} on ${f(view.root_hz, 1)} Hz)   next in ~${f(view.next_chord_s, 0)} s`);
   const sp = view.space || {};
   L.push(`room ${f(sp.reverb_s, 1)} s   echo ${(sp.delay_s || []).map(x => f(x, 2)).join(" / ") || "–"} s   echo into room ${f(sp.to_reverb)}`);

@@ -9,7 +9,6 @@ the evolution's newcomers, the meters) reaches it only through here; this finds 
                                             a drone also moves the key here
             queue_combo(newest, info)       the next saved combination (L), built here, from the next bar line
             save()                          the four as a saved combination (S)
-            next_world(name=None)           the next world (Y) or the one named, from the next bar line
             set_rate(), set_breeder(), fill_info()
 
 The group takes what is offered or queued at its next bar line.
@@ -140,13 +139,6 @@ class Console:
         path = combos.save(snap)
         g.saved_as(f"{snap.style}/{path.stem}")
         return path, snap.nodes, snap.style
-
-    def next_world(self, name: str | None = None) -> str | None:
-        """The next world in order (Y), or the one named (the page's world list)."""
-        g = self.group()
-        if g is None:
-            return None
-        return g.ask_style(name) if name else g.cycle_style()
 
     def set_rate(self, rate: float) -> None:
         g = self.group()

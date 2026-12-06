@@ -31,7 +31,8 @@ import numpy as np
 
 PRELISTEN_S = 70.0
 SKIP_S = 3.0                    # not judged: the room filling and the parts fading in
-SCORING_VERSION = "s4w"         # bump on any change to the rules; recorded with every pre-listen
+SCORING_VERSION = "s4m"         # bump on any change to the rules; recorded with every pre-listen
+                                # (s4m, 6 Dec evening: the same rules, heard in the merged ambient world)
                                 # (s4w, 6 Dec: s4's rules, the organism heard in its world: evo/audition.py)
 WEIGHTS = {"warmth": 0.25, "swell": 0.25, "drift": 0.20, "space": 0.15, "calm": 0.10, "cohesion": 0.05}
 ORDER = tuple(WEIGHTS)
@@ -181,7 +182,7 @@ def score(F: dict, seconds: float | None = None, role: str | None = None) -> dic
 def evaluate(genome: dict, seconds: float = PRELISTEN_S, role: str | None = None, world: str | None = None) -> dict:
     """Pre-listen to an organism in its room and judge it. Returns seconds, components, gate,
     notes, version, descriptors, metrics, total, world (and role, if one was judged alone).
-    world: the world it is heard in (default audition.JUDGE_WORLD; the Pi's turns, breeder.turn_world)."""
+    world: the world it is heard in (default audition.JUDGE_WORLD; the only one since the worlds merged)."""
     from ..ears.features import analyse
     from . import audition
     from .genome import GenomeError

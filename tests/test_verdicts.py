@@ -43,11 +43,11 @@ class TestVerdicts(unittest.TestCase):
         self.assertEqual(N.read(self.root), [])                 # no note typed: none kept
 
     def test_a_vote_and_its_note_land_on_the_same_organism(self):
-        got = self.v.judge("a00001", 1, "pad", "deep_space", "  warm   and slow ")
+        got = self.v.judge("a00001", 1, "pad", "ambient", "  warm   and slow ")
         self.assertEqual(self.sent, [("vote", "a00001", 1, "user", "+ on the habitat page (pad)")])
         self.assertEqual(got["note"]["text"], "warm and slow")
         kept = N.for_ids(self.root, ["a00001"])["a00001"]["notes"]
-        self.assertEqual([(n["text"], n["tone"], n["world"]) for n in kept], [("warm and slow", "good", "deep_space")])
+        self.assertEqual([(n["text"], n["tone"], n["world"]) for n in kept], [("warm and slow", "good", "ambient")])
 
     def test_a_note_alone_casts_no_vote(self):
         self.v.judge("a00001", 0, "drone", "ambient", "too loud at the start")
@@ -86,10 +86,10 @@ class TestVerdicts(unittest.TestCase):
 
     def test_a_save_votes_for_each_of_the_four(self):
         four = {"drone": "a00001", "pad": "a00002", "texture": "frost", "accents": "prism"}
-        self.v.saved(four, "dark_void", 2)
+        self.v.saved(four, "ambient", 2)
         self.assertEqual(sorted(m[1] for m in self.sent), ["a00001", "a00002"])
         self.assertEqual(sorted(m[1] for m in take_inbox(self.main)), ["frost", "prism"])
-        self.assertEqual({m[4] for m in self.sent}, {"saved in a combination (dark_void)"})
+        self.assertEqual({m[4] for m in self.sent}, {"saved in a combination (ambient)"})
 
 
 class TestBreedingOff(unittest.TestCase):

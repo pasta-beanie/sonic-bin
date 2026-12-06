@@ -16,8 +16,7 @@ FOUR = {"drone": "nebula", "pad": "lumen", "texture": "frost", "accents": "prism
 
 class TestWorldLoudness(unittest.TestCase):
     def test_each_world_has_its_own_fixed_loudness(self):
-        self.assertEqual({w: A.loudness(w, {}) for w in ("ambient", "deep_space", "organic_rain", "dark_void")},
-                         {"ambient": -18.8, "deep_space": -15.0, "organic_rain": -15.0, "dark_void": -15.0})
+        self.assertEqual(A.loudness("ambient", {}), -18.8)
 
     def test_a_new_reference_track_never_moves_it(self):
         from sonic_bin.tools import style_profile
@@ -40,8 +39,8 @@ class TestHearFour(unittest.TestCase):
     def test_any_four_is_heard_in_a_world_the_same_way_each_time(self):
         from sonic_bin.config import load
         cfg = load()
-        a = A.hear_four(FOUR, 3.0, "deep_space", 2, cfg)
-        b = A.hear_four(FOUR, 3.0, "deep_space", 2, cfg)
+        a = A.hear_four(FOUR, 3.0, "ambient", 2, cfg)
+        b = A.hear_four(FOUR, 3.0, "ambient", 2, cfg)
         self.assertEqual(a.sr, cfg["audio"]["samplerate"])
         self.assertTrue(a.healthy)
         self.assertGreater(float(np.abs(a.audio).max()), 0.0)
@@ -51,8 +50,8 @@ class TestHearFour(unittest.TestCase):
         from sonic_bin.config import load
         from sonic_bin.tools import render_styles
         cfg = load()
-        x, sr, _ = render_styles.render("dark_void", 3, 2.0)
-        h = A.hear_four(dict(cfg["nodes"]["donors"]), 2.0, "dark_void", 3, cfg)
+        x, sr, _ = render_styles.render("ambient", 3, 2.0)
+        h = A.hear_four(dict(cfg["nodes"]["donors"]), 2.0, "ambient", 3, cfg)
         self.assertEqual(sr, h.sr)
         self.assertTrue(np.array_equal(x, h.audio))
 

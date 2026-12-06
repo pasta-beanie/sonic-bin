@@ -1,4 +1,4 @@
-"""The four ambient worlds render exactly as their fingerprints (tests/style_regression.py) and
+"""The ambient world renders exactly as their fingerprints (tests/style_regression.py) and
 send TouchDesigner exactly the same events: a change to the sound is a choice, re-recorded on purpose."""
 import json
 import unittest

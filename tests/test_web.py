@@ -72,7 +72,7 @@ class TestWebBridge(unittest.TestCase):
         import re
         from sonic_bin.web.bridge import COMMANDS, PAGE
         sent = set(re.findall(r'post\("([a-z_]+)"', PAGE.read_text()))
-        self.assertTrue({"play_toggle", "style", "volume"} <= sent)       # the simple player
+        self.assertTrue({"play_toggle", "volume"} <= sent)                # the simple player
         self.assertLessEqual(sent, set(COMMANDS) | {"evo_rate", "volume", "mute"})
         self.assertIn('fetch("/verdict"', PAGE.read_text())                  # votes, notes and kicks: by id
 
@@ -94,22 +94,21 @@ class TestWebBridge(unittest.TestCase):
         self.assertIn("meters", B.SNAP_KEYS)
         self.assertIn("mutes", B.SNAP_KEYS)
 
-    def test_a_world_can_be_picked_by_name(self):
-        h = {"X-Sonicbin": "1"}
-        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "style", "world": "dark_void"}), h)[0], 204)
-        for bad in ("Dark Void", "", "x" * 40, 3, None):
-            self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "style", "world": bad}), h)[0], 400)
-        self.assertEqual(list(self.b.commands()), [("nodes", "style", "dark_void")])
+    def test_there_is_no_world_to_pick(self):
+        h = {"X-Sonicbin": "1"}                              # one world since 6 Dec evening
+        for body in ({"cmd": "style"}, {"cmd": "style", "world": "dark_void"}):
+            self.assertEqual(self.req("POST", "/cmd", json.dumps(body), h)[0], 400)
+        self.assertEqual(list(self.b.commands()), [])
 
     def test_the_status_carries_the_volume(self):
         self.assertIn("volume", B.SNAP_KEYS)
 
-    def test_style_save_and_load_reach_the_four_node_mode(self):
+    def test_save_and_load_reach_the_four_node_mode(self):
         h = {"X-Sonicbin": "1"}
-        for cmd in ("style", "save", "load"):
+        for cmd in ("save", "load"):
             self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": cmd}), h)[0], 204)
         self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "vote", "role": "drone", "value": -1}), h)[0], 400)
-        self.assertEqual(list(self.b.commands()), [("nodes", "style"), ("nodes", "save"), ("nodes", "load")])
+        self.assertEqual(list(self.b.commands()), [("nodes", "save"), ("nodes", "load")])
 
     def test_the_stream_carries_the_status_and_every_onset_and_step(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
@@ -205,9 +204,8 @@ class TestGroupView(unittest.TestCase):
         self.assertEqual(set(v["layers"].values()), set(ROLES))
         self.assertGreater(v["bar"], 3)
         self.assertTrue(0.0 <= v["swell"] <= 1.0)
-        self.assertIn(v["style"], v["styles"])
-        self.assertTrue(v["about"])                                       # the pro page's world list and weather
-        self.assertLessEqual(set(v["styles"]), set(v["rooms"]))
+        self.assertEqual(v["style"], "ambient")
+        self.assertTrue(v["about"])                                       # the pro page's world line and weather
         self.assertEqual(len(v["weather"]["swell_s"]), 2)
         self.assertEqual(len(v["chord"]), 3)                              # degree, name, mode
         self.assertNotIn("tempo_range", v)                                # no tempo: a soundscape

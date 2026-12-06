@@ -49,13 +49,13 @@ class TestNotes(unittest.TestCase):
 
     def test_a_kick_is_remembered_and_shows_in_the_review(self):
         self.assertEqual(N.kicked(self.tmp), set())
-        N.add(self.tmp, "a00042", "harsh hiss on top", "bad", "texture", "dark_void")
-        N.kick(self.tmp, "a00042", "texture", "dark_void")
+        N.add(self.tmp, "a00042", "harsh hiss on top", "bad", "texture", "ambient")
+        N.kick(self.tmp, "a00042", "texture", "ambient")
         self.assertEqual(N.kicked(self.tmp), {"a00042"})
         self.assertTrue(N.for_ids(self.tmp, ["a00042"])["a00042"]["kicked"])
         text = N.report(self.tmp)
         self.assertIn("a00042", text)
-        self.assertIn("BAD (texture, dark_void): harsh hiss on top", text)
+        self.assertIn("BAD (texture, ambient): harsh hiss on top", text)
         self.assertIn("KICKED OUT", text)
         self.assertIn("1 bad notes", text)
 

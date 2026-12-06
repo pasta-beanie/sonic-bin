@@ -46,8 +46,7 @@ coupling = 0.5         # master coupling 0-1: how far the picture may move the m
 loop_on = false        # starts off (your choice, 2026-12-02): press C to let the picture in
 
 [nodes]                # python3 run.py: the ambient instrument, four components (drone, pad, texture, accents)
-style = "ambient"      # the world it opens in (5 Dec: chip, idm, ambient_v0 retired, git tag before-retire-chip)
-styles_on = ["ambient", "deep_space", "organic_rain", "dark_void"]   # the worlds Y moves between
+style = "ambient"      # the one world (6 Dec evening: the four merged into it, git tag before-merge-worlds)
 seed = 1
 # who plays where with opening = "donors" (and in render_styles): one organism per component
 donors = { drone = "nebula", pad = "lumen", texture = "moss", accents = "frost" }
@@ -59,8 +58,7 @@ evolve = true          # newcomers from the population ([evolution] settings); f
 breeder = "pi"         # the Raspberry Pi breeds ambient ([nursery]); this Mac plays its copy and sends votes back. "local": breed here
 pull_min = 10          # with breeder = "pi": fetch the Pi's copy (and send votes) this often, in minutes
 combo_votes = 2        # S (or the page's save button) saves the four to evo/combos/<world>/; each gets this many votes
-favourite_with_style = false   # true: Y also starts the next world from its newest saved combination (L does it by hand)
-# Each world is a file in sonic_bin/styles/ (levels, weather, room, mode, field bed, the opening build); change any of it here, e.g.
+# The world is sonic_bin/styles/ambient.py (levels, weather, room, field bed, the opening build); change any of it here, e.g.
 # [nodes.styles.ambient]
 # gains_db = { accents = -3.0 }
 # chord_s = [40.0, 80.0]
@@ -84,8 +82,6 @@ prelisten_s = 70       # length of each offspring's offline pre-listen
 
 [nursery]              # the Pi breeds ambient only (IDEAS 47; chip until 5 Dec, kept on the Mac in evo/styles/chip) (docs/plan-pi-nursery.md): python -m sonic_bin.evo.overnight --forever
 root = "evo/styles/ambient"
-worlds = ["ambient", "deep_space", "organic_rain", "dark_void"]   # offspring are judged in each world in turn (6 Dec); ["ambient"]: ambient only
-world_turn_h = 6.0     # hours per world's turn, by the clock (each world once a day); the living are heard again at each turn
 workers = 2            # the Pi has no cooling (Ben, 4 December); benchmark: 61 offspring an hour, peak 55 °C (JOURNAL 16)
 duty = 0.5             # sustainable, not fast (Ben, 4 December)
 checkpoint_h = 24      # a copy of the population once a day (nothing is deleted)

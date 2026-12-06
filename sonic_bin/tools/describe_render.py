@@ -11,7 +11,7 @@ spec.json (Claude writes it from Ben's words):
      "seconds": 10,                               # optional, default 10
      "variations": [
        {"label": "glass in the rain",             # a few words: what this reading of the words is
-        "world": "organic_rain",                  # ambient, deep_space, organic_rain, dark_void
+        "world": "ambient",                       # the one world (6 Dec: the four merged into it)
         "donors": {"drone": "abyss", "pad": "frost", "texture": "prism", "accents": "frost"},
         "gains_db": {"accents": 2.0},             # each component's level on top of the world's, dB
         "settings": {"bright": 0.2, "swell_s": [60, 120], "space": {"reverb_seconds": 14.0}},

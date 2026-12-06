@@ -1,6 +1,6 @@
 """The fixed render behind the world regression test (tests/test_style_regression.py).
 
-Each ambient world plays four founders for 24 s, seed 3, with the room and echo around it, through
+The ambient world plays four founders for 24 s, seed 3, with the room and echo around it, through
 the same engine. `python -m tests.style_regression write` records them to tests/data/ (first 5 Dec,
 when the ambient instrument replaced chip; chip's fingerprints are at git tag before-retire-chip);
 the test renders again and compares.
@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 DATA = Path(__file__).resolve().parent / "data"
-STYLES = ("ambient", "deep_space", "organic_rain", "dark_void")
+STYLES = ("ambient",)              # one world since 6 Dec evening (the others: git tag before-merge-worlds)
 SECONDS, SEED, SR, STRIDE = 24.0, 3, 48000, 50
 FOUNDERS = {"drone": "nebula", "pad": "lumen", "texture": "frost", "accents": "prism"}
 

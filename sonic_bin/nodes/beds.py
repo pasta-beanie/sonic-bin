@@ -81,7 +81,9 @@ class WorldBeds:
             self.bed = None
         self.bed_spec = want
         if want:
-            self.bed = p.field(BED_LAYER, want.name, amp=want.level * CALIBRATE["field"], attack_ms=self.xfade_s * 1000.0)
+            top = style.ceiling.field_hz or 5000.0           # under the world's ceiling, as a texture's own bed
+            self.bed = p.field(BED_LAYER, want.name, amp=want.level * CALIBRATE["field"], band=(min(200.0, top / 2), top),
+                               attack_ms=self.xfade_s * 1000.0)
 
     def _washes(self) -> None:
         """The world's washes on the drone's root. One not built yet (another sample rate) is built in

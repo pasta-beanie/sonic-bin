@@ -22,7 +22,7 @@ OTHERS = {"drone": "nebula", "pad": "orbit", "texture": "moss", "accents": "basa
 SOLO = {r: [] for r in ROLES}
 
 
-def group(style="deep_space", donors=FOUNDERS):
+def group(style="ambient", donors=FOUNDERS):
     inst = PieceInstance(build_group(donors, style=style, candidates=SOLO), 1, SR, defaults()["safety"])
     return inst, inst.ctx.state.group
 
@@ -49,26 +49,25 @@ class TestCombos(unittest.TestCase):
         second = C.save(g.snapshot(), self.root, now=t)                # same second: a second file, not a clash
         self.assertNotEqual(second, path)
         self.assertEqual(C.saved("ambient", self.root), [second, path])   # newest first
-        self.assertEqual(C.saved("dark_void", self.root), [])
         self.assertEqual(C.load(path)["nodes"], FOUNDERS)
         (self.root / "ambient" / "broken.toml").write_text('style = "ambient"\n')
         with self.assertRaises(ValueError):
             C.load(self.root / "ambient" / "broken.toml")
 
     def test_a_loaded_combination_plays_from_the_next_bar_line(self):
-        _, saved = group("dark_void", OTHERS)
+        _, saved = group("ambient", OTHERS)
         c = C.load(C.save(saved.snapshot(), self.root))
         inst, g = group("ambient")
         render(inst, 2.0, sr=SR, capture_pre=False)
         built = {r: (gid, g.build(r, gid, load_genome(gid))) for r, gid in c["nodes"].items()
                  if gid != g.seats[r].node.gid}
-        g.queue(Pending(style=c["style"], chord=c["chord"], nodes=built, name="dark_void/test"))
+        g.queue(Pending(style=c["style"], chord=c["chord"], nodes=built, name="ambient/test"))
         r = render(inst, 8.0, sr=SR, capture_pre=False)
         loaded = [e for e in r.events if e[1] == "combo"]
         self.assertEqual(len(loaded), 1)
         self.assertEqual(round(loaded[0][0] / SR), 4)       # the next bar line (bars are 4 s)
         self.assertEqual({r: g.seats[r].node.gid for r in ROLES}, OTHERS)
-        self.assertEqual(g.style_name, "dark_void")
+        self.assertEqual(g.style_name, "ambient")
         self.assertIsNone(g.pending)
         swaps = [w for w in g.swaps if w.why == "loaded"]
         self.assertEqual(sorted(w.role for w in swaps), sorted(r for r in NODES if FOUNDERS[r] != OTHERS[r]))
@@ -111,7 +110,7 @@ class TestCombos(unittest.TestCase):
         self.assertEqual(sorted(m[1] for m in sent), sorted(FOUNDERS[r] for r in NODES))
         for m in sent:
             self.assertEqual((m[0], m[2], m[3]), ("vote", 2, "user"))
-            self.assertEqual(m[4], "saved in a combination (deep_space)")
+            self.assertEqual(m[4], "saved in a combination (ambient)")
         self.assertEqual(C.VOTES, 2)                         # the default ([nodes] combo_votes)
         from sonic_bin.evo import breeder
         pop = types.SimpleNamespace(state={"votes": {"nebula": 1}}, fits=[])

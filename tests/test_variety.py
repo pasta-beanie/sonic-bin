@@ -1,5 +1,5 @@
-"""Variety in the Pi's population (6 Dec, Ben): the worlds take turns as the one offspring are
-judged in. (A selection bonus for sounding unlike the living was trialled and left out: no effect.)"""
+"""The Pi judges in one world (6 Dec evening: the four worlds merged into ambient; the world turns
+between them went too). The living last heard in an old world are heard again in ambient."""
 import types
 import unittest
 from pathlib import Path
@@ -9,29 +9,10 @@ from sonic_bin.evo import breeder
 from sonic_bin.evo.fitness import SCORING_VERSION
 
 
-class TestWorldTurns(unittest.TestCase):
-    CFG = {"worlds": ["ambient", "deep_space", "organic_rain", "dark_void"], "world_turn_h": 6.0}
-
-    def test_each_world_takes_a_turn_by_the_clock(self):
-        h = 3600.0
-        turns = [breeder.turn_world(self.CFG, now=t * 6 * h + 60) for t in range(8)]
-        self.assertEqual(turns[:4], self.CFG["worlds"])
-        self.assertEqual(turns[4:], self.CFG["worlds"])                  # round again: once a day each
-        self.assertEqual(breeder.turn_world(self.CFG, now=6 * h - 1), "ambient")   # a restart keeps the turn
-
-    def test_no_worlds_means_ambient(self):
-        self.assertEqual(breeder.turn_world({}), "ambient")
-        self.assertEqual(breeder.turn_world({"worlds": ["dark_void"]}), "dark_void")
-
-    def test_an_unknown_or_retired_world_is_an_error_at_start(self):
-        breeder.check_worlds(self.CFG)
-        for bad in ("chip", "dark_voyd"):
-            with self.assertRaises(ValueError):
-                breeder.check_worlds({"worlds": ["ambient", bad]})
-
-    def test_the_living_heard_in_another_world_are_heard_again(self):
+class TestOneWorld(unittest.TestCase):
+    def test_the_living_heard_in_an_old_world_are_heard_again(self):
         pre = {"a": {"version": SCORING_VERSION, "world": "ambient"},
-               "b": {"version": SCORING_VERSION, "world": "dark_void"},
+               "b": {"version": SCORING_VERSION, "world": "dark_void"},       # a world merged away
                "c": {"version": SCORING_VERSION}}                       # before world turns: ambient
         added = []
         pop = types.SimpleNamespace(state={"living": ["a", "b", "c"]}, latest_prelisten=lambda g: pre[g],
@@ -39,8 +20,8 @@ class TestWorldTurns(unittest.TestCase):
                                     add_fitness=lambda gid, kind, v, **kw: added.append((gid, kw["world"])))
         with mock.patch.object(breeder, "evaluate",
                                lambda g, s, world=None: {"total": 0.7, "version": SCORING_VERSION, "world": world}):
-            self.assertEqual(breeder.relisten_stale(pop, world="dark_void"), ["a", "c"])
-        self.assertEqual(added, [("a", "dark_void"), ("c", "dark_void")])
+            self.assertEqual(breeder.relisten_stale(pop), ["b"])
+        self.assertEqual(added, [("b", "ambient")])
 
     def test_a_prelisten_records_its_world(self):
         from sonic_bin.evo import audition
@@ -51,9 +32,9 @@ class TestWorldTurns(unittest.TestCase):
         seen = []
         real = audition.hear
         with mock.patch.object(audition, "hear", lambda *a, **kw: seen.append(kw["world"]) or real(*a, **kw)):
-            F = evaluate(g, 6.0, world="organic_rain")
-        self.assertEqual(F["world"], "organic_rain")
-        self.assertEqual(seen, ["organic_rain"])
+            F = evaluate(g, 6.0)
+        self.assertEqual(F["world"], "ambient")
+        self.assertEqual(seen, ["ambient"])
 
 
 if __name__ == "__main__":

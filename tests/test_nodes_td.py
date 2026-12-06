@@ -68,7 +68,7 @@ class TestNodesContract(unittest.TestCase):
                               and sent.append((pump._sb_last[a], a)))      # the moment the cap judged it
         stream.start()
         pump.start()
-        m = build_group(FOUNDERS, candidates=SOLO, style="deep_space")
+        m = build_group(FOUNDERS, candidates=SOLO, style="ambient")
         eng.commands.push("play", PieceInstance(m, 1, SR, cfg["safety"]))
         msgs, t0 = [], time.time()
         while time.time() < t0 + 10.0:
@@ -86,7 +86,7 @@ class TestNodesContract(unittest.TestCase):
         self.assertTrue({f"/sb/node/{r}" for r in NODES} | {"/sb/swell", "/sb/style"} <= addrs, addrs)
         for _, a, args in msgs:
             if a == "/sb/style":
-                self.assertEqual(args, ["deep_space"])
+                self.assertEqual(args, ["ambient"])
             elif a == "/sb/chord/change" or a.endswith("/new"):
                 self.assertEqual(args, [1])
             else:

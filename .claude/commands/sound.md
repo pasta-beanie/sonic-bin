@@ -19,15 +19,14 @@ If the description is empty, ask Ben what he wants to hear and stop.
 
 ## 1. Translate the words into three readings
 
-Make three readings that really differ (a different world, or different organisms, or a clearly
-different room or brightness), not three seeds of one idea. Give each a short label in Ben's
+Make three readings that really differ (different organisms, or a clearly different room or
+brightness), not three seeds of one idea. Give each a short label in Ben's
 register ("glass in the rain"). Each reading is these settings:
 
-**world**, the base character (`sonic_bin/styles/`):
-- `ambient`: warm and wide, soft drone with a slow throb, a dark wash, reversed clouds, a soft bell now and then, 9 s room
-- `deep_space`: vast and slow, lydian, 14 s room, long echoes, clouds forward, accents far away
-- `organic_rain`: close and earthy, a forest recording under it, a warm 6 s room
-- `dark_void`: low and heavy, aeolian (minor), drone forward, dark pad, 12 s room, deep swells
+**world**: always `ambient` (`sonic_bin/styles/ambient.py`), the one world since 6 Dec: warm, vast and
+low, a drone a little forward with a slow throb, a dark wash, reversed clouds over a forest bed (under
+1.2 kHz), a soft far bell now and then, a 12 s room with long echoes. Vary it through settings
+(room, brightness, levels, the bed) instead.
 
 **donors**, which organism plays each component (drone, pad, texture, accents). Any of the founders
 (`evo/founders/*.toml`, read their `about` lines if unsure); components you leave out use config.toml's
@@ -76,7 +75,7 @@ Write the spec to `renders/describe/_spec.json` (ignored by git), with `"seconds
 
 ```json
 {"description": "<Ben's words exactly>", "slug": "<3-5 words, kebab-case>", "seconds": 10,
- "variations": [{"label": "...", "world": "...", "donors": {...}, "gains_db": {...}, "settings": {...}, "seed": 1}, ...]}
+ "variations": [{"label": "...", "world": "ambient", "donors": {...}, "gains_db": {...}, "settings": {...}, "seed": 1}, ...]}
 ```
 
 Then run:

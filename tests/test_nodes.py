@@ -98,29 +98,13 @@ class TestGroup(unittest.TestCase):
         self.assertAlmostEqual(related_root(49.0, 47.5), 49.0)                  # a quarter tone away: stays
         self.assertAlmostEqual(on_grid(47.5), 46.25, places=2)
 
-    def test_y_moves_to_the_next_world_on_a_bar_line(self):
+    def test_the_view_names_every_part_and_layer(self):
         inst, g = group()
         render(inst, 6.0, sr=SR, capture_pre=False)
-        self.assertEqual(g.cycle_style(), "deep_space")
-        r = render(inst, 6.0, sr=SR, capture_pre=False)
-        styles = [e for e in r.events if e[1] == "style"]
-        self.assertEqual([e[2] for e in styles], ["deep_space"])
-        self.assertEqual(round(styles[0][0] / SR) % 4, 0)
-        self.assertEqual(g.style_name, "deep_space")
+        self.assertEqual(g.style_name, "ambient")
         v = json.loads(json.dumps(g.view))                   # what the page and TouchDesigner read
         self.assertEqual(set(v["nodes"]), set(ROLES))
         self.assertEqual(set(v["layers"]), {n for r in ROLES for n in SLOTS[r]})
-
-    def test_a_world_picked_by_name_comes_in_on_a_bar_line(self):
-        inst, g = group()
-        render(inst, 6.0, sr=SR, capture_pre=False)
-        self.assertEqual(g.ask_style("nowhere"), "ambient")          # an unknown name changes nothing
-        self.assertEqual(g.ask_style("dark_void"), "dark_void")      # past deep_space, straight there
-        render(inst, 6.0, sr=SR, capture_pre=False)
-        self.assertEqual(g.style_name, "dark_void")
-        self.assertEqual(g.ask_style("dark_void"), "dark_void")      # the one playing: nothing queued
-        self.assertIsNone(g.next_style)
-
 
 class TestWorldBeds(unittest.TestCase):
     """The world's field bed and washes (nodes/beds.py), with a stand-in player: no render."""
@@ -139,7 +123,7 @@ class TestWorldBeds(unittest.TestCase):
         V = TestWorldBeds.Voice
         return types.SimpleNamespace(
             now=0, sr=8000,
-            field=lambda layer, name, amp, attack_ms: (log.append(("bed", name)), V(log, "bed"))[1],
+            field=lambda layer, name, amp, band, attack_ms: (log.append(("bed", name)), V(log, "bed"))[1],
             held_buffer=lambda layer, buf, amp, band, attack_ms, delay, drift: (
                 log.append(("wash", layer, delay)), V(log, "wash"))[1])
 
@@ -151,11 +135,12 @@ class TestWorldBeds(unittest.TestCase):
         plain = GN.validate(load_genome("frost"))[0]                 # no recording of its own
         own = {**plain, "texture": {**plain["texture"], "field": "forest", "field_level": 0.3}}
         drone = GN.validate(load_genome("nebula"))[0]
-        b.apply(REGISTRY["organic_rain"], drone, plain, lambda r: 0)
-        b.apply(REGISTRY["organic_rain"], drone, plain, lambda r: 0)     # nothing changed: nothing new
-        self.assertEqual(log, [("bed", "forest")])
-        b.apply(REGISTRY["organic_rain"], drone, own, lambda r: 0)       # the texture brings its own
-        self.assertEqual(log[-1], ("release", "bed"))
+        b.apply(REGISTRY["ambient"], drone, plain, lambda r: 0)
+        b.apply(REGISTRY["ambient"], drone, plain, lambda r: 0)     # nothing changed: nothing new
+        beds = lambda: [e for e in log if e[-1] == "bed" or e[0] == "bed"]
+        self.assertEqual(beds(), [("bed", "forest")])
+        b.apply(REGISTRY["ambient"], drone, own, lambda r: 0)       # the texture brings its own
+        self.assertEqual(beds()[-1], ("release", "bed"))
         self.assertIsNone(b.bed)
 
     def test_a_wash_waits_for_the_part_it_follows(self):
@@ -166,11 +151,11 @@ class TestWorldBeds(unittest.TestCase):
         drone = GN.validate(load_genome("nebula"))[0]
         amb = {"ambient": REGISTRY["ambient"]}
         prepare(amb, drone, 8000, 1)
-        b.apply(amb["ambient"], drone, GN.validate(load_genome("frost"))[0], lambda r: 1234 if r == "pad" else 0)
+        b.apply(amb["ambient"], drone, GN.validate(load_genome("moss"))[0], lambda r: 1234 if r == "pad" else 0)
         self.assertEqual(log, [("wash", "pad", 1234)])                  # ambient's wash follows the pad in
         moved = {**drone, "tuning": {**drone["tuning"], "root_hz": drone["tuning"]["root_hz"] * 1.5}}
         prepare(amb, moved, 8000, 1)
-        b.apply(amb["ambient"], moved, GN.validate(load_genome("frost"))[0], lambda r: 0)
+        b.apply(amb["ambient"], moved, GN.validate(load_genome("moss"))[0], lambda r: 0)
         self.assertEqual(log[1:], [("release", "wash"), ("wash", "pad", 0)])   # a new drone: a new wash
 
     def test_a_wash_built_in_the_background_comes_in_after_a_change(self):
@@ -183,7 +168,7 @@ class TestWorldBeds(unittest.TestCase):
         b = WorldBeds(self.player(log), 1, 8.0)
         sc = types.SimpleNamespace(knob=lambda t, r: 1.0)
         drone = GN.validate(load_genome("nebula"))[0]
-        texture = GN.validate(load_genome("frost"))[0]
+        texture = GN.validate(load_genome("moss"))[0]                # brings its own recording: no world bed
         amb = {"ambient": REGISTRY["ambient"]}
         prepare(amb, drone, 8000, 1)
         b.apply(amb["ambient"], drone, texture, lambda r: 0)
@@ -232,7 +217,7 @@ class TestPopulation(unittest.TestCase):
         shutil.rmtree(self.main, ignore_errors=True)
 
     def test_the_population_is_seeded_from_the_ambient_founders_once(self):
-        root = NE.style_root("deep_space", self.main)        # every world: one population
+        root = NE.style_root("ambient", self.main)        # every world: one population
         self.assertEqual(root, self.main / "styles" / "ambient")
         st = json.loads((root / "state.json").read_text())
         self.assertEqual(sorted(st["living"]), ["abyss", "moss", "nebula"])

@@ -17,8 +17,7 @@ POST /verdict  Ben's verdict on one organism, by id (evo/verdicts.py), kept at o
                                                                     (vote 0: a note alone)
                {"id", "role", "world", "kick": true}                kick it out (confirmed on the page); the
                                                                     group lets it go at the next bar line
-POST /cmd      {"cmd": "play_toggle" | "panic" | "td_toggle" | "td_up" | "td_down" | "style" | "save" | "load"},
-               or {"cmd": "style", "world": "deep_space"} (that world from the next bar line, not the next in order),
+POST /cmd      {"cmd": "play_toggle" | "panic" | "td_toggle" | "td_up" | "td_down" | "save" | "load"},
                or {"cmd": "evo_rate", "value": 0-1} (the evolution rate slider),
                or {"cmd": "volume", "value": 0-1} (the master gain, before the limiter; it can only turn down),
                or {"cmd": "mute", "role": "texture", "on": true | false} (silence one voice, from the page only)
@@ -36,7 +35,6 @@ import json
 import logging
 import math
 import queue
-import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -48,10 +46,9 @@ PAGE = Path(__file__).with_name("ambient.html")
 CLASSIC = Path(__file__).with_name("habitat.html")
 WORKBENCH = Path(__file__).with_name("workbench.html")
 COMMANDS = {"play_toggle": ("play_toggle",), "panic": ("panic",), "td_toggle": ("td", "toggle"),
-            "td_up": ("td", "up"), "td_down": ("td", "down"), "style": ("nodes", "style"),
+            "td_up": ("td", "up"), "td_down": ("td", "down"),
             "save": ("nodes", "save"), "load": ("nodes", "load")}
 VOTE_ROLES = ("drone", "pad", "texture", "accents")
-WORLD_NAME = re.compile(r"[a-z_]{1,32}")   # a world's name; the group ignores one it doesn't know
 SNAP_KEYS = ("piece", "playing", "layers", "warn", "td", "nodes", "volume", "meters", "mutes")
 SNAP_EVERY_S = 0.1           # the status goes out at most this often (and only when it changed)
 SNAP_ANYWAY_S = 5.0          # ... and at least this often, for a page that just opened
@@ -221,10 +218,7 @@ class WebBridge:
                     n = min(int(self.headers.get("Content-Length") or 0), 1000)
                     body = json.loads(self.rfile.read(n) or b"{}")
                     cmd = COMMANDS.get(body.get("cmd"))
-                    if body.get("cmd") == "style" and "world" in body:   # a world picked by name
-                        w = body.get("world")
-                        cmd = ("nodes", "style", w) if isinstance(w, str) and WORLD_NAME.fullmatch(w) else None
-                    elif body.get("cmd") == "evo_rate":     # the evolution rate slider: 0-1
+                    if body.get("cmd") == "evo_rate":     # the evolution rate slider: 0-1
                         v = float(body.get("value"))
                         cmd = ("evo_rate", v) if 0.0 <= v <= 1.0 else None
                     elif body.get("cmd") == "volume":     # the volume slider: 0-1 (the bus clamps it again)

@@ -13,9 +13,9 @@ CFG = {"nodes": {"donors": {"drone": "nebula", "pad": "lumen", "texture": "moss"
 
 class Plan(unittest.TestCase):
     def test_fills_donors_and_opens_all_four_at_once(self):
-        p = dr.plan({"world": "deep_space", "donors": {"pad": "frost"}, "settings": {"bright": 0.2}}, CFG)
+        p = dr.plan({"world": "ambient", "donors": {"pad": "frost"}, "settings": {"bright": 0.2}}, CFG)
         self.assertEqual(p["donors"], {"drone": "nebula", "pad": "frost", "texture": "moss", "accents": "frost"})
-        block = p["styles"]["deep_space"]
+        block = p["styles"]["ambient"]
         self.assertEqual(block["enter"], {"drone": 0, "pad": 0, "texture": 0, "accents": 0})
         self.assertEqual(block["bright"], 0.2)
 
@@ -46,7 +46,7 @@ class Log(unittest.TestCase):
             res = {"donors": {"drone": "abyss", "pad": "frost", "texture": "moss", "accents": "frost"},
                    "ears": {"one_breath": "A quiet hum.", "numbers": {"brightness_hz": 300}}}
             info = {"description": "cold rain", "folder": "renders/describe/2026-12-06-cold-rain", "seconds": 10,
-                    "variations": [{"label": "a", "world": "dark_void", "settings": {"bright": -0.2}, "seed": 1},
+                    "variations": [{"label": "a", "world": "ambient", "settings": {"bright": -0.2}, "seed": 1},
                                    {"label": "b", "world": "ambient", "seed": 2}],
                     "results": [res, res]}
             (d / "settings.json").write_text(json.dumps(info))

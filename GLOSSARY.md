@@ -6,7 +6,7 @@ The words the code and its docs use for the musical ecosystem. Keep to them.
 - **Part**: one of an organism's four components: drone, pad, texture, accents (`evo/organism.py`).
 - **Node**: one organism playing one part in the group.
 - **Group**: the four nodes playing together on one soundscape, in one world (`nodes/group.py`). It plays on the audio thread and takes what it's handed at a bar line.
-- **World** (also "style" in the code): the room the four play in, made of levels, weather, mode, bed, washes, bell and ceiling (`styles/`). A world never changes an organism.
+- **World** (also "style" in the code): the room the four play in, made of levels, weather, mode, bed, washes, bell and ceiling (`styles/`). A world never changes an organism. There is one, ambient, since 6 Dec 2026 (the four worlds were mixed into it; git tag `before-merge-worlds`).
 - **Seat**: one part of the group: the node playing it, when it came in, its age and life, where it comes from, and the offer waiting for it (`nodes/group.Seat`).
 - **Part world**: everything one part hears of its world: level, brightness, ceiling, throb and bell (`styles/base.PartWorld`, from `Style.for_part`).
 - **Bed**: a field recording a world lays under a texture that brings none of its own.

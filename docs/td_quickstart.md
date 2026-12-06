@@ -10,7 +10,7 @@ sonic-bin sends a small, fixed set of OSC messages to **port 7000** (`config.tom
 | `/sb/accent` | the velocity (0–1) of every accent note: the bells and plucks in the foreground |
 | `/sb/chord/change` | int 1 when the chord moves (every 25–90 s) |
 | `/sb/node/<role>/new` | int 1 when a new organism comes in to that component (a swap; at the default rate one every few minutes) |
-| `/sb/style` | the world as a string: `ambient`, `deep_space`, `organic_rain` or `dark_void` (when it changes, and every 2 s) |
+| `/sb/style` | the world as a string: always `ambient` since 6 Dec (the four worlds merged into one), every 2 s |
 
 Levels rise at once and fall over 0.3 s (−60 dBFS → 0, 0 dBFS → 1), about 22 a second. Measured over 45 s in each world (5 December): a playing drone sits at 0.53–0.64, the pad at 0.48–0.57, the texture at 0.44–0.60; the accents read 0 between notes and 0.4–0.55 on one, and come only a few times a minute (the accent velocity is 0.1–0.2). The swells change slowly: in 45 s each moved by 0.05–0.25, so lag and scale them up in TouchDesigner rather than expect big swings. Before a component comes in (the opening build: the accents after about 24 s) its level is 0.
 
@@ -24,7 +24,6 @@ There is no beat: everything here moves slowly, so long Lag CHOPs suit it. One c
 | `/sb/accent` | **OSC In DAT** callback → **Trigger CHOP** `trig_accent` (attack 0, release 3 s) → a spark, a ripple or a star appearing, its size from the velocity |
 | `/sb/chord/change` | **OSC In DAT** callback → **Trigger CHOP** `trig_chord` (release 8 s) → a slow hue shift |
 | `/sb/node/<role>/new` | **OSC In DAT** callback → **Trigger CHOP** `trig_new_<role>` (release 8 s) → that layer's slow bloom or reshape as the newcomer fades in (8 s) |
-| `/sb/style` | **OSC In DAT** → **Select DAT** of the last `/sb/style` row → a **Switch TOP** index (ambient 0, deep_space 1, organic_rain 2, dark_void 3) |
 
 The DAT callback for the triggers:
 

@@ -11,7 +11,7 @@ Current target: keep building sonic-bin as a musical ecosystem. The 60-second am
 
 ## How to do that here
 - Python: `.venv/bin/python` (the system `python3` lacks packages). Tests: `.venv/bin/python -m unittest discover -s tests -t .` (no pytest).
-- Render a world: `.venv/bin/python -m sonic_bin.tools.render_styles <world> <seed> --seconds 60 --tag <tag>` writes `renders/styles/<world>_<tag>_seed<seed>.wav`. The worlds are ambient, deep_space, organic_rain and dark_void (`sonic_bin/styles/`).
+- Render a world: `.venv/bin/python -m sonic_bin.tools.render_styles <world> <seed> --seconds 60 --tag <tag>` writes `renders/styles/<world>_<tag>_seed<seed>.wav`. There is one world, ambient (`sonic_bin/styles/ambient.py`); the four it was mixed from on 6 Dec are at git tag `before-merge-worlds`.
 - Listen: `.venv/bin/python -m sonic_bin.ears listen --wav <file> --name <name>`, then look at the images it writes (`docs/ears.md`).
 - Against the reference: `.venv/bin/python -m sonic_bin.tools.style_profile compare ambient <file>.wav` gives each feature's gap to the liked tracks (0 = inside their range). Compare like with like: a 60 s clip can't show a whole track's slow swell.
 - `media/liked-songs/` holds other people's music and stay out of git (the repo is public). So do secrets: those go in `config.local.toml`.
