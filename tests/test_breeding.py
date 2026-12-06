@@ -263,6 +263,12 @@ class TestDiversity(unittest.TestCase):
             self.assertNotEqual(parents[0], big)                 # from a smallest line, not the big one
             self.assertTrue(notes[0].startswith("fresh blood from"))
             self.assertEqual(child["parents"], parents)
+            from unittest import mock                            # every recording gets its turn (6 Dec)
+            with mock.patch("sonic_bin.dsp.field.available", lambda: ["forest", "ice_breaks"]), \
+                    mock.patch.object(pop, "genome", lambda gid: {"texture": {"field": "forest", "field_level": 0.2}}):
+                child, _, notes = make_fresh(pop, np.random.default_rng(1), tmp / "founders")
+            self.assertEqual(child["texture"]["field"], "ice_breaks")
+            self.assertGreaterEqual(child["texture"]["field_level"], 0.15)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

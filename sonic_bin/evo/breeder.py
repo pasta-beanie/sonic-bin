@@ -211,10 +211,36 @@ def make_fresh(pop: Population, rng, founders_dir):
     pick = [x for x in founders if x[0] == fewest]
     _, fid, g = pick[int(rng.integers(len(pick)))]
     child, notes = mutate(g, rng)
+    sound = least_heard_field(pop, rng)
+    if sound:                                       # every recording gets its turn (Ben, 6 Dec)
+        child["texture"]["field"] = sound
+        child["texture"]["field_level"] = max(0.15, child["texture"]["field_level"])
+        notes = notes + [f"texture.field -> {sound} (the least heard recording)"]
     child["id"] = pop.next_id()
     child["generation"], child["parents"] = 1, [fid]
     child, _ = G.validate(child)
     return child, [fid], [f"fresh blood from {fid}"] + notes
+
+
+def least_heard_field(pop: Population, rng) -> str | None:
+    """The field recording (dsp/field.py: every one on this machine) the fewest living organisms
+    play, one of the tied at random; None when there are none. Fresh blood carries it, so all of
+    them are tried in the ambient world, each kept only if it holds its own."""
+    from ..dsp.field import available
+    names = available()
+    if not names:
+        return None
+    used = {n: 0 for n in names}
+    for gid in pop.state["living"]:
+        try:
+            t = pop.genome(gid)["texture"]
+        except KeyError:
+            continue
+        if t.get("field") in used and t.get("field_level", 0) > 0:
+            used[t["field"]] += 1
+    fewest = min(used.values())
+    pick = sorted(n for n, k in used.items() if k == fewest)
+    return pick[int(rng.integers(len(pick)))]
 
 
 def evaluate_staged(child: dict, quick_s: float, full_s: float, min_fitness: float, duty: float = 1.0,
