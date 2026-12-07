@@ -1,4 +1,4 @@
-"""The dream desk (dreaming/desk.py) and the Pi page serving it (evo/clip_server.py with [dreams])."""
+"""The dream desk (dreaming/desk.py) and the Pi page serving it (evo/pi_pages.py with [dreams])."""
 import json
 import tempfile
 import threading
@@ -111,7 +111,7 @@ class OneRoute(unittest.TestCase):
 
 class Page(unittest.TestCase):
     def test_the_pi_page_serves_dreams_only(self):
-        from sonic_bin.evo import clip_server as C
+        from sonic_bin.evo import pi_pages as C
         with tempfile.TemporaryDirectory() as tmp:
             r = Path(tmp)
             page = a_page(r)

@@ -37,10 +37,11 @@ import math
 import queue
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from ..nodes.reactions import Refused
+from .pages import LIMITS, Bad, PageHandler
 
 log = logging.getLogger("sonicbin.web")
 
@@ -91,41 +92,30 @@ class WebBridge:
     def start(self) -> None:
         bridge = self
 
-        class Handler(BaseHTTPRequestHandler):
+        class Handler(PageHandler):
             protocol_version = "HTTP/1.1"
-
-            def log_message(self, fmt, *args):          # quiet: the terminal is sonic-bin's
-                pass
 
             def _local(self) -> bool:
                 host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
                 return host in ("127.0.0.1", "localhost", "[::1]")
 
-            def _reply(self, code: int, body: bytes = b"", ctype: str = "text/plain; charset=utf-8"):
-                self.send_response(code)
-                self.send_header("Content-Type", ctype)
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(body)
-
             def do_GET(self):
                 if not self._local():
-                    return self._reply(403)
+                    return self.reply(403)
                 path = self.path.split("?", 1)[0]          # "/?demo" is still the page
                 if path in ("/", "/index.html"):
-                    return self._reply(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+                    return self.reply(200, PAGE.read_bytes(), "text/html; charset=utf-8")
                 if path in ("/classic", "/habitat.html"):
-                    return self._reply(200, CLASSIC.read_bytes(), "text/html; charset=utf-8")
+                    return self.reply(200, CLASSIC.read_bytes(), "text/html; charset=utf-8")
                 if path == "/stream":
                     return self._stream()
                 if path == "/workbench":
-                    return self._reply(200, WORKBENCH.read_bytes(), "text/html; charset=utf-8")
+                    return self.reply(200, WORKBENCH.read_bytes(), "text/html; charset=utf-8")
                 if path.startswith("/workbench/"):
                     return self._workbench_get(path, self.path.partition("?")[2])
                 if path == "/notes":
                     return self._notes_get(self.path.partition("?")[2])
-                return self._reply(404)
+                return self.reply(404)
 
             def _notes_root(self):
                 return bridge.verdicts_now().root            # where the verdicts are kept
@@ -137,84 +127,72 @@ class WebBridge:
                 try:
                     ids = [N.clean_id(i) for i in ids]
                 except ValueError as ex:
-                    return self._json({"error": str(ex)}, 400)
-                return self._json(N.for_ids(self._notes_root(), ids))
+                    return self.reply_json({"error": str(ex)}, 400)
+                return self.reply_json(N.for_ids(self._notes_root(), ids))
 
             def _verdict_post(self):
                 try:
-                    n = int(self.headers.get("Content-Length") or 0)
-                    if n > 16000:
-                        return self._json({"error": "too long"}, 413)
-                    body = json.loads(self.rfile.read(n) or b"{}")
+                    body = self.read_json(LIMITS["habitat verdict"])
                     role, world, text = body.get("role"), body.get("world") or "", body.get("text") or ""
                     vote = body.get("vote", 0)
                     if role not in VOTE_ROLES or not isinstance(world, str) or not isinstance(text, str):
                         raise ValueError("a verdict needs a part, a world and text")
                     d = bridge.reactions_now().verdict(body.get("id"), role, world, text, vote,
                                                        kick=body.get("kick") is True)
+                except Bad as ex:
+                    return self.refuse(ex)
                 except Refused as ex:                                   # a vote would judge what nobody hears
-                    return self._json({"error": str(ex)}, 409)
+                    return self.reply_json({"error": str(ex)}, 409)
                 except (ValueError, AttributeError, TypeError) as ex:
-                    return self._json({"error": str(ex)}, 400)
+                    return self.reply_json({"error": str(ex)}, 400)
                 except OSError as ex:
                     log.exception("habitat page: a verdict could not be kept")
-                    return self._json({"error": str(ex)}, 500)
-                return self._json(d)
-
-            def _json(self, obj, code: int = 200):
-                return self._reply(code, json.dumps(obj).encode(), "application/json")
+                    return self.reply_json({"error": str(ex)}, 500)
+                return self.reply_json(d)
 
             def _workbench_get(self, path: str, query: str):
                 from urllib.parse import parse_qs
                 from ..tools import workbench as W
                 try:
                     if path == "/workbench/organisms":
-                        return self._json({"organisms": W.organisms(), "worlds": list(W.WORLDS),
+                        return self.reply_json({"organisms": W.organisms(), "worlds": list(W.WORLDS),
                                            "seconds": W.RENDER_S, "warm": W.WARM_S})
                     if path == "/workbench/genes":
-                        return self._json(W.genes((parse_qs(query).get("id") or [""])[0]))
+                        return self.reply_json(W.genes((parse_qs(query).get("id") or [""])[0]))
                 except KeyError:
-                    return self._json({"error": "no such organism in the current population"}, 404)
+                    return self.reply_json({"error": "no such organism in the current population"}, 404)
                 except Exception as ex:                 # the live set carries on whatever the workbench does
                     log.exception("workbench: %s failed", path)
-                    return self._json({"error": str(ex)}, 500)
-                return self._reply(404)
+                    return self.reply_json({"error": str(ex)}, 500)
+                return self.reply(404)
 
             def _workbench_render(self):
                 from ..tools import workbench as W
                 try:
-                    n = int(self.headers.get("Content-Length") or 0)
-                    if n > 64000:
-                        return self._json({"error": "too much"}, 413)
-                    body = json.loads(self.rfile.read(n) or b"{}")
+                    body = self.read_json(LIMITS["workbench render"])
                     g, repairs = W.edited(str(body.get("id", "")), body.get("edits") or {})
                     wav, rep = W.render_wav(g, float(body.get("seconds", W.RENDER_S)), str(body.get("world", "ambient")),
                                             float(body.get("warm", W.WARM_S)))
+                except Bad as ex:
+                    return self.refuse(ex)
                 except KeyError:
-                    return self._json({"error": "no such organism in the current population"}, 404)
+                    return self.reply_json({"error": "no such organism in the current population"}, 404)
                 except (ValueError, TypeError, AttributeError) as ex:
-                    return self._json({"error": str(ex)}, 400)
+                    return self.reply_json({"error": str(ex)}, 400)
                 except Exception as ex:
                     log.exception("workbench: render failed")
-                    return self._json({"error": str(ex)}, 500)
-                self.send_response(200)
-                self.send_header("Content-Type", "audio/wav")
-                self.send_header("Content-Length", str(len(wav)))
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("X-Workbench-Report", json.dumps({**rep, "repairs": repairs}))
-                self.end_headers()
-                self.wfile.write(wav)
+                    return self.reply_json({"error": str(ex)}, 500)
+                self.reply(200, wav, "audio/wav", headers={"X-Workbench-Report": json.dumps({**rep, "repairs": repairs})})
 
             def do_POST(self):
                 if not self._local() or self.headers.get("X-Sonicbin") != "1":
-                    return self._reply(403)
+                    return self.reply(403)
                 if self.path.split("?", 1)[0] == "/workbench/render":
                     return self._workbench_render()
                 if self.path.split("?", 1)[0] == "/verdict":
                     return self._verdict_post()
                 try:
-                    n = min(int(self.headers.get("Content-Length") or 0), 1000)
-                    body = json.loads(self.rfile.read(n) or b"{}")
+                    body = self.read_json(LIMITS["habitat command"])
                     cmd = COMMANDS.get(body.get("cmd"))
                     if body.get("cmd") == "evo_rate":     # the evolution rate slider: 0-1
                         v = float(body.get("value"))
@@ -225,12 +203,12 @@ class WebBridge:
                     elif body.get("cmd") == "mute":       # a voice's mute button
                         r, on = body.get("role"), body.get("on")
                         cmd = ("mute", r, on) if r in VOTE_ROLES and isinstance(on, bool) else None
-                except (ValueError, AttributeError, TypeError):
+                except (Bad, ValueError, AttributeError, TypeError):
                     cmd = None
                 if cmd is None:
-                    return self._reply(400)
+                    return self.reply(400)
                 bridge.put(cmd)
-                return self._reply(204)
+                return self.reply(204)
 
             def _stream(self):
                 q: queue.Queue = queue.Queue(maxsize=600)

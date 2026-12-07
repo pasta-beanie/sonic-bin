@@ -47,12 +47,13 @@ import threading
 import time
 import uuid
 from collections import deque
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
 from ..config import ROOT, load
 from .verdicts import VISITOR, Silent, Verdicts, Visitor
+from ..web.pages import LIMITS, Bad, PageHandler
 
 RADIO_S = 90.0             # one four on the radio
 SKIP_S = 32.0              # the opening build (accents come in at bar 7, 28 s): never on the radio
@@ -176,10 +177,7 @@ def refill(page: Path, root: Path, target: int = TARGET, per_run: int = PER_RUN,
 
 
 # --- the visitors' verdicts ---------------------------------------------------------------------
-class Refused(Exception):
-    def __init__(self, code: int, why: str):
-        super().__init__(why)
-        self.code, self.why = code, why
+Refused = Bad              # a verdict refused: code and why (web/pages.py)
 
 
 class Ledger:
@@ -318,7 +316,7 @@ class Answers:
             self._kept.clear()
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(PageHandler):
     server_version = "sonic-bin-radio"
     sys_version = ""
 
@@ -326,21 +324,12 @@ class Handler(BaseHTTPRequestHandler):
         self.page, self.root, self.ledger, self.origins, self.answers = page, root, ledger, origins, answers
         super().__init__(*a, **k)
 
-    def _cors(self):
+    def extra_headers(self):
+        """CORS: the site (bnsh.io, ORIGINS) may read every answer."""
         o = self.headers.get("Origin")
         if o in self.origins:
             self.send_header("Access-Control-Allow-Origin", o)
             self.send_header("Vary", "Origin")
-
-    def _json(self, code: int, d, cache: str = "no-store"):
-        body = json.dumps(d).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", cache)
-        self._cors()
-        self.end_headers()
-        self.wfile.write(body)
 
     def _who(self) -> str:
         # Behind the tunnel every connection comes from 127.0.0.1; Cloudflare names the visitor
@@ -351,7 +340,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self):
         self.send_response(204)
-        self._cors()
+        self.extra_headers()
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Access-Control-Max-Age", "86400")
@@ -360,24 +349,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path, _, q = self.path.partition("?")
         if path == "/radio.json":
-            return self._json(200, self.answers.get(path, self._radio))
+            return self.reply_json(code=200, obj=self.answers.get(path, self._radio))
         if path == "/stats.json":
-            return self._json(200, self.answers.get(path, self._stats))
+            return self.reply_json(code=200, obj=self.answers.get(path, self._stats))
         if path == "/verdicts.json":
             mids = [m for m in parse_qs(q).get("mids", [""])[0].split(",") if re.fullmatch(MID, m)]
-            return self._json(200, self.ledger.states(mids[:100]))
+            return self.reply_json(code=200, obj=self.ledger.states(mids[:100]))
         m = re.fullmatch(r"/fours/(r\d{10}[a-f0-9]{4})\.mp3", path)
         if m and (f := self.page / "fours" / f"{m.group(1)}.mp3").is_file():
-            data = f.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "audio/mpeg")
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "public, max-age=604800, immutable")
-            self._cors()
-            self.end_headers()
-            self.wfile.write(data)
-            return
-        self._json(404, {"error": "not here"})
+            return self.reply(200, f.read_bytes(), "audio/mpeg", cache="public, max-age=604800, immutable")
+        self.reply_json(code=404, obj={"error": "not here"})
 
     def _radio(self) -> list:
         items = read_list(self.page)
@@ -389,39 +370,36 @@ class Handler(BaseHTTPRequestHandler):
         return items
 
     def _stats(self) -> dict:
-        from .clip_server import nursery_state
+        from .pi_pages import nursery_state
         return {"nursery": nursery_state(), **nursery_numbers(self.root),
                 "verdicts": self.ledger.totals(), "on_air": len(read_list(self.page))}
 
     def do_POST(self):
         if self.path.split("?", 1)[0] != "/verdict":
-            return self._json(404, {"error": "not here"})
+            return self.reply_json(code=404, obj={"error": "not here"})
         o = self.headers.get("Origin")
         if o and o not in self.origins:
-            return self._json(403, {"error": "not from this page"})
-        n = int(self.headers.get("Content-Length") or 0)
-        if not 0 < n <= 2048:
-            return self._json(413 if n else 400, {"error": "too long"})
+            return self.reply_json(code=403, obj={"error": "not from this page"})
         try:
-            d = json.loads(self.rfile.read(n))
+            d = self.read_json(LIMITS["radio verdict"])
+        except Bad as e:
+            return self.refuse(e)
+        try:
             fid, role, gid, kind = str(d["four"]), str(d["role"]), str(d["id"]), str(d["kind"])
             v = int(d.get("v", 0))
-        except (ValueError, KeyError, TypeError):
-            return self._json(400, {"error": "not a verdict"})
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return self.reply_json(code=400, obj={"error": "not a verdict"})
         if not FOUR_ID.fullmatch(fid) or not GID.fullmatch(gid):
-            return self._json(400, {"error": "not a verdict"})
+            return self.reply_json(code=400, obj={"error": "not a verdict"})
         four = next((f for f in read_list(self.page) if f["id"] == fid), None)
         if four is None:
-            return self._json(410, {"error": "that four has gone off air"})
+            return self.reply_json(code=410, obj={"error": "that four has gone off air"})
         try:
             out = self.ledger.give(self._who(), four, role, gid, kind, v, d.get("text", ""))
             self.answers.clear()                         # the tallies changed
-            return self._json(200, out)
-        except Refused as e:
-            return self._json(e.code, {"error": e.why})
-
-    def log_message(self, fmt, *args):
-        pass                                             # no visitor addresses in any log
+            return self.reply_json(code=200, obj=out)
+        except Bad as e:
+            return self.refuse(e)
 
 
 def serve(page: Path, root: Path, host: str = "127.0.0.1", port: int = 8771, origins: tuple = ORIGINS):

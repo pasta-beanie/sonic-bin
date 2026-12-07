@@ -94,7 +94,7 @@ ntfy_topic = ""        # --notify: an ntfy.sh topic; anyone who knows it reads t
 host = "bencpi@raspberrypi.local"   # the Mac's sync (block 5)
 path = "~/sonic-bin"
 
-[clips]                # Ben's private page on the Pi (sonic_bin/evo/clip_server.py): the dream desk and the Nursery page
+[clips]                # Ben's private page on the Pi (sonic_bin/evo/pi_pages.py): the dream desk and the Nursery page
 port = 8770            # http://raspberrypi.local:8770/ (home network only); the organism clips it held went on 7 Dec
 
 [dreams]               # the Pi's private page holds dreams only (7 Dec, sonic_bin/dreaming/desk.py): + a founder, - dropped

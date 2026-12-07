@@ -1,15 +1,17 @@
 """Ben's private page on the Pi (docs/plan-pi-nursery.md, block 7): the dream desk and the Nursery page.
 
-  python -m sonic_bin.evo.clip_server        http://<the Pi's address>:8770/ (config.toml [clips] port)
+  python -m sonic_bin.evo.pi_pages           http://<the Pi's address>:8770/ (config.toml [clips] port;
+                                             the service is still called sonic-clip-page)
 
-/ is the dream desk (deploy/dream_page.html, sonic_bin/dreaming/desk.py): the dreams the Mac sent, each
-played, voted + (it becomes a founder, with Ben's comment) or - (dropped), final after a minute's grace.
-dreams.json lists them, /dreams/<id>.mp3 plays one (with byte ranges), POST /vote takes a vote; every
-HAND_OVER_S the votes that have stood their grace are settled. Home network only: it listens on the
+/ is the dream desk (deploy/dream_page.html): the dreams the Mac sent, each played, voted + (it
+becomes a founder, with Ben's comment) or - (dropped), final after a minute's grace. Its web
+addresses and logic are sonic_bin/dreaming/desk.py's (desk.answer); this program serves them and,
+every HAND_OVER_S, settles the votes that have stood their grace. Home network only: it listens on the
 Pi's own LAN address, nothing else, and is never forwarded outside.
 
 The organism clips this page held before (rated like / dislike on the phone, 2 to 7 Dec) are gone:
-every rating given reached the nursery; the code is at git tag before-remove-clip-page.
+every rating given reached the nursery; the code is at git tag before-remove-clip-page. This program
+was evo/clip_server.py until then.
 
 /nursery is the read-only Nursery page: the nursery's log (logs/overnight.log) as it grows, and
 one status line (breeding, paused because it is too hot, or stopped). nursery.json gives the
@@ -28,16 +30,16 @@ import sys
 import threading
 import time
 from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
 from ..config import ROOT, load
 from .overnight import LOG, THERMAL
 from .tree import nursery_node, nursery_tree
+from ..dreaming import desk
+from ..web.pages import PageHandler
 
-DREAM_HTML = ROOT / "deploy" / "dream_page.html"
-DREAM_MP3 = re.compile(r"/dreams/(d\d{8}_\d{2})\.mp3")
 NURSERY_HTML = ROOT / "deploy" / "nursery_page.html"
 CHUNK = 256 * 1024                             # the most of the log one answer reads at a time
 ID = re.compile(r"[a-z][a-z0-9_]{1,23}")      # a00001 (ambient offspring), nebula (a founder); g/c ids of old
@@ -168,116 +170,51 @@ def nursery_status(log: Path) -> dict:
             "temp_c": temp}
 
 
-class Handler(SimpleHTTPRequestHandler):
+class Handler(PageHandler):
     def __init__(self, *a, dreams: Path, root: Path | None, log: Path, **k):
         self.dreams, self.root, self.log = dreams, root, log
-        super().__init__(*a, directory=str(dreams), **k)
-
-    def _reply(self, code: int, body: bytes, kind: str):
-        self.send_response(code)
-        self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
+        super().__init__(*a, **k)
 
     def do_GET(self):
         path, _, query = self.path.partition("?")
-        if path in ("/", "/index.html"):
-            return self._reply(200, DREAM_HTML.read_bytes(), "text/html; charset=utf-8")
-        if path == "/dreams.json":
-            from ..dreaming.desk import listing
-            return self._reply(200, json.dumps(listing(self.dreams)).encode(), "application/json")
-        m = DREAM_MP3.fullmatch(path)
-        if m:
-            f = self.dreams / f"{m.group(1)}.mp3"
-            if not f.exists():
-                return self.send_error(404)
-            return self._audio(f)
+        if desk.answer(self, "GET", path, self.dreams):
+            return
         if path == "/nursery":
-            return self._reply(200, NURSERY_HTML.read_bytes(), "text/html; charset=utf-8")
+            return self.reply(200, NURSERY_HTML.read_bytes(), "text/html; charset=utf-8")
         if path == "/nursery.json":
             try:
                 q = {k: int(v[0]) for k, v in parse_qs(query).items() if k in ("after", "before")}
             except ValueError:
-                return self.send_error(400)
+                return self.reply(400)
             if any(v < 0 for v in q.values()):
-                return self.send_error(400)
-            body = {**log_lines(self.log, q.get("after"), q.get("before")), "nursery": nursery_status(self.log)}
-            return self._reply(200, json.dumps(body).encode(), "application/json")
+                return self.reply(400)
+            return self.reply_json({**log_lines(self.log, q.get("after"), q.get("before")),
+                                    "nursery": nursery_status(self.log)})
         if path in ("/tree.json", "/node.json"):
             if self.root is None:
-                return self.send_error(404)
+                return self.reply(404)
             q = {k: v[0] for k, v in parse_qs(query).items()}
             if path == "/node.json":
                 d = nursery_node(self.root, q.get("id", "")) if ID.fullmatch(q.get("id", "")) else None
                 if d is None:
-                    return self.send_error(404)
+                    return self.reply(404)
             else:
                 try:
                     hours = float(q.get("hours", 24))
                 except ValueError:
-                    return self.send_error(400)
+                    return self.reply(400)
                 if not 0 < hours <= 24 * 7:                        # a week at most: ~70 births an hour
-                    return self.send_error(400)
+                    return self.reply(400)
                 d = nursery_tree(self.root, hours)
-            return self._reply(200, json.dumps(d).encode(), "application/json")
-        self.send_error(404)
-
-    def _audio(self, f: Path):
-        """An MP3, with byte ranges (a phone's player seeks with them)."""
-        data = f.read_bytes()
-        rng = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
-        a, b = 0, len(data) - 1
-        if rng:
-            a = int(rng.group(1) or 0)
-            b = min(b, int(rng.group(2))) if rng.group(2) else b
-            if a > b:
-                return self.send_error(416)
-        part = data[a:b + 1]
-        self.send_response(206 if rng else 200)
-        self.send_header("Content-Type", "audio/mpeg")
-        self.send_header("Accept-Ranges", "bytes")
-        if rng:
-            self.send_header("Content-Range", f"bytes {a}-{b}/{len(data)}")
-        self.send_header("Content-Length", str(len(part)))
-        self.send_header("Cache-Control", "no-store")
-        super().end_headers()
-        self.wfile.write(part)
+            return self.reply_json(d)
+        self.reply(404)
 
     def do_HEAD(self):
-        self.send_error(405)
+        self.reply(405)
 
     def do_POST(self):
-        return self._dream_vote()
-
-    def _dream_vote(self):
-        """POST /vote {"id", "v": 1 | -1 | 0, "comment"}: Ben's vote on a dream, in its grace."""
-        from ..dreaming.desk import vote
-        if self.path.split("?", 1)[0] != "/vote":
-            return self.send_error(404)
-        n = int(self.headers.get("Content-Length") or 0)
-        if not 0 < n <= 4096:
-            return self.send_error(413 if n else 400)
-        try:
-            d = json.loads(self.rfile.read(n))
-            row = vote(self.dreams, str(d["id"]), int(d["v"]), str(d.get("comment", "")))
-        except PermissionError:
-            return self.send_error(409)                     # already decided: it stands
-        except KeyError:
-            return self.send_error(404)
-        except (ValueError, TypeError):
-            return self.send_error(400)
-        self._reply(200, json.dumps(row).encode(), "application/json")
-
-    def log_message(self, fmt, *args):
-        pass
-
-    def handle(self):
-        try:
-            super().handle()
-        except (BrokenPipeError, ConnectionResetError):
-            pass                                        # the browser cancelled a clip (a skip or a seek): nothing lost
+        if not desk.answer(self, "POST", self.path.split("?", 1)[0], self.dreams):
+            self.reply(404)
 
 
 def serve(dreams: Path, host: str, port: int, root: Path | None = None, log: Path = LOG) -> ThreadingHTTPServer:

@@ -1,13 +1,13 @@
-# The clip page on the Pi (docs/plan-pi-nursery.md, block 7): http://raspberrypi.local:8770/ on the home network.
+# The Pi pages (sonic_bin/evo/pi_pages.py): the dream desk and the Nursery page, http://raspberrypi.local:8770/ on the home network.
 # A user service, like the nursery:
 #   systemctl --user enable --now ~/sonic-bin/deploy/sonic-clip-page.service
 
 [Unit]
-Description=sonic-bin private page: dreams to vote into founders (home network only)
+Description=sonic-bin Pi pages: the dream desk and the Nursery page (home network only)
 
 [Service]
 WorkingDirectory=%h/sonic-bin
-ExecStart=%h/sonic-bin/.venv/bin/python -m sonic_bin.evo.clip_server
+ExecStart=%h/sonic-bin/.venv/bin/python -m sonic_bin.evo.pi_pages
 Nice=10
 Restart=on-failure
 RestartSec=30

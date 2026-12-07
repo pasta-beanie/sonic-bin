@@ -1,4 +1,4 @@
-"""The Nursery page's family tree (clip_server: tree.json, node.json), read from a population's
+"""The Nursery page's family tree (pi_pages: tree.json, node.json), read from a population's
 records: who was born when, from whom, who is in the pool, and who the Mac is playing."""
 from __future__ import annotations
 

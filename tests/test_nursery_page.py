@@ -1,4 +1,4 @@
-"""The Nursery page on the Pi (evo/clip_server.py: /nursery, nursery.json, tree.json, node.json):
+"""The Nursery page on the Pi (evo/pi_pages.py: /nursery, nursery.json, tree.json, node.json):
 the nursery's log as it grows, its status line and its family tree, read only."""
 import json
 import shutil
@@ -11,9 +11,9 @@ from pathlib import Path
 from unittest import mock
 
 from sonic_bin.config import ROOT
-from sonic_bin.evo import clip_server as S
+from sonic_bin.evo import pi_pages as S
 from sonic_bin.evo import genome as G
-from sonic_bin.evo.clip_server import serve
+from sonic_bin.evo.pi_pages import serve
 from sonic_bin.evo.population import Population
 
 FOUNDER = ROOT / "evo" / "founders" / "moss.toml"

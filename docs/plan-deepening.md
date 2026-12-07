@@ -48,4 +48,4 @@ Bridge (candidate 5)
 3. (Done 7 Dec) Verdicts for every page (then the bridge, candidate 5).
 4. (Done 7 Dec) The Pi link.
 5. (Done 7 Dec) One founder route.
-6. The page plumbing.
+6. (Done 7 Dec) The page plumbing. The Pi's page program is now evo/pi_pages.py (was clip_server.py).

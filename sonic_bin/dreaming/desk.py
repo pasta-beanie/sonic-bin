@@ -1,7 +1,7 @@
 """The dream desk (7 Dec): the Pi's private page holds dreams, and Ben's vote decides each one.
 
 The Mac makes dreams and sends them (send_dreams below, `python -m sonic_bin.dreaming send-dreams`);
-the Pi's page (evo/clip_server.py, http://raspberrypi.local:8770/) plays them and takes a vote and an
+the Pi's page (evo/pi_pages.py, http://raspberrypi.local:8770/) plays them and takes a vote and an
 optional comment on each:
 
   +  it becomes a founder: written into the nursery's founders folder, which the breeder reads each
@@ -81,6 +81,43 @@ def vote(page: Path, did: str, v: int, comment: str = "") -> dict:
         row = {"v": int(v), "comment": " ".join(str(comment or "").split())[:500], "t": int(time.time() * 1000)}
         _write(page / "votes" / f"{did}.json", row)
     return row
+
+
+# --- its page (served among the Pi pages, evo/pi_pages.py) --------------------------------------
+PAGE_HTML = Path(__file__).resolve().parents[2] / "deploy" / "dream_page.html"
+MP3 = re.compile(r"/dreams/(d\d{8}_\d{2})\.mp3")
+
+
+def answer(h, method: str, path: str, page: Path) -> bool:
+    """The dream desk's web addresses, answered on h (a web/pages.PageHandler); False if not its own:
+      GET  /                   the page         GET  /dreams.json      listing()
+      GET  /dreams/<id>.mp3    one dream        POST /vote             {"id", "v": 1 | -1 | 0, "comment"}"""
+    from ..web.pages import LIMITS, Bad
+    if method == "GET":
+        if path in ("/", "/index.html"):
+            h.reply(200, PAGE_HTML.read_bytes(), "text/html; charset=utf-8")
+        elif path == "/dreams.json":
+            h.reply_json(listing(page))
+        elif m := MP3.fullmatch(path):
+            f = page / f"{m.group(1)}.mp3"
+            h.audio(f, "audio/mpeg") if f.exists() else h.reply(404)
+        else:
+            return False
+        return True
+    if method == "POST" and path == "/vote":
+        try:
+            d = h.read_json(LIMITS["dream desk vote"])
+            h.reply_json(vote(page, str(d["id"]), int(d["v"]), str(d.get("comment", ""))))
+        except Bad as b:
+            h.refuse(b)
+        except PermissionError:
+            h.refuse(Bad(409, "already decided: it stands"))
+        except KeyError:
+            h.refuse(Bad(404, "no such dream"))
+        except (ValueError, TypeError):
+            h.refuse(Bad(400, "a dream id and a vote of 1, -1 or 0"))
+        return True
+    return False
 
 
 def settle(page: Path, root: Path, grace_s: float = 60.0 * GRACE_MIN, now: float | None = None, find=None) -> list:

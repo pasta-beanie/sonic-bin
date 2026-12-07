@@ -14,10 +14,11 @@ import json
 import re
 import threading
 import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from .dream import DREAMS, ROOT
+from ..web.pages import LIMITS, Bad, PageHandler
 
 LISTENING = DREAMS / "listening"
 PORT = 8772
@@ -94,73 +95,33 @@ def reveal(folder: Path) -> list[dict]:
 def handler(folder: Path):
     page = (Path(__file__).with_name("vote_page.html")).read_text()
 
-    class H(BaseHTTPRequestHandler):
-        def log_message(self, *a):
-            pass
-
-        def handle(self):
-            try:
-                super().handle()
-            except (BrokenPipeError, ConnectionResetError):
-                pass                                        # the browser cancelled a clip (a skip or a seek): nothing lost
-
-        def _send(self, code: int, body: bytes, kind: str):
-            self.send_response(code)
-            self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-
-        def _json(self, obj, code: int = 200):
-            self._send(code, json.dumps(obj, ensure_ascii=False).encode(), "application/json")
-
+    class H(PageHandler):
         def do_GET(self):
             path = self.path.split("?")[0]
             if path == "/":
-                return self._send(200, page.replace("{{SET}}", folder.name).encode(), "text/html; charset=utf-8")
+                return self.reply(200, page.replace("{{SET}}", folder.name).encode(), "text/html; charset=utf-8")
             if path == "/clips":
-                return self._json(clips(folder))
+                return self.reply_json(clips(folder))
             if path == "/reveal":
                 try:
-                    return self._json(reveal(folder))
+                    return self.reply_json(reveal(folder))
                 except PermissionError as e:
-                    return self._json({"error": str(e)}, 403)
+                    return self.reply_json({"error": str(e)}, 403)
             m = re.fullmatch(r"/audio/(\d{2}\.wav)", path)
             if m and (folder / m.group(1)).exists():                  # only the set's own numbered files
-                data = (folder / m.group(1)).read_bytes()
-                rng = self.headers.get("Range")
-                if rng and (r := re.fullmatch(r"bytes=(\d*)-(\d*)", rng)):   # seeking needs ranges
-                    a = int(r.group(1) or 0)
-                    b = int(r.group(2)) if r.group(2) else len(data) - 1
-                    part = data[a:b + 1]
-                    self.send_response(206)
-                    self.send_header("Content-Type", "audio/wav")
-                    self.send_header("Accept-Ranges", "bytes")
-                    self.send_header("Content-Range", f"bytes {a}-{a + len(part) - 1}/{len(data)}")
-                    self.send_header("Content-Length", str(len(part)))
-                    self.end_headers()
-                    self.wfile.write(part)
-                    return
-                self.send_response(200)
-                self.send_header("Content-Type", "audio/wav")
-                self.send_header("Accept-Ranges", "bytes")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-                return
-            self._send(404, b"not here", "text/plain")
+                return self.audio(folder / m.group(1), "audio/wav")
+            self.reply(404, b"not here")
 
         def do_POST(self):
             if self.path != "/vote":
-                return self._send(404, b"not here", "text/plain")
+                return self.reply(404, b"not here")
             try:
-                n = int(self.headers.get("Content-Length", 0))
-                body = json.loads(self.rfile.read(min(n, 10000)) or b"{}")
-                row = save_vote(folder, str(body.get("clip", "")), body.get("vote"), body.get("comment"))
-                return self._json(row)
-            except (ValueError, json.JSONDecodeError) as e:
-                return self._json({"error": str(e)}, 400)
+                body = self.read_json(LIMITS["blind-set vote"])
+                return self.reply_json(save_vote(folder, str(body.get("clip", "")), body.get("vote"), body.get("comment")))
+            except Bad as e:
+                return self.refuse(e)
+            except (ValueError, AttributeError) as e:
+                return self.reply_json({"error": str(e)}, 400)
 
     return H
 
