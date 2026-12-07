@@ -27,7 +27,7 @@ from .mailbox import take_inbox
 
 DEFAULTS = {"population": 16, "min_fitness": 0.3, "interval_s": 2.0, "duty": 0.5, "max_disk_mb": 300.0,
             "crossover": 0.35, "tournament": 3, "seed": 1, "prelisten_s": 70.0, "quick_s": 10.0, "workers": 2,
-            "fresh_blood_every": 50, "adaptive_mutation": True}
+            "fresh_blood_every": 50, "adaptive_mutation": True, "curious_every": 0}
 FOSSIL_EVERY = 50   # births between moves of what's out of play to the fossil record (block 5b)
 VOTE_WORD = {1: "like", -1: "dislike"}
 FAST = {"workers": 3, "duty": 0.7, "interval_s": 1.0, "prelisten_s": 70.0, "quick_s": 10.0}
@@ -223,6 +223,60 @@ def make_fresh(pop: Population, rng, founders_dir):
     return child, [fid], [f"fresh blood from {fid}"] + notes
 
 
+def atlas_of(pop: Population):
+    """The map of everything this population has heard under today's rules (evo/ecology.py), built
+    once from its record and fossils; a cell's best is always an organism whose genome is on disk."""
+    from . import ecology
+    from .population import genome_path
+    return ecology.Atlas.of(ecology.births(pop.root), can=lambda gid: genome_path(pop.root, gid) is not None)
+
+
+def make_curious(pop: Population, rng, atlas):
+    """Curiosity (7 Dec, docs/ecology.md): a mutated copy of the best organism ever heard in a corner
+    of the map where nothing lives now, the rarely visited corners likelier (1 / births there). Only
+    corners whose best scored ecology.GOOD or more at its pre-listen, by Ears alone: no votes, no
+    predicted taste, and never an organism Ben kicked out or disliked at first hearing. The child is
+    pre-listened, accepted or rejected and culled like any offspring. Returns (child, parents, notes),
+    or None when the map has no such corner (the caller breeds as usual)."""
+    from . import ecology
+    lived = {ecology.place(pop.latest_prelisten(g).get("descriptors")) for g in pop.state["living"]}
+    cands = sorted((c, v) for c, v in atlas.good().items() if c not in lived)
+    if not cands:
+        return None
+    w = np.array([1.0 / v["visits"] for _, v in cands])
+    cell, v = cands[int(rng.choice(len(cands), p=w / w.sum()))]
+    pid = v["best"]
+    try:
+        g = pop.genome(pid)
+    except KeyError:
+        return None
+    if pid not in pop.lineage:
+        pop.revive(pid)                             # its entry back in play, so its line and generation are known
+    child, notes = mutate(g, rng, int(rng.choice(STEPS["middle"])))
+    child["id"] = pop.next_id()
+    child["generation"] = 1 + pop.lineage.get(pid, {}).get("generation", 0)
+    child["parents"] = [pid]
+    child, _ = G.validate(child)
+    return child, [pid], [f"curious: from {pid}, the best of a corner nothing lives in now "
+                          f"({ecology.cell_name(cell)}; {v['visits']} births there so far)"] + notes
+
+
+def make_next(pop: Population, rng, c: dict, atlas=None):
+    """The next offspring to pre-listen: fresh blood every fresh_blood_every, a curious one every
+    curious_every (0 = never, the default: breeding is then exactly as before), else a child of the
+    living. Returns (child, parents, notes) or None."""
+    n = pop.state["counter"] + 1
+    every = int(c.get("fresh_blood_every") or 0)
+    if every > 0 and n % every == 0:
+        return make_fresh(pop, rng, pop.root / "founders")
+    curious = int(c.get("curious_every") or 0)
+    if curious > 0 and atlas is not None and n % curious == 0:
+        made = make_curious(pop, rng, atlas)
+        if made:
+            return made
+    return make_child(pop, rng, c)
+
+
 def least_heard_field(pop: Population, rng) -> str | None:
     """The field recording (dsp/field.py: every one on this machine) the fewest living organisms
     play, one of the tied at random; None when there are none. Fresh blood carries it, so all of
@@ -374,6 +428,7 @@ def main(inq, outq, cfg: dict, root=None):
     relisten_stale(pop, put, c["prelisten_s"], world, pool, c["duty"])
     reseed_niches(pop, pop.root / "founders", put, c["prelisten_s"], world)
     pop.fossilise()                                 # block 5b: what's out of play leaves the record
+    atlas = atlas_of(pop) if int(c.get("curious_every") or 0) > 0 else None   # curiosity's map (off: none)
     pending = {}
     next_t = time.time()
     paused_disk = False
@@ -405,6 +460,11 @@ def main(inq, outq, cfg: dict, root=None):
                     F = fut.result()
                     res = accept_child(pop, child, parents, notes, F, c, _protected(pop))
                     put(("born",) + res)
+                    if atlas is not None:
+                        from .ecology import birth
+                        b = birth(res[0], pop.lineage.get(res[0], {}))
+                        if b:
+                            atlas.add(b)
                     if pop.state["births"] % FOSSIL_EVERY == 0:
                         pop.fossilise()
                 except Exception as ex:                       # never let one child stop breeding
@@ -418,9 +478,7 @@ def main(inq, outq, cfg: dict, root=None):
                     next_t = now + 60
                 else:
                     paused_disk = False
-                    every = int(c.get("fresh_blood_every") or 0)
-                    fresh = every > 0 and (pop.state["counter"] + 1) % every == 0
-                    made = make_fresh(pop, rng, pop.root / "founders") if fresh else make_child(pop, rng, c)
+                    made = make_next(pop, rng, c, atlas)
                     if made:
                         fut = pool.submit(evaluate_staged, made[0], c.get("quick_s", 8.0), c["prelisten_s"],
                                           c["min_fitness"], c["duty"], world)
