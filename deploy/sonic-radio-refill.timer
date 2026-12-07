@@ -1,7 +1,7 @@
 # Every 40 minutes, one four at a time (7 Dec: two in a row took the Pi to 78.5 °C, near the nursery's 80 °C pause).
 
 [Unit]
-Description=refill the sonic-bin radio every 2 hours
+Description=refill the sonic-bin radio every 40 minutes
 
 [Timer]
 OnBootSec=70min
