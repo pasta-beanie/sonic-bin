@@ -246,11 +246,18 @@ def lineage(seconds: float = 90.0) -> None:
     scratch.mkdir(parents=True, exist_ok=True)
     kids = []
     rng = np.random.default_rng(2026_12_07)
-    for i in range(3):
+    from sonic_bin.evo.sources import SCHEMA as SRC
+    seed = 0
+    while len(kids) < 3:                            # one ordinary step each: at least half the breeder's typical
+        seed += 1                                   # step (STEP x range), a different gene each
         c = copy.deepcopy(parent)
-        notes = [mutate_source(c, rng, family_change=0.0), mutate_source(c, rng, family_change=0.0)]
-        c, rep = G.validate({**c, "id": f"x_child{i + 1}", "parents": ["x_parent"], "generation": 1})
-        kids.append((c, notes + rep))
+        note = mutate_source(c, np.random.default_rng(seed), family_change=0.0)
+        gene = note.split()[0].split(".")[1]
+        lo, hi = SRC["resonator"][gene]
+        if abs(c["source"][gene] - parent["source"][gene]) < 0.06 * (hi - lo) or any(gene in k[1][0] for k in kids):
+            continue
+        c, rep = G.validate({**c, "id": f"x_child{len(kids) + 1}", "parents": ["x_parent"], "generation": 1})
+        kids.append((c, [note, f"(mutation seed {seed})"] + rep))
     far = copy.deepcopy(parent)
     notes = [mutate_source(far, np.random.default_rng(5), family_change=1.0)]
     far, more = mutate({**far, "id": "x_far"}, np.random.default_rng(11), n_ops=4)
@@ -263,18 +270,25 @@ def lineage(seconds: float = 90.0) -> None:
         assert back == G.validate(gg)[0], f"{gg['id']} changed on save and reload"
         loaded[gg["id"]] = back
     s = Session("4_lineage")
-    for gid in ["x_parent"] + [k[0]["id"] for k in kids]:
-        gm = {**g, gid: loaded[gid]}
-        x, sr, grp, times = render({**LINEUP_A, "pad": gid}, gm, seconds, INDEPENDENT)
-        why = next((n for k, n in kids if k["id"] == gid), [])
-        s.add(gid, x, sr, {"ears": ears(x, sr, 20.0), "health": health(x, times, sr), "source": describe(loaded[gid]),
-                           "source_distance_from_parent": round(distance(loaded["x_parent"], loaded[gid]), 3),
-                           "pad_distance_from_parent": round(G.part_distance(loaded["x_parent"], loaded[gid], "pad"), 3),
-                           "changes": why})
+    solo_world = {"gains_db": {"pad": 0.0}, "stretch": ({**WASH, "level": 0.0},), "enter": {"pad": 0}}
+    ids = ["x_parent"] + [k[0]["id"] for k in kids]
+    for how, world, solo, secs in (("solo", solo_world, {"pad"}, 40.0), ("shared", SHARED, None, seconds)):
+        for gid in ids:
+            gm = {**g, gid: loaded[gid]}
+            x, sr, grp, times = render({**LINEUP_A, "pad": gid}, gm, secs, world, solo=solo)
+            why = next((n for k, n in kids if k["id"] == gid), [])
+            s.add(f"{how}__{gid}", x, sr, {"ears": ears(x, sr, 8.0 if solo else 20.0), "health": health(x, times, sr),
+                                           "source": describe(loaded[gid]),
+                                           "source_distance_from_parent": round(distance(loaded["x_parent"], loaded[gid]), 3),
+                                           "pad_distance_from_parent": round(G.part_distance(loaded["x_parent"], loaded[gid], "pad"), 3),
+                                           "changes": why})
     s.finish("A resonator pad and its descendants",
-             "Lineup A, seed 17, 90 s, condition 3 (the pad heard). Every genome was saved to genomes/ here and read back "
-             "before rendering (save and reload agree). Children 1-3: two small steps of the source's own genes each (as the "
-             "breeder's op_source). x_far: a family change and four more changes of any kind (operators.mutate).")
+             "Lineup A, seed 17. Set 1: the pad alone (40 s, the wash off). Set 2: the whole mix in condition 2 (the "
+             "world's wash stretched from the pad's voice, 90 s). Every genome was saved to genomes/ here and read back "
+             "before rendering (save and reload agree). Children 1-3: one ordinary step of one of the source's own genes "
+             "each (the breeder's op_source; steps under half its typical size skipped, seeds noted). x_far: a family "
+             "change and four more changes of any kind (operators.mutate).",
+             groups=[[f"solo__{i}" for i in ids], [f"shared__{i}" for i in ids]])
 
 
 def couple(seconds: float = 300.0) -> None:
