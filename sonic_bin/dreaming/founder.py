@@ -142,6 +142,9 @@ def from_set(set_folder: Path, folder: Path = FOUNDERS, host_id: str | None = No
         else:
             g = build(d, Path(c["folder"]).name, find)
             g["id"] = fid
+        comment = votes[c["clip"]].get("comment", "")
+        if comment:                                   # Ben's words go with it (as on the Pi's dream page)
+            g["about"] = (g.get("about", "") + f" Ben: {comment}")[:400]
         out.append(write(g, folder))
     return out
 

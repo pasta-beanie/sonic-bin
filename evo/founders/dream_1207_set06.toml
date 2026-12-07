@@ -1,0 +1,75 @@
+id = "dream_1207_set06"
+kind = "ambient"
+about = "dream-born synth (0.9 deep) over a01089: Ears heard: A quiet, bright, mixed tone and noise texture: dense (34.1 onsets/s) and loosely periodic, repeati Ben: very cool, sounds like a giant stomping in the earth"
+family = "dream"
+seed = 834682260
+
+[tuning]
+root_hz = 36.7
+mode = "aeolian"
+
+[drone]
+level = 0.083506
+fifth = 0.5
+octave = 1
+warmth = 0.2
+drift_cents = 8.579822
+drift_s = 90.0
+attack_s = 13.274121
+
+[pad]
+level = 0.288622
+wave = "saw"
+bright = 0.295568
+detune_cents = 21.014012
+copies = 4
+attack_s = 10.756378
+release_s = 16.0
+lfo_s = 106.404867
+lfo_depth = 0.765717
+width = 0.702639
+voicing = "open"
+octave = 0
+colour = "sus4"
+
+[texture]
+level = 0.0
+grain_ms = 200.0
+density_hz = 16.0
+scan_jitter = 0.4
+reverse = false
+shimmer = 0.0
+pitch_ratios = [1.0, 1.0, 1.0, 1.0]
+cloud_s = 12.0
+gap = 1.2
+octave = 0
+field = ""
+field_level = 0.1
+field_band = [80.0, 894.2]
+
+[accents]
+level = 0.086591
+timbre = "swell"
+per_min = 0.502871
+decay_s = 4.0
+octave = 3
+delay_send = 0.486313
+reverb_send = 1.0
+
+[space]
+reverb_s = 12.0
+delay_l_ms = 550.0
+delay_r_ms = 747.49047
+feedback = 0.5
+delay_to_reverb = 0.558017
+reverb_hpf_hz = 180.0
+wet = 0.709043
+
+[weather]
+swell_s = [260.0, 480.0]
+depth = 0.8
+chord_s = [53.692, 74.316]
+
+[synth]
+level = 0.3
+spec = {kind = "synth", seed = 82005, seconds = 16.0, mechanism = "deep", voices = [{source = {type = "impulse", hardness_ms = 7.238}, body = [{type = "modes", hz = 75.0, ratios = "bell", count = 8, decay_s = 4.415, tilt = 1.231}], time = {type = "punctuate", count = 2, dur = 0.06, gap_s = 4.0}, vel = 0.2}], space = {t60 = 0.0}}
