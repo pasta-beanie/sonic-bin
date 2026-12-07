@@ -31,18 +31,33 @@ def drone_tonic(g: dict) -> float:
     return float(g["tuning"]["root_hz"]) * 2.0 ** g["drone"]["octave"]
 
 
-def stretch_args(s, i: int, drone_genome: dict, sr: int, seed: int) -> tuple:
-    """dsp/paulstretch.py bed()'s arguments for one of a world's washes (styles/base.Wash) on this drone."""
+def pad_voice(pad_genome: dict | None) -> dict:
+    """The voice a wash with voice "pad" is stretched from: the pad organism's own (its wave, brightness,
+    detune and copies, and its sound source's genes, evo/sources.py). Hashable values only."""
+    if not pad_genome:
+        return dict(STRETCH_VOICE)
+    d = pad_genome["pad"]
+    v = {"wave": d["wave"], "bright": round(float(d["bright"]), 3), "detune_cents": round(float(d["detune_cents"]), 2)}
+    src = pad_genome.get("source")
+    if src and src.get("family") in ("fm", "resonator"):
+        v.update({k: (round(float(x), 4) if not isinstance(x, str) else x) for k, x in src.items()})
+    return v
+
+
+def stretch_args(s, i: int, drone_genome: dict, sr: int, seed: int, pad_genome: dict | None = None) -> tuple:
+    """dsp/paulstretch.py bed()'s arguments for one of a world's washes (styles/base.Wash) on this drone
+    (and, for a wash with voice "pad", this pad)."""
+    voice = pad_voice(pad_genome) if getattr(s, "voice", "world") == "pad" else dict(STRETCH_VOICE)
     return (s.source, drone_tonic(drone_genome) * 2.0 ** s.octave, int(sr), s.factor, s.window_s, int(seed) + 13 + i,
-            {**STRETCH_VOICE, "copies": s.copies}, s.spread)
+            {**voice, "copies": s.copies}, s.spread)
 
 
-def prepare(styles: dict, drone_genome: dict, sr: int, seed: int) -> None:
-    """Builds every world's washes for this drone now (the main thread)."""
+def prepare(styles: dict, drone_genome: dict, sr: int, seed: int, pad_genome: dict | None = None) -> None:
+    """Builds every world's washes for this drone (and pad) now (the main thread)."""
     from ..dsp.paulstretch import bed
     for st in styles.values():
         for i, s in enumerate(st.stretch or ()):
-            bed(*stretch_args(s, i, drone_genome, sr, seed))
+            bed(*stretch_args(s, i, drone_genome, sr, seed, pad_genome))
 
 
 class WorldBeds:
@@ -55,8 +70,8 @@ class WorldBeds:
         self._wanted = None                      # what the world wants: (style, drone genome, wait)
         self._building = False
 
-    def apply(self, style, drone_genome: dict, texture_genome: dict, wait) -> None:
-        self._wanted = (style, drone_genome, wait)
+    def apply(self, style, drone_genome: dict, texture_genome: dict, wait, pad_genome: dict | None = None) -> None:
+        self._wanted = (style, drone_genome, wait, pad_genome)
         self._bed(style, texture_genome)
         self._washes()
 
@@ -88,13 +103,15 @@ class WorldBeds:
     def _washes(self) -> None:
         """The world's washes on the drone's root. One not built yet (another sample rate) is built in
         the background and comes in once it's ready; the ones playing play on until then."""
-        style, drone_genome, wait = self._wanted
+        style, drone_genome, wait, pad_genome = self._wanted
         p, specs = self.p, tuple(style.stretch or ())
-        want = (specs, round(drone_tonic(drone_genome), 2)) if specs else None
+        by_pad = any(getattr(s, "voice", "world") == "pad" for s in specs)
+        want = (specs, round(drone_tonic(drone_genome), 2),
+                tuple(sorted(pad_voice(pad_genome).items())) if by_pad else None) if specs else None
         if want == self.wash_spec:
             return
         from ..dsp.paulstretch import bed, ready
-        args = [stretch_args(s, i, drone_genome, p.sr, self.seed) for i, s in enumerate(specs)]
+        args = [stretch_args(s, i, drone_genome, p.sr, self.seed, pad_genome) for i, s in enumerate(specs)]
         bufs = [ready(*a) for a in args]
         if any(b is None for b in bufs):
             if not self._building:

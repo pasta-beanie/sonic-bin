@@ -109,6 +109,23 @@ class Wash:
     spread: float = 1.0
     drift: float = 0.0
     with_: str = "drone"
+    voice: str = "world"        # "world": the fixed voice (beds.STRETCH_VOICE); "pad": stretched from the pad
+                                # organism's own voice, its family included (7 Dec: the pad shapes the wash)
+
+
+@dataclass(frozen=True)
+class Couple:
+    """One organism making room for another (7 Dec day session): as the drone gets louder (its own
+    layer, before the room, read every bar), the texture's clouds thin, by at most `amount` (0: off,
+    exactly as before), never under `floor` of their bred density. lo_db/hi_db: the drone's usual
+    quiet and loud (K-weighted energy per bar, dB), mapped to 0..1; attack_s/release_s: how fast the
+    response follows it up and lets go."""
+    amount: float = 0.0
+    floor: float = 0.5
+    lo_db: float = -45.0
+    hi_db: float = -30.0
+    attack_s: float = 6.0
+    release_s: float = 16.0
 
 
 @dataclass(frozen=True)
@@ -225,6 +242,7 @@ class Style:
     enter: dict = field(default_factory=dict)
     fade_bars: int = 3
     hidden: bool = False
+    couple: Couple | None = None            # the drone makes room in the texture (7 Dec; None: off)
     loudness: float = -15.0                 # LUFS a finished render of this world is mastered to (GLOSSARY:
                                             # world loudness); a fixed number: a new reference never moves it
 
@@ -235,6 +253,7 @@ class Style:
         put("throb", _record(Throb, self.throb, n, "throb"))
         put("ceiling", _record(Ceiling, self.ceiling, n, "ceiling") or Ceiling())
         put("stretch", tuple(_record(Wash, s, n, "stretch") for s in (self.stretch or ())))
+        put("couple", _record(Couple, self.couple, n, "couple"))
         _freeze(self)
 
     def for_part(self, role: str, extra_db: float = 0.0) -> PartWorld:
@@ -269,5 +288,5 @@ class Style:
 
 
 _WEATHER = {f.name for f in fields(Weather)}
-_SET = {"mode", "bright", "bed", "stretch", "bell", "ceiling", "throb", "fade_bars", "about", "loudness"} | _WEATHER | {
+_SET = {"mode", "bright", "bed", "stretch", "bell", "ceiling", "throb", "fade_bars", "about", "loudness", "couple"} | _WEATHER | {
     "weather", "space", "gains_db", "enter"}

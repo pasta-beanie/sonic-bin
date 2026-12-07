@@ -171,7 +171,7 @@ class Group:
                               life=float(self.rng.uniform(*FIRST_LIFE))) for r in ROLES}   # the opening four leave early, apart
         d = self.seats["drone"].node
         d.genome = with_root(d.genome, on_grid(float(d.genome["tuning"]["root_hz"])))
-        prepare_washes(spec.styles, d.genome, p.sr, spec.seed)     # its washes on that root, now
+        prepare_washes(spec.styles, d.genome, p.sr, spec.seed, self.seats["pad"].node.genome)   # its washes, now
         self.sc = Soundscape(self._tuning(), self.style.weather.genome(), spec.seed)
         self.rate = float(spec.rate)
         self.breeder = False
@@ -182,6 +182,8 @@ class Group:
         self.beds = WorldBeds(p, spec.seed, XFADE_S)        # the world's field bed and washes
         self.started = False
         self.view: dict = {}
+        self.couple = {"strength": 0.0, "scale": 1.0}   # the drone making room in the texture (Couple)
+        self.couple_log: list = []                       # (t, drone dB, wanted 0-1, smoothed, density scale)
 
     def _in(self) -> list:
         """The parts playing now, as (part, seat)."""
@@ -207,7 +209,8 @@ class Group:
 
         def wait(r):                                # samples until r comes in (0 once it plays)
             return 0 if self.seats[r].playing else self.enter(r) * STEPS_PER_BAR * p.sr * 60.0 / BPM
-        self.beds.apply(self.style, self.seats["drone"].node.genome, self.seats["texture"].node.genome, wait)
+        self.beds.apply(self.style, self.seats["drone"].node.genome, self.seats["texture"].node.genome, wait,
+                        self.seats["pad"].node.genome)
 
     def _xfade(self) -> float:
         return min(12.0, max(4.0, self.seats["pad"].node.genome["pad"]["attack_s"]))
@@ -261,8 +264,39 @@ class Group:
         p._engine.events.emit((p.now, "nodestep", slots))
 
     # --- once a bar (4 s) ---------------------------------------------------------------
+    def _couple(self) -> None:
+        """Every bar: the drone's loudness over the bar just played (its own layer, before the room),
+        mapped to 0..1 by the world's Couple, smoothed (faster up than down, by elapsed time), thins the
+        texture's clouds: density x max(floor, 1 - amount x strength), from the bred density each time.
+        amount 0 (or no Couple): nothing is read and the texture is exactly as before."""
+        c = self.style.couple
+        tex = self.seats["texture"].node.part
+        if c is None or c.amount <= 0.0:
+            tex.density_scale = 1.0
+            return
+        p = self.p
+        e = p.layer_energy() if hasattr(p, "layer_energy") else None
+        n = STEPS_PER_BAR * p.sr * 60.0 / BPM
+        dt = n / p.sr
+        if e is None or not self.seats["drone"].playing:
+            want, dbv = 0.0, None                       # no reading yet, or the drone not in: no pressure
+        else:
+            idx = [self.slot_index[name] for name in SLOTS["drone"]]
+            power = sum(float(e[i]) for i in idx) / max(1.0, n)
+            dbv = 10 * math.log10(max(1e-12, power))
+            want = min(1.0, max(0.0, (dbv - c.lo_db) / max(1e-6, c.hi_db - c.lo_db)))
+        cur = self.couple["strength"]
+        tau = c.attack_s if want > cur else c.release_s
+        cur += (want - cur) * (1.0 - math.exp(-dt / max(1e-3, tau)))
+        scale = max(c.floor, 1.0 - c.amount * cur)
+        tex.density_scale = scale
+        self.couple = {"strength": round(cur, 4), "scale": round(scale, 4)}
+        self.couple_log = (self.couple_log + [(round(p.now / p.sr, 2), None if dbv is None else round(dbv, 2),
+                                               round(want, 3), round(cur, 3), round(scale, 3))])[-2000:]
+
     def bar(self) -> None:
         p = self.p
+        self._couple()
         self._build(p.bar)
         if p.bar > 0 and self.pending is not None:
             self._load_combo(self.pending)
@@ -289,11 +323,21 @@ class Group:
         if world_db > SILENT_DB and (float(own.get("level", 1.0)) > 0.0 or own_field):
             return None
         instead = []
-        if r == "pad" and any(w.with_ == "pad" for w in self.style.stretch or ()):
+        if r == "pad" and self._wash_by_pad():
+            instead.append("the world's wash on the drone's note, stretched from this pad's voice (its colour, not its chords)")
+        elif r == "pad" and any(w.with_ == "pad" for w in self.style.stretch or ()):
             instead.append("the world's wash on the drone's note")
         if r == "texture" and self.style.bed is not None and not own_field:
             instead.append(f"the world's {self.style.bed.name} recording")
         return " and ".join(instead) or "nothing"
+
+    def influence(self, r: str) -> str:
+        """How part r's organism reaches what is heard: "direct" (its own sound plays), "indirect" (it
+        makes no sound of its own but shapes one that does: the pad colouring the world's wash) or
+        "none". Only "direct" earns votes (silent() refuses the others)."""
+        if self.silent(r) is None:
+            return "direct"
+        return "indirect" if r == "pad" and self._wash_by_pad() else "none"
 
     def level(self, r: str) -> float:
         """The node's level now (its world gain x the weather), 1 = as bred; 0 while it waits to come in."""
@@ -373,8 +417,12 @@ class Group:
                     s.node.part.chord(p, self.sc, XFADE_S)
         else:
             node.part.begin(p, self.sc, XFADE_S)
-        if r in ("texture", "drone"):
+        if r in ("texture", "drone") or (r == "pad" and self._wash_by_pad()):
             self._beds()
+
+    def _wash_by_pad(self) -> bool:
+        """A world wash here is stretched from the pad's own voice (styles/base.Wash voice "pad")."""
+        return any(getattr(w, "voice", "world") == "pad" for w in self.style.stretch or ())
 
     def key_move(self, node) -> None:
         """A drone newcomer plays in the key nearest its own that is related to the current one. Done
@@ -422,6 +470,8 @@ class Group:
         if r == "drone":
             self.key_move(node)
             prepare_washes(self.spec.styles, node.genome, self.p.sr, self.spec.seed)
+        elif r == "pad" and self._wash_by_pad():    # the wash stretched from its voice, built now (main thread)
+            prepare_washes(self.spec.styles, self.seats["drone"].node.genome, self.p.sr, self.spec.seed, node.genome)
         elif r == "texture":                        # its bed's filter, designed now and not at the bar line
             node.part.world = self.style.for_part(r, self.spec.gains_db.get(r, 0.0))
             node.part.prepare(self.p.sr)
@@ -477,10 +527,10 @@ class Group:
                           "busy": round(s.node.part.busy(), 3),
                           "age": s.age, "life": round(self.lifespan(r)),
                           "gen": s.info.get("generation"), "parents": s.info.get("parents", []),
-                          "ready": s.offer is not None, "silent": self.silent(r)}
+                          "ready": s.offer is not None, "silent": self.silent(r), "influence": self.influence(r)}
                       for r, s in self.seats.items()},
             "swell": round(sum((self.sc.swell(t, r) + 1) / 2 for r in ROLES) / 4, 3),
-            "motion": dict(self.motion),
+            "motion": dict(self.motion), "couple": dict(self.couple),
             "rate": round(self.rate, 3), "life_range": list(LIFE_BARS), "breeder": self.breeder,
             "breeder_note": self.breeder_note, "breeder_warn": self.breeder_warn,
             "style": self.style_name,

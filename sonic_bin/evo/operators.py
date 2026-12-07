@@ -104,6 +104,9 @@ def op_seed(g, rng):
     return "a new seed"
 
 
+# the pad's sound source mutates only in a genome that already carries one (7 Dec): the population as
+# bred today (no [source]) keeps the operators and random draws it always had
+SOURCE_WEIGHT = 0.15
 OPERATORS = [(op_nudge, 0.62), (op_choice, 0.16), (op_root, 0.06), (op_ratios, 0.04), (op_pair, 0.08), (op_seed, 0.04)]
 
 
@@ -111,7 +114,8 @@ def mutate(parent: dict, rng, n_ops: int | None = None) -> tuple[dict, list[str]
     """A changed copy of parent and what changed. n_ops: how many changes (default 1-3)."""
     g = copy.deepcopy(validate(parent)[0])
     n = int(n_ops) if n_ops else int(rng.choice([1, 1, 2, 2, 3]))
-    ops, w = zip(*OPERATORS)
+    table = OPERATORS + [(op_source, SOURCE_WEIGHT)] if (SOURCE_WEIGHT and "source" in g) else OPERATORS
+    ops, w = zip(*table)
     w = np.array(w) / sum(w)
     notes = []
     for _ in range(max(1, n)):
@@ -121,6 +125,12 @@ def mutate(parent: dict, rng, n_ops: int | None = None) -> tuple[dict, list[str]
             notes.append(note)
     g, rep = validate(g)
     return g, notes + [f"repaired: {r}" for r in rep]
+
+
+def op_source(g, rng):
+    """The pad's sound source (evo/sources.py): a family's own number, now and then the family."""
+    from .sources import mutate_source
+    return mutate_source(g, rng)
 
 
 def crossover(a: dict, b: dict, rng) -> tuple[dict, list[str]]:
@@ -133,6 +143,10 @@ def crossover(a: dict, b: dict, rng) -> tuple[dict, list[str]]:
     for sec, from_b in zip(SECTIONS, take):
         if from_b:
             g[sec] = copy.deepcopy(b[sec])
+            if sec == "pad":                        # the pad's sound source travels with it (7 Dec)
+                g.pop("source", None)
+                if "source" in b:
+                    g["source"] = copy.deepcopy(b["source"])
     g["seed"] = int(rng.integers(1, 2 ** 31 - 1))
     g, rep = validate(g)
     got = [s for s, t in zip(SECTIONS, take) if t]

@@ -31,6 +31,7 @@ from ..dsp.field import FieldBed
 from ..dsp.field import load as load_field
 from ..dsp.field import noise as field_noise
 from ..dsp.pad import Bell, Pad, Pluck, Wash
+from ..dsp.sources import FMTone, ResonatorTone
 
 PIECES_DIR = Path(__file__).resolve().parent.parent / "pieces"
 _load_counter = itertools.count()
@@ -308,6 +309,22 @@ class Context:
         a = self._inst.level_for(hz, float(amp))
         v = Wash(start, L, gl, gr, float(hz), self.sr, a, wave, self.ms(attack_ms), detune_cents, copies, bright,
                  lfo_s, lfo_depth, width, self._rng(hz, start), level)
+        self._add(v, amp)
+        self._engine.events.emit((v.start, "freq", L.index, float(hz)))
+        return v
+
+    def source_tone(self, layer, family, hz, params, amp=0.3, pan=0.0, attack_ms=6000.0, bright=0.4, width=0.7,
+                    delay=0, level=1.0):
+        """A held pad tone in one of the new sound sources (dsp/sources.py: "fm" or "resonator", 7 Dec),
+        played like wash(). params: that family's genes (evo/sources.py). Returns the voice."""
+        L = self._inst.layer(layer)
+        gl, gr = pan_gains(pan)
+        start = self.now + int(delay)
+        a = self._inst.level_for(hz, float(amp))
+        k = {x: v for x, v in params.items() if x != "family"}
+        cls = FMTone if family == "fm" else ResonatorTone
+        v = cls(start, L, gl, gr, float(hz), self.sr, a, attack=self.ms(attack_ms), width=width, bright=bright,
+                rng=self._rng(hz, start), level=level, **k)
         self._add(v, amp)
         self._engine.events.emit((v.start, "freq", L.index, float(hz)))
         return v

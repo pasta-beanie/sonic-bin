@@ -256,6 +256,12 @@ class PadPart(Part):
         lv = self.level(p, sc)
         amp = d["level"] / math.sqrt(max(1, n))
         bright = self.bright(p, sc)
+        src = self.genome.get("source")             # the pad's sound source (7 Dec, evo/sources.py): none = the wash
+        if src and src.get("family") in ("fm", "resonator"):
+            return [p.source_tone(self.layers[0], src["family"], f, src, amp=amp,
+                                  pan=(i / max(1, n - 1) - 0.5) * 0.6 * d["width"] if n > 1 else 0.0,
+                                  attack_ms=fade_s * 1000.0, bright=bright, width=d["width"], level=lv)
+                    for i, f in enumerate(hz)]
         return [p.wash(self.layers[0], f, amp=amp, pan=(i / max(1, n - 1) - 0.5) * 0.6 * d["width"] if n > 1 else 0.0,
                        attack_ms=fade_s * 1000.0, wave=d["wave"], detune_cents=d["detune_cents"], copies=d["copies"],
                        bright=bright, lfo_s=d["lfo_s"], lfo_depth=d["lfo_depth"], width=d["width"], level=lv)
@@ -308,6 +314,7 @@ class TexturePart(Part):
             load(self.g["field"])                   # decoded and cached now, while the piece is built
         self.cloud_at = -1e9
         self.n = 0
+        self.density_scale = 1.0                    # another part making room (nodes/group.py Group._couple): x this
 
     def field_band(self) -> tuple[float, float]:
         """The field bed's band, under the world's ceiling."""
@@ -346,7 +353,7 @@ class TexturePart(Part):
         shimmer = d["shimmer"] if c.shimmer is None else min(d["shimmer"], c.shimmer)
         grain_ms = d["grain_ms"] if c.grain_ms is None else max(d["grain_ms"], c.grain_ms)   # short grains sound out of tune
         p.granular(self.layers[0], hz, ms=d["cloud_s"] * 1000.0, amp=d["level"] * CALIBRATE["texture"] * self.level(p, sc),
-                   pan=float(sc.rng.uniform(-0.3, 0.3)), grain_ms=grain_ms, density_hz=d["density_hz"],
+                   pan=float(sc.rng.uniform(-0.3, 0.3)), grain_ms=grain_ms, density_hz=d["density_hz"] * self.density_scale,
                    scan_jitter=d["scan_jitter"], reverse=d["reverse"], shimmer=shimmer,
                    pitch_ratios=tuple(d["pitch_ratios"]))
 

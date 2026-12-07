@@ -208,10 +208,20 @@ def validate(genome: dict) -> tuple[dict, list[str]]:
         for name, spec in genes.items():
             out[name] = _gene(spec, got.get(name, DEFAULTS[sec][name]), f"{sec}.{name}", rep)
         g[sec] = out
+    if "source" in g:                    # the pad's sound source (7 Dec, evo/sources.py): absent = the original wash
+        from .sources import SourceError, validate_source
+        try:
+            src = validate_source(g["source"], rep)
+        except SourceError as e:
+            raise GenomeError(str(e)) from None
+        if src is None:
+            g.pop("source")
+        else:
+            g["source"] = src
     if sum(g[c]["level"] for c in COMPONENTS) + g["texture"]["field_level"] <= 0.02:
         raise GenomeError("silent: every component's level is 0")
     for k in list(g):
-        if k not in SCHEMA and k not in ("id", "kind", "seed", "generation", "parents", "about", "family"):
+        if k not in SCHEMA and k not in ("id", "kind", "seed", "generation", "parents", "about", "family", "source"):
             g.pop(k)
             rep.append(f"dropped unknown {k}")
     return g, rep

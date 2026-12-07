@@ -89,6 +89,17 @@ def source(kind: str, hz: float, sr: int, seconds: float, rng: np.random.Generat
         x[d:] += 0.7 * _voice(Bell(0, n - d, None, 1, 1, 0, 0, 2 * hz * chord[1][0], sr, 1.0, rng=rng), n - d)
         return x
     x = np.zeros(n)
+    fam = pad.get("family")
+    if fam in ("fm", "resonator"):                  # the pad's own sound source (7 Dec, dsp/sources.py)
+        from .sources import FMTone, ResonatorTone, mono
+        k = {a: v for a, v in pad.items() if a in (("ratio", "index", "drift_s", "bloom", "bloom_s") if fam == "fm"
+                                                    else ("ring_s", "spacing", "colour", "air"))}
+        cls = FMTone if fam == "fm" else ResonatorTone
+        for f, a in chord:
+            v = cls(0, None, 1.0, 1.0, f * hz, sr, 1.0, attack=int(0.3 * sr), width=0.0,
+                    bright=float(pad.get("bright", 0.4)), rng=rng, **k)
+            x += a * mono(v, n)
+        return x
     for f, a in chord:
         x += a * _voice(Pad(0, n, None, 1, 1, 0, 0, f * hz, sr, 1.0, pad.get("wave", "saw"), int(0.3 * sr),
                             int(0.3 * sr), float(pad.get("detune_cents", 8.0)), int(pad.get("copies", 3)),
