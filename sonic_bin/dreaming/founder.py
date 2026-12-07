@@ -95,14 +95,42 @@ def make(run: dict, run_name: str, folder: Path = FOUNDERS, find=None) -> list[P
 SYNTH_LEVEL = 0.3              # a synth dream's bed in its host (evo/synth_gene.py): heard, not on top
 
 
-def best_host() -> str:
-    """The id of the fittest living organism in the home population (the Mac's pulled copy of the Pi's)."""
+def best_host(root=None) -> str:
+    """The id of the fittest living organism of a population (default: the home population, the
+    Mac's pulled copy of the Pi's; on the Pi, the nursery's own) whose genome is on disk: a newborn
+    listed as living whose file hasn't arrived yet is passed over."""
     from ..evo.population import Population
     from ..evo.view import home
-    pop = Population(home())
-    if not pop.state["living"]:
-        raise SystemExit(f"no living organism in {home()} to host a synth dream")
-    return max(pop.state["living"], key=pop.fitness)
+    root = Path(root or home())
+    pop = Population(root)
+    living = [g for g in pop.state["living"] if (root / "genomes" / f"{g}.toml").exists()]
+    if not living:
+        raise RuntimeError(f"no living organism in {root} to host a synth dream")
+    return max(living, key=pop.fitness)
+
+
+def founder_for(dream: dict, fid: str, comment: str = "", root=None, find=None, host_id: str | None = None) -> dict:
+    """The founder a dream Ben voted + becomes (the one route, for the Mac's blind sets and the Pi's
+    dream desk): a synth dream rides on a host organism (host_id, default the fittest living one of
+    root, best_host), a donor dream is built from its donors (build). Ben's comment goes into its
+    about. root: the population the host and donors come from (default the home population);
+    find(id) -> genome, default: looked for in root first, then the rest of evo/."""
+    from ..evo.view import find_genome, home
+    root = Path(root or home())
+    if find is None:
+        def find(gid):
+            try:
+                return find_genome(gid, roots=[root])
+            except FileNotFoundError:
+                return find_genome(gid)
+    if (dream.get("spec") or {}).get("kind") == "synth":
+        g = synth_founder(dream, fid, find(host_id or best_host(root)))
+    else:
+        g = build(dream, dream.get("name", fid), find)
+        g["id"] = fid
+    if comment:                                       # Ben's words go with it
+        g["about"] = (g.get("about", "") + f" Ben: {comment}")[:400]
+    return g
 
 
 def synth_founder(dream: dict, fid: str, host: dict, level: float = SYNTH_LEVEL) -> dict:
@@ -120,30 +148,22 @@ def synth_founder(dream: dict, fid: str, host: dict, level: float = SYNTH_LEVEL)
 def from_set(set_folder: Path, folder: Path = FOUNDERS, host_id: str | None = None, find=None) -> list[Path]:
     """Founders for every clip of a blind listening set that Ben voted + (its votes.json or VOTES.md):
     a synth dream rides on a host organism (host_id, default the fittest living one); a baseline,
-    a donor dream, is built from its donors as before. Writes to evo/founders/ only: nothing is sent."""
+    a donor dream, is built from its donors as before (founder_for). Writes to evo/founders/ only:
+    nothing is sent."""
     import json
     from .vote_page import load_votes
-    if find is None:
-        from ..evo.view import find_genome as find
     set_folder = Path(set_folder)
     key = json.loads((set_folder / "key.json").read_text())
     votes = load_votes(set_folder)
     stamp = re.sub(r"[^0-9]", "", set_folder.name)[4:8] or "0000"
-    out, host = [], None
+    out = []
     for c in key["clips"]:
         if votes.get(c["clip"], {}).get("vote") != "+":
             continue
         d = json.loads((ROOT / c["folder"] / "dream.json").read_text())
-        fid = f"dream_{stamp}_set{c['clip']}"
-        if d.get("spec", {}).get("kind") == "synth":
-            host = host or find(host_id or best_host())
-            g = synth_founder(d, fid, host)
-        else:
-            g = build(d, Path(c["folder"]).name, find)
-            g["id"] = fid
-        comment = votes[c["clip"]].get("comment", "")
-        if comment:                                   # Ben's words go with it (as on the Pi's dream page)
-            g["about"] = (g.get("about", "") + f" Ben: {comment}")[:400]
+        host_id = host_id or (best_host() if d.get("spec", {}).get("kind") == "synth" else None)
+        g = founder_for(d, f"dream_{stamp}_set{c['clip']}", votes[c["clip"]].get("comment", ""),
+                        find=find, host_id=host_id)
         out.append(write(g, folder))
     return out
 

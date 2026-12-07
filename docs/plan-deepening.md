@@ -47,5 +47,5 @@ Bridge (candidate 5)
 2. (Done 7 Dec) Remove the clip page's voting (tag first).
 3. (Done 7 Dec) Verdicts for every page (then the bridge, candidate 5).
 4. (Done 7 Dec) The Pi link.
-5. One founder route.
+5. (Done 7 Dec) One founder route.
 6. The page plumbing.

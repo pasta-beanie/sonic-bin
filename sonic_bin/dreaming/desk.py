@@ -20,7 +20,6 @@ On the Pi, under [dreams] page (config.toml):
 """
 from __future__ import annotations
 
-import copy
 import json
 import re
 import threading
@@ -84,40 +83,11 @@ def vote(page: Path, did: str, v: int, comment: str = "") -> dict:
     return row
 
 
-def best_host(root: Path) -> dict:
-    """The fittest living organism of the nursery's population (read only)."""
-    from ..evo import genome as G
-    from ..evo.population import Population
-    pop = Population(root)
-    living = [g for g in pop.state["living"] if (root / "genomes" / f"{g}.toml").exists()]
-    if not living:
-        raise RuntimeError("no living organism to host a synth dream")
-    return G.load(root / "genomes" / f"{max(living, key=pop.fitness)}.toml")
-
-
-def founder_for(d: dict, did: str, comment: str, root: Path, find=None) -> dict:
-    """The founder genome a + makes."""
-    from . import founder as F
-    fid = f"dream_{did[1:]}"
-    note = f" Ben: {comment}" if comment else ""
-    if (d.get("spec") or {}).get("kind") == "synth":
-        g = F.synth_founder(d, fid, best_host(root) if find is None else find(None))
-    else:
-        if find is None:
-            from ..evo.view import find_genome
-
-            def find(gid):
-                return find_genome(gid, roots=[root])
-        g = F.build(d, d.get("name", did), find)
-        g["id"] = fid
-    g["about"] = (g.get("about", "") + note)[:400]
-    return g
-
-
 def settle(page: Path, root: Path, grace_s: float = 60.0 * GRACE_MIN, now: float | None = None, find=None) -> list:
     """Make final every vote that has stood its grace: + a founder in root/founders, - dropped,
     0 (taken back) forgotten. Returns [(id, v, founder id or None)]."""
     from ..evo import genome as G
+    from .founder import founder_for
     now = time.time() if now is None else now
     done = []
     with _lock:
@@ -136,7 +106,7 @@ def settle(page: Path, root: Path, grace_s: float = 60.0 * GRACE_MIN, now: float
             fid = None
             if v["v"] == 1:
                 try:
-                    g = founder_for(d, did, v.get("comment", ""), root, find)
+                    g = founder_for(d, f"dream_{did[1:]}", v.get("comment", ""), root, find)
                 except Exception as e:                # a dream that can't be made a founder: say so, keep the vote
                     print(f"dream {did}: no founder ({type(e).__name__}: {e})", flush=True)
                     continue

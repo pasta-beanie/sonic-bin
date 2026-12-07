@@ -9,7 +9,10 @@ import urllib.request
 from pathlib import Path
 
 from sonic_bin.dreaming import desk
+from sonic_bin.config import ROOT
 from sonic_bin.evo import genome as G
+
+FOUNDER = ROOT / "evo" / "founders" / "moss.toml"
 
 SPEC = {"kind": "synth", "seed": 7, "seconds": 6,
         "voices": [{"source": {"type": "impulse"}, "body": [{"type": "modes", "hz": 520, "ratios": "bar", "decay_s": 1.5}],
@@ -27,12 +30,24 @@ def a_page(root: Path) -> Path:
     return page
 
 
+def a_population(root: Path) -> Path:
+    """The nursery: a00042 living on disk, and a00043, fitter but its genome not arrived yet."""
+    pop = root / "pop"
+    (pop / "genomes").mkdir(parents=True)
+    G.save(G.validate(G.load(FOUNDER))[0] | {"id": "a00042"}, pop / "genomes" / "a00042.toml")
+    pre = lambda total: [{"kind": "prelisten", "value": total, "total": total, "t": 1}]
+    (pop / "state.json").write_text(json.dumps({"living": ["a00042", "a00043"], "votes": {}, "prefix": "a"}))
+    (pop / "lineage.json").write_text(json.dumps({"a00042": {"fitness": pre(0.5), "parents": [], "generation": 1},
+                                                  "a00043": {"fitness": pre(0.9), "parents": [], "generation": 1}}))
+    return pop
+
+
 class Desk(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         r = Path(self.tmp.name)
-        self.page, self.pop = a_page(r), r / "pop"
-        self.find = lambda gid: G.validate(HOST)[0]
+        self.page, self.pop = a_page(r), a_population(r)
+        self.find = None                                   # the real one: the host from the population
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -52,6 +67,7 @@ class Desk(unittest.TestCase):
         self.assertEqual(sorted(got), [("d12071600_01", 1, "dream_12071600_01"), ("d12071600_02", -1, None)])
         g = G.validate(G.load(self.pop / "founders" / "dream_12071600_01.toml"))[0]
         self.assertEqual(g["synth"]["spec"], SPEC)
+        self.assertIn("over a00042", g["about"])                  # the fitter a00043 has no genome yet
         self.assertIn("Ben: more reverb and delay", g["about"])
         self.assertFalse((self.page / "d12071600_02.mp3").exists())
         listed = desk.listing(self.page)
@@ -74,6 +90,23 @@ class Desk(unittest.TestCase):
                 desk.vote(self.page, did, v)
         with self.assertRaises(KeyError):
             desk.vote(self.page, "d12071600_99", 1)
+
+
+class OneRoute(unittest.TestCase):
+    """A + dream becomes the same founder from the Mac's blind set as from the Pi's desk (founder_for)."""
+
+    def test_the_mac_and_the_pi_make_the_same_founder_and_skip_a_host_with_no_genome(self):
+        from sonic_bin.dreaming import founder
+        with tempfile.TemporaryDirectory() as tmp:
+            r = Path(tmp)
+            page, pop = a_page(r), a_population(r)
+            self.assertEqual(founder.best_host(pop), "a00042")
+            desk.vote(page, "d12071600_01", 1, "warm")
+            desk.settle(page, pop, 0, now=time.time() + 1)
+            from_desk = G.load(pop / "founders" / "dream_12071600_01.toml")
+            dream = json.loads((page / "d12071600_01.json").read_text())
+            from_mac = founder.founder_for(dream, "dream_12071600_01", "warm", root=pop)
+            self.assertEqual(G.validate(from_mac)[0], G.validate(from_desk)[0])
 
 
 class Page(unittest.TestCase):
