@@ -40,6 +40,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from ..nodes.reactions import Refused
+
 log = logging.getLogger("sonicbin.web")
 
 PAGE = Path(__file__).with_name("ambient.html")
@@ -83,8 +85,7 @@ class WebBridge:
         self._gone_at = None          # ... and when the last one left (None while one is open)
         self.notes_root = cfg.get("notes_root")   # where the notes are kept (None: the population, evo/view.home())
         self.verdicts = None          # evo/verdicts.Verdicts, set by the app; None: built from notes_root on first use
-        self.on_reaction = None       # the app's react(kind, id, role, **extra): each verdict's moment is kept
-        self.silent_part = None       # the app's Console.silent(role, id): what plays instead of a silent part
+        self.reactions = None         # nodes/reactions.Reactions, set by the app; None: built on first use
 
     # --- the server ----------------------------------------------------------------------
     def start(self) -> None:
@@ -149,32 +150,15 @@ class WebBridge:
                     vote = body.get("vote", 0)
                     if role not in VOTE_ROLES or not isinstance(world, str) or not isinstance(text, str):
                         raise ValueError("a verdict needs a part, a world and text")
-                    instead = bridge.silent_part(role, str(body.get("id"))) if bridge.silent_part else None
-                    if instead and (body.get("kick") is True or vote):     # a vote would judge what nobody hears
-                        if bridge.on_reaction is not None:                  # still a reaction: to what he heard instead
-                            bridge.on_reaction("refused", str(body.get("id")), role, heard=instead, text=text or None,
-                                               vote=-3 if body.get("kick") is True else vote)
-                        return self._json({"error": f"{body.get('id')} makes no sound in this world: what you hear "
-                                           f"in the {role} is {instead}. Votes and kick-outs there aren't counted; "
-                                           f"a note alone (⌘-Enter) is kept."}, 409)
-                    if body.get("kick") is True:
-                        d = bridge.verdicts_now().kick(body.get("id"), role, world)
-                        bridge.put(("nodes", "kick", role, d["id"]))     # the group lets it go at the next bar line
-                    else:
-                        if isinstance(vote, bool):                      # true == 1: not a vote
-                            raise ValueError("a vote is +1, -1 or 0")
-                        d = bridge.verdicts_now().judge(body.get("id"), vote, role, world, text, heard=instead or "")
+                    d = bridge.reactions_now().verdict(body.get("id"), role, world, text, vote,
+                                                       kick=body.get("kick") is True)
+                except Refused as ex:                                   # a vote would judge what nobody hears
+                    return self._json({"error": str(ex)}, 409)
                 except (ValueError, AttributeError, TypeError) as ex:
                     return self._json({"error": str(ex)}, 400)
                 except OSError as ex:
                     log.exception("habitat page: a verdict could not be kept")
                     return self._json({"error": str(ex)}, 500)
-                log.info("habitat: verdict on %s (%s)", d["id"], "kicked out" if d["kicked"]
-                         else f"{d['vote']:+d}" + (" with a note" if d["note"] else ""))
-                if bridge.on_reaction is not None:
-                    kind = "kick" if d["kicked"] else ("vote" if d["vote"] else "note")
-                    bridge.on_reaction(kind, d["id"], role, vote=d["vote"] or None, text=text or None,
-                                       note_t=(d["note"] or {}).get("t"))
                 return self._json(d)
 
             def _json(self, obj, code: int = 200):
@@ -305,6 +289,14 @@ class WebBridge:
             self.cmds.put_nowait(cmd)
         except queue.Full:
             pass
+
+    def reactions_now(self):
+        """Where the page's verdicts go: the app's Reactions (set before start), else one of its own
+        with no group (every part heard) and verdicts_now()'s mailbox."""
+        if self.reactions is None:
+            from ..nodes.reactions import Reactions
+            self.reactions = Reactions(verdicts=self.verdicts_now, later=self.put)
+        return self.reactions
 
     def verdicts_now(self):
         """Where the page's verdicts go: the app's (set before start), else the notes' population's,

@@ -182,8 +182,12 @@ class TestNotesOnThePage(unittest.TestCase):
         """Goal loop 6-7 Dec: a vote on a silent part would judge what nobody hears."""
         h = {"X-Sonicbin": "1"}
         reacted = []
-        self.b.silent_part = lambda role, gid: "the world's wash on the drone's note" if role == "pad" else None
-        self.b.on_reaction = lambda kind, gid, role, **x: reacted.append((kind, gid, role))
+        from types import SimpleNamespace
+        from sonic_bin.nodes.reactions import Reactions
+        self.b.reactions = Reactions(
+            SimpleNamespace(silent=lambda role, gid: "the world's wash on the drone's note" if role == "pad" else None),
+            verdicts=self.b.verdicts_now, later=self.b.put,
+            moments=SimpleNamespace(mark=lambda kind, gid, role, **x: reacted.append((kind, gid, role))))
         pad = {"id": "a01111", "role": "pad", "world": "ambient"}
         for body in ({**pad, "vote": 1, "text": ""}, {**pad, "vote": -1, "text": "too bright"}, {**pad, "kick": True}):
             status, data = self.req("POST", "/verdict", json.dumps(body), h)

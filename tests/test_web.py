@@ -179,17 +179,18 @@ class TestGroupView(unittest.TestCase):
         meter = LayerMeter(48000)
         meter.level[g.slot_index[SLOTS["drone"][0]]] = 10 ** (-12 / 10)      # the drone at -12 dB, the rest silent
         pushed = []
-        s = SimpleNamespace(engine=SimpleNamespace(layer_meter=meter, commands=SimpleNamespace(push=lambda *a: pushed.append(a))),
-                            muted_roles=set())
         from sonic_bin.nodes.console import Console
-        lv = Console(lambda: inst).meters(meter)
+        from sonic_bin.nodes.reactions import Reactions
+        con = Console(lambda: inst)
+        lv = con.meters(meter)
         self.assertAlmostEqual(lv["drone"], 0.8, places=2)
         self.assertEqual(lv["texture"], 0.0)
-        Session.mute_role(s, "texture", True)
-        self.assertEqual(s.muted_roles, {"texture"})
+        rx = Reactions(con, mute=lambda name, on: pushed.append(("mute", name, on)))
+        rx.mute("texture", True)
+        self.assertEqual(rx.muted, {"texture"})
         self.assertEqual(pushed, [("mute", n, True) for n in SLOTS["texture"]])
-        Session.mute_role(s, "texture", False)
-        self.assertEqual(s.muted_roles, set())
+        rx.mute("texture", False)
+        self.assertEqual(rx.muted, set())
 
     def test_the_group_state_is_plain_json_for_the_page(self):
         m = build_group(FOUNDERS, candidates={r: [] for r in ROLES})

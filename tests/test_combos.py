@@ -13,6 +13,7 @@ from sonic_bin.config import defaults
 from sonic_bin.engine.piece import PieceInstance
 from sonic_bin.nodes import combos as C
 from sonic_bin.nodes.console import Console
+from sonic_bin.nodes.reactions import Reactions
 from sonic_bin.nodes.group import NODES, ROLES, Pending, build_group, load_genome
 from sonic_bin.tools.offline import render
 
@@ -93,8 +94,9 @@ class TestCombos(unittest.TestCase):
         from sonic_bin.app import Session
         inst, g = group("ambient")
         got = []
-        sess = types.SimpleNamespace(console=Console(lambda: inst), cfg={"nodes": {"combo_votes": 2}},
-                                     verdicts=types.SimpleNamespace(saved=lambda four, world, w: got.append(four)))
+        con = Console(lambda: inst)
+        sess = types.SimpleNamespace(console=con, reactions=Reactions(
+            con, types.SimpleNamespace(saved=lambda four, world, w: got.append(four)), combo_votes=2))
         with mock.patch.object(C, "COMBOS", self.root):
             Session.nodes_key(sess, "save")
         self.assertEqual(len(C.load(C.saved("ambient", self.root)[0])["nodes"]), 4)   # the file keeps all four
@@ -105,8 +107,9 @@ class TestCombos(unittest.TestCase):
         from sonic_bin.app import Session
         inst, g = group("ambient")
         votes = []
-        sess = types.SimpleNamespace(console=Console(lambda: inst), cfg={"nodes": {"combo_votes": 3}},
-                                     verdicts=types.SimpleNamespace(saved=lambda four, world, w: votes.append(w)),
+        con = Console(lambda: inst)
+        sess = types.SimpleNamespace(console=con, reactions=Reactions(
+            con, types.SimpleNamespace(saved=lambda four, world, w: votes.append(w)), combo_votes=3),
                                      nodes_evo=types.SimpleNamespace(lineage_info=lambda gid: {"generation": 7}))
         sess.load_combo = lambda newest=False: Session.load_combo(sess, newest)
         with mock.patch.object(C, "COMBOS", self.root):

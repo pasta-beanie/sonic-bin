@@ -97,7 +97,6 @@ def meter(x: float, width=10) -> str:
 class Session:
     def __init__(self, cfg: dict, piece: str = "nodes", seed: int | None = None):
         self.cfg = cfg
-        self.muted_roles: set[str] = set()     # voices muted from the page
         a = cfg["audio"]
         self.sr = a["samplerate"]
         self.engine = Engine(sr=self.sr, max_block=max(4096, a["blocksize"] * 2), safety=cfg["safety"])
@@ -116,6 +115,10 @@ class Session:
         self.verdicts = None           # Ben's votes, notes and kick-outs (evo/verdicts.py)
         from .nodes.console import Console
         self.console = Console(lambda: self.engine.piece)   # the main thread's one hand on the group
+        from .nodes.combos import VOTES
+        from .nodes.reactions import Reactions
+        self.reactions = Reactions(self.console, combo_votes=int(cfg.get("nodes", {}).get("combo_votes", VOTES)),
+                                   mute=lambda name, on: self.engine.commands.push("mute", name, on))
         self.piece_name = piece
         self.seed = seed
         self.inst = None
@@ -171,6 +174,7 @@ class Session:
             ev = self.nodes_evo
             self.verdicts = (Verdicts(ev.root, ev.box, ev.main_root) if ev is not None
                              else for_habitat(self.cfg.get("nodes", {})))
+            self.reactions.verdicts, self.reactions.evolution = self.verdicts, ev
 
     def _start_pump(self):
         from .osc.sender import EventPump, OscOut
@@ -203,6 +207,7 @@ class Session:
             from .ears.moments import Moments
             self.moments = Moments(self.ears.ring, self.engine.sr, playing=self.console.playing,
                                    world=lambda: self.console.world() or "")
+            self.reactions.moments = self.moments
 
     def _start_td(self):
         """Phase 7: /td/... from TouchDesigner on port 7001 -> coupling wires -> target shifts."""
@@ -286,7 +291,7 @@ class Session:
         elif op == "volume":
             self.engine.commands.push("volume", float(cmd[1]))
         elif op == "mute":
-            self.mute_role(cmd[1], cmd[2])
+            self.reactions.mute(cmd[1], cmd[2])
         elif op == "evo_rate" and self.nodes_evo is not None:
             self.nodes_evo.rate = max(0.0, min(1.0, float(cmd[1])))
         elif op == "quit":
@@ -298,8 +303,8 @@ class Session:
         from .web.bridge import WebBridge
         self.gui = WebBridge(self.cfg.get("web", {}))
         self.gui.verdicts = self.verdicts
-        self.gui.on_reaction = self.react
-        self.gui.silent_part = self.console.silent
+        self.gui.reactions = self.reactions             # votes, notes and kick-outs (nodes/reactions.py)
+        self.reactions.later = self.gui.put             # a kick-out reaches the group on the main thread
         self.gui.start()
         self.pump.listeners.append(self.gui.on_event)
         print(f"habitat: {self.gui.url}")
@@ -323,7 +328,7 @@ class Session:
             "td": self.td_snapshot(cp) if cp is not None else None,
             "nodes": self.console.view(),
             "meters": self.console.meters(e.layer_meter),
-            "mutes": sorted(self.muted_roles),
+            "mutes": sorted(self.reactions.muted),
         }
 
     def nodes_key(self, op: str, *args):
@@ -334,48 +339,17 @@ class Session:
         if playing is None:
             return
         if op == "save":
-            from .nodes import combos
-            path, four, world = c.save()
-            w = int(self.cfg.get("nodes", {}).get("combo_votes", combos.VOTES))
-            heard = {r: g for r, g in four.items() if not c.silent(r, g)}    # a silent part gets no votes
-            if self.verdicts is not None and w > 0:
-                self.verdicts.saved(heard, world, w)
-            log.info("nodes: saved %s (%d votes each for %s)", path, w if self.verdicts is not None else 0,
-                     ", ".join(four.values()))
-            if hasattr(self, "react"):
-                self.react("save", "", "", four=dict(four))
+            self.reactions.save()
         elif op == "load":
             self.load_combo()
         elif op == "new" and self.nodes_evo is not None:          # the page's "new sound": all four at once
             self.nodes_evo.new_sound()
         elif op == "kick":                                      # kicked out on the page: it leaves the group
-            role, gid = args
-            leaves = c.kick(role, gid)                          # still playing: a newcomer from the next bar line
-            log.info("nodes: %s kicked out (%s)%s", gid, role, ", leaving at the next bar line" if leaves else "")
+            self.reactions.kick(*args)
 
     def load_combo(self, newest: bool = False):
         """L: the next saved combination (Console.queue_combo), from the next 4-bar line."""
         return self.console.queue_combo(newest, self.nodes_evo.lineage_info if self.nodes_evo is not None else None)
-
-    def react(self, kind: str, gid: str = "", role: str = "", **extra) -> None:
-        """One of Ben's reactions (a vote, note, kick-out, mute or save): its moment is kept (ears/moments.py)."""
-        if getattr(self, "moments", None) is not None:
-            try:
-                self.moments.mark(kind, gid, role, **extra)
-            except Exception:
-                log.exception("moments: could not mark %s", kind)
-
-    def mute_role(self, role: str, on: bool):
-        """The page's mute button on one voice: silences its layers until pressed again (not saved)."""
-        from .nodes.group import SLOTS
-        (self.muted_roles.add if on else self.muted_roles.discard)(role)
-        for name in SLOTS[role]:
-            self.engine.commands.push("mute", name, bool(on))
-        log.info("nodes: %s %s", role, "muted" if on else "unmuted")
-        if hasattr(self, "react"):
-            self.react("mute" if on else "unmute", (self.console.playing() or {}).get(role, ""), role)
-        if getattr(self, "nodes_evo", None) is not None:
-            self.nodes_evo.muted(role, on)          # timed for the breeder (nodes/mutetime.py)
 
     def td_snapshot(self, cp) -> dict:
         """The window's feedback section: link and strength, one row per pairing, recent loop events."""
