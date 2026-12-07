@@ -115,6 +115,10 @@ class WebBridge:
                     return self._workbench_get(path, self.path.partition("?")[2])
                 if path == "/notes":
                     return self._notes_get(self.path.partition("?")[2])
+                if path == "/crowd":                        # crowd vs curator (tools/crowd.py): read-only
+                    from ..tools import crowd
+                    return self.reply(200, crowd.page(crowd.compare(self._notes_root())).encode(),
+                                      "text/html; charset=utf-8")
                 return self.reply(404)
 
             def _notes_root(self):
