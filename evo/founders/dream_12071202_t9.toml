@@ -1,0 +1,71 @@
+id = "dream_12071202_t9"
+kind = "ambient"
+about = "dream-born (0.9 lucid): misheard everything: a ferry at night; the breathing floor became a steady engine; the stacked tones became one pipe; the birds became contr [the dream also had the world's throb, ceiling, stretch]"
+family = "dream"
+seed = 41
+
+[tuning]
+root_hz = 36.7
+mode = "aeolian"
+
+[drone]
+level = 0.4
+fifth = 0.6
+octave = 1
+warmth = 0.6
+drift_cents = 10.0
+drift_s = 100.0
+attack_s = 14.0
+
+[pad]
+level = 0.3
+wave = "saw"
+bright = 0.55
+detune_cents = 14.0
+copies = 3
+attack_s = 7.0
+release_s = 10.0
+lfo_s = 45.0
+lfo_depth = 0.6
+width = 1.0
+voicing = "spread"
+octave = 0
+colour = "sus2"
+
+[texture]
+level = 0.2
+grain_ms = 220.0
+density_hz = 14.0
+scan_jitter = 0.3
+reverse = true
+shimmer = 0.3
+pitch_ratios = [1.0, 1.0, 1.5, 2.0]
+cloud_s = 12.0
+gap = 1.1
+octave = 0
+field = "control_panel_beeps"
+field_level = 0.25
+field_band = [200.0, 5000.0]
+
+[accents]
+level = 0.2
+timbre = "pluck"
+per_min = 6.0
+decay_s = 1.2
+octave = 3
+delay_send = 0.6
+reverb_send = 0.6
+
+[space]
+reverb_s = 16.0
+delay_l_ms = 700.0
+delay_r_ms = 1050.0
+feedback = 0.65
+delay_to_reverb = 0.7
+reverb_hpf_hz = 180.0
+wet = 0.7
+
+[weather]
+swell_s = [260.0, 460.0]
+depth = 0.8
+chord_s = [60.0, 90.0]
