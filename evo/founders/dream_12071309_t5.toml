@@ -1,0 +1,71 @@
+id = "dream_12071309_t5"
+kind = "ambient"
+about = "dream-born (0.5 drifting): misheard the place: a salt mine; the tones became brass pipes in dorian fifths; the flicker became trickling grit and fan hum"
+family = "dream"
+seed = 5
+
+[tuning]
+root_hz = 43.7
+mode = "dorian"
+
+[drone]
+level = 0.36
+fifth = 0.8
+octave = 1
+warmth = 0.8
+drift_cents = 12.0
+drift_s = 70.0
+attack_s = 10.0
+
+[pad]
+level = 0.3
+wave = "saw"
+bright = 0.55
+detune_cents = 14.0
+copies = 3
+attack_s = 7.0
+release_s = 10.0
+lfo_s = 45.0
+lfo_depth = 0.6
+width = 1.0
+voicing = "spread"
+octave = 0
+colour = "sus2"
+
+[texture]
+level = 0.14
+grain_ms = 200.0
+density_hz = 16.0
+scan_jitter = 0.4
+reverse = false
+shimmer = 0.1
+pitch_ratios = [1.0, 1.0, 1.5, 2.0]
+cloud_s = 12.0
+gap = 1.2
+octave = 0
+field = "office"
+field_level = 0.1
+field_band = [120.0, 1500.0]
+
+[accents]
+level = 0.22
+timbre = "bell"
+per_min = 5.0
+decay_s = 2.5
+octave = 3
+delay_send = 0.6
+reverb_send = 0.8
+
+[space]
+reverb_s = 16.0
+delay_l_ms = 550.0
+delay_r_ms = 800.0
+feedback = 0.5
+delay_to_reverb = 0.6
+reverb_hpf_hz = 180.0
+wet = 0.65
+
+[weather]
+swell_s = [220.0, 420.0]
+depth = 0.75
+chord_s = [50.0, 90.0]
