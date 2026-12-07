@@ -98,11 +98,11 @@ SYNTH_LEVEL = 0.3              # a synth dream's bed in its host (evo/synth_gene
 
 def best_host() -> str:
     """The id of the fittest living organism in the home population (the Mac's pulled copy of the Pi's)."""
-    from ..evo.clips import EVO
     from ..evo.population import Population
-    pop = Population(EVO)
+    from ..evo.view import home
+    pop = Population(home())
     if not pop.state["living"]:
-        raise SystemExit(f"no living organism in {EVO} to host a synth dream")
+        raise SystemExit(f"no living organism in {home()} to host a synth dream")
     return max(pop.state["living"], key=pop.fitness)
 
 

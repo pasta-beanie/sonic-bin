@@ -82,7 +82,7 @@ class Page(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             r = Path(tmp)
             page = a_page(r)
-            srv = C.serve(r / "clips", r / "ratings", "127.0.0.1", 0, root=r / "pop", log=r / "log", dreams=page)
+            srv = C.serve(page, "127.0.0.1", 0, root=r / "pop", log=r / "log")
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             base = f"http://127.0.0.1:{srv.server_address[1]}"
             try:

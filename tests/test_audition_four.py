@@ -30,10 +30,6 @@ class TestWorldLoudness(unittest.TestCase):
         with self.assertRaises(ValueError):
             A.loudness("ambient", {"ambient": {"loudnes": -18.8}})
 
-    def test_clips_stay_at_minus_15_on_purpose(self):
-        from sonic_bin.evo import clips
-        self.assertEqual(clips.CLIP_LUFS, -15.0)
-
 
 class TestHearFour(unittest.TestCase):
     def test_any_four_is_heard_in_a_world_the_same_way_each_time(self):

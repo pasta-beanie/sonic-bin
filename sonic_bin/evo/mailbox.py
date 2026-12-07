@@ -1,6 +1,6 @@
 """The breeder's mailbox: the one way anything but the breeder sends it a message.
 
-The breeder is the only writer of a population. Everyone else (the live session, the clip page,
+The breeder is the only writer of a population. Everyone else (the live session, the radio,
 Claude's review and live judge, the Pi sync) tells it things through here:
 
   vote(gid, value, by, why)   a like (+) or dislike (-)

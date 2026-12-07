@@ -1,18 +1,15 @@
-"""Ben's private page on the Pi (docs/plan-pi-nursery.md, block 7): since 7 Dec it holds dreams only.
+"""Ben's private page on the Pi (docs/plan-pi-nursery.md, block 7): the dream desk and the Nursery page.
 
-/ is the dream page (deploy/dream_page.html, sonic_bin/dreaming/desk.py): the dreams the Mac sent, each
+  python -m sonic_bin.evo.clip_server        http://<the Pi's address>:8770/ (config.toml [clips] port)
+
+/ is the dream desk (deploy/dream_page.html, sonic_bin/dreaming/desk.py): the dreams the Mac sent, each
 played, voted + (it becomes a founder, with Ben's comment) or - (dropped), final after a minute's grace.
-The organism clips it held before (rated like/dislike, passed to the breeder as votes) stopped on
-7 Dec (Ben); what follows describes that older clip page's machinery, kept for its ratings already given.
+dreams.json lists them, /dreams/<id>.mp3 plays one (with byte ranges), POST /vote takes a vote; every
+HAND_OVER_S the votes that have stood their grace are settled. Home network only: it listens on the
+Pi's own LAN address, nothing else, and is never forwarded outside.
 
-  python -m sonic_bin.evo.clip_server        http://<the Pi's address>:8770/ (config.toml [clips])
-
-Serves deploy/clip_page.html, the clips and their list (clips.json) from [clips] page, and
-status.json: each rating given and how far it got (saved on the Pi, sent to the nursery, counted
-by it), and whether the nursery is running. Each rating (POST rate, {"id", "v": 1 | -1 | 0}) is
-written as [clips] ratings/<id>.json; every 30 s the ones that have stood [clips] grace_min are
-passed on to the nursery (clips.pass_on), and from then on can't be changed (409). Home network
-only: it listens on the Pi's own LAN address, nothing else, and is never forwarded outside.
+The organism clips this page held before (rated like / dislike on the phone, 2 to 7 Dec) are gone:
+every rating given reached the nursery; the code is at git tag before-remove-clip-page.
 
 /nursery is the read-only Nursery page: the nursery's log (logs/overnight.log) as it grows, and
 one status line (breeding, paused because it is too hot, or stopped). nursery.json gives the
@@ -36,11 +33,9 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from ..config import ROOT, load
-from .clips import pass_on, passed, rating_mid
 from .overnight import LOG, THERMAL
 from .tree import nursery_node, nursery_tree
 
-PAGE_HTML = ROOT / "deploy" / "clip_page.html"
 DREAM_HTML = ROOT / "deploy" / "dream_page.html"
 DREAM_MP3 = re.compile(r"/dreams/(d\d{8}_\d{2})\.mp3")
 NURSERY_HTML = ROOT / "deploy" / "nursery_page.html"
@@ -59,7 +54,7 @@ def lan_address() -> str:
         s.close()
 
 
-HAND_OVER_S = 30.0                             # how often ratings that have stood their grace are passed on
+HAND_OVER_S = 30.0                             # how often dream votes that have stood their grace are settled
 _nursery = {"t": 0.0, "v": None}
 
 
@@ -173,37 +168,10 @@ def nursery_status(log: Path) -> dict:
             "temp_c": temp}
 
 
-def given(page: Path, ratings: Path, root: Path | None) -> dict:
-    """The ratings of the clips now on the page: {id: {"v", "t", "state"}}. state: "saved" (on the
-    Pi, in its grace), "sent" (passed on to the nursery) or "counted" (the nursery's breeder has
-    counted it: its message id is in the population's state.json)."""
-    try:
-        ids = [c["id"] for c in json.loads((page / "clips.json").read_text())]
-    except (OSError, ValueError, KeyError, TypeError):
-        return {}
-    done = passed(root) if root else set()
-    try:
-        counted = set(json.loads((root / "state.json").read_text()).get("counted", [])) if root else set()
-    except (OSError, ValueError, AttributeError):
-        counted = set()
-    out = {}
-    for gid in ids:
-        f = ratings / f"{gid}.json"
-        try:
-            d = json.loads(f.read_text())
-            state = ("counted" if rating_mid(f, d) in counted else "sent") if gid in done else "saved"
-            out[gid] = {"v": int(d["v"]), "t": d.get("t", 0), "state": state}
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            continue
-    return out
-
-
 class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *a, page: Path, ratings: Path, html: Path, root: Path | None, grace_min: float, log: Path,
-                 dreams: Path | None = None, **k):
-        self.page, self.ratings, self.html, self.root, self.grace_min = page, ratings, html, root, grace_min
-        self.log, self.dreams = log, dreams
-        super().__init__(*a, directory=str(page), **k)
+    def __init__(self, *a, dreams: Path, root: Path | None, log: Path, **k):
+        self.dreams, self.root, self.log = dreams, root, log
+        super().__init__(*a, directory=str(dreams), **k)
 
     def _reply(self, code: int, body: bytes, kind: str):
         self.send_response(code)
@@ -216,17 +184,16 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path, _, query = self.path.partition("?")
         if path in ("/", "/index.html"):
-            return self._reply(200, (DREAM_HTML if self.dreams else self.html).read_bytes(), "text/html; charset=utf-8")
-        if self.dreams is not None:
+            return self._reply(200, DREAM_HTML.read_bytes(), "text/html; charset=utf-8")
+        if path == "/dreams.json":
             from ..dreaming.desk import listing
-            if path == "/dreams.json":
-                return self._reply(200, json.dumps(listing(self.dreams)).encode(), "application/json")
-            m = DREAM_MP3.fullmatch(path)
-            if m:
-                f = self.dreams / f"{m.group(1)}.mp3"
-                if not f.exists():
-                    return self.send_error(404)
-                return self._audio(f)
+            return self._reply(200, json.dumps(listing(self.dreams)).encode(), "application/json")
+        m = DREAM_MP3.fullmatch(path)
+        if m:
+            f = self.dreams / f"{m.group(1)}.mp3"
+            if not f.exists():
+                return self.send_error(404)
+            return self._audio(f)
         if path == "/nursery":
             return self._reply(200, NURSERY_HTML.read_bytes(), "text/html; charset=utf-8")
         if path == "/nursery.json":
@@ -255,14 +222,6 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_error(400)
                 d = nursery_tree(self.root, hours)
             return self._reply(200, json.dumps(d).encode(), "application/json")
-        if self.dreams is not None:                         # dreams only (7 Dec): no organism clips
-            return self.send_error(404)
-        if path == "/status.json":
-            s = {"ratings": given(self.page, self.ratings, self.root), "nursery": nursery_state(),
-                 "grace_min": self.grace_min}
-            return self._reply(200, json.dumps(s).encode(), "application/json")
-        if path == "/clips.json" or re.fullmatch(r"/clips/[a-z]\d{5}\.mp3", path):
-            return super().do_GET()
         self.send_error(404)
 
     def _audio(self, f: Path):
@@ -290,27 +249,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(405)
 
     def do_POST(self):
-        if self.dreams is not None:
-            return self._dream_vote()
-        if self.path.split("?", 1)[0] != "/rate":
-            return self.send_error(404)
-        n = int(self.headers.get("Content-Length") or 0)
-        if not 0 < n <= 512:
-            return self.send_error(413 if n else 400)
-        try:
-            d = json.loads(self.rfile.read(n))
-            gid, v = str(d["id"]), int(d["v"])
-        except (ValueError, KeyError, TypeError):
-            return self.send_error(400)
-        if not ID.fullmatch(gid) or v not in (-1, 0, 1):
-            return self.send_error(400)
-        if self.root and gid in passed(self.root):
-            return self.send_error(409)                     # already sent to the nursery: it stands
-        self.ratings.mkdir(parents=True, exist_ok=True)
-        tmp = self.ratings / f".{gid}.part"
-        tmp.write_text(json.dumps({"v": v, "t": int(time.time() * 1000)}))
-        tmp.replace(self.ratings / f"{gid}.json")           # whole: the refill never reads half a rating
-        self._reply(200, b'{"ok": true}', "application/json")
+        return self._dream_vote()
 
     def _dream_vote(self):
         """POST /vote {"id", "v": 1 | -1 | 0, "comment"}: Ben's vote on a dream, in its grace."""
@@ -331,11 +270,6 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(400)
         self._reply(200, json.dumps(row).encode(), "application/json")
 
-    def end_headers(self):
-        if self.path.split("?", 1)[0] == "/clips.json":
-            self.send_header("Cache-Control", "no-store")   # the refill rewrites it
-        super().end_headers()
-
     def log_message(self, fmt, *args):
         pass
 
@@ -346,35 +280,22 @@ class Handler(SimpleHTTPRequestHandler):
             pass                                        # the browser cancelled a clip (a skip or a seek): nothing lost
 
 
-def serve(page: Path, ratings: Path, host: str, port: int, html: Path = PAGE_HTML, root: Path | None = None,
-          grace_min: float = 2.0, log: Path = LOG, dreams: Path | None = None) -> ThreadingHTTPServer:
-    page.mkdir(parents=True, exist_ok=True)
-    ratings.mkdir(parents=True, exist_ok=True)
-    if dreams is not None:
-        dreams.mkdir(parents=True, exist_ok=True)
-    return ThreadingHTTPServer((host, port), partial(Handler, page=page, ratings=ratings, html=html, root=root,
-                                                     grace_min=grace_min, log=log, dreams=dreams))
+def serve(dreams: Path, host: str, port: int, root: Path | None = None, log: Path = LOG) -> ThreadingHTTPServer:
+    dreams.mkdir(parents=True, exist_ok=True)
+    return ThreadingHTTPServer((host, port), partial(Handler, dreams=dreams, root=root, log=log))
 
 
-def hand_over(ratings: Path, root: Path, grace_s: float, stop: threading.Event, dreams: Path | None = None):
-    """Every HAND_OVER_S: pass on the ratings that have stood their grace, and settle the dream votes
-    that have stood theirs (a thread of the server)."""
+def hand_over(dreams: Path, root: Path, stop: threading.Event):
+    """Every HAND_OVER_S: settle the dream votes that have stood their grace (a thread of the server)."""
+    from ..dreaming.desk import settle
     while not stop.is_set():
         try:
-            got = pass_on(ratings, root, grace_s)
-            if got["new_ratings"]:
-                print(f"passed on: {got}", flush=True)
+            for did, v, fid in settle(dreams, root):
+                line = f"dream {did}: " + (f"founder {fid}" if v == 1 else "dropped")
+                print(line, flush=True)
+                _log(f"dreams: {line} (Ben's vote)")
         except Exception as e:                          # never let it stop the page
-            print(f"passing ratings on failed: {type(e).__name__}: {e}", flush=True)
-        if dreams is not None:
-            try:
-                from ..dreaming.desk import settle
-                for did, v, fid in settle(dreams, root):
-                    line = f"dream {did}: " + (f"founder {fid}" if v == 1 else "dropped")
-                    print(line, flush=True)
-                    _log(f"dreams: {line} (Ben's vote)")
-            except Exception as e:
-                print(f"settling dream votes failed: {type(e).__name__}: {e}", flush=True)
+            print(f"settling dream votes failed: {type(e).__name__}: {e}", flush=True)
         stop.wait(HAND_OVER_S)
 
 
@@ -388,19 +309,18 @@ def _log(text: str) -> None:
 
 
 def main() -> int:
-    C = load().get("clips", {})
+    cfg = load()
     host = lan_address()
     if host.startswith("127.") or host == "0.0.0.0":
         print("no home network address yet: trying again later")
         return 1
-    port, grace = int(C.get("port", 8770)), float(C.get("grace_min", 2))
-    ratings, root = ROOT / C.get("ratings", "renders/clips-ambient-ratings"), ROOT / load()["nursery"]["root"]
-    D = load().get("dreams", {})
-    dreams = ROOT / D["page"] if D.get("page") else None      # [dreams] page set: the page holds dreams only
-    srv = serve(ROOT / C.get("page", "renders/clips-ambient"), ratings, host, port, root=root, grace_min=grace,
-                dreams=dreams)
-    threading.Thread(target=hand_over, args=(ratings, root, 60.0 * grace, threading.Event(), dreams), daemon=True).start()
-    print(f"the {'dream' if dreams else 'clip'} page: http://{host}:{port}/", flush=True)
+    port = int(cfg.get("clips", {}).get("port", 8770))
+    root = ROOT / cfg["nursery"]["root"]
+    from ..dreaming.desk import page_path
+    dreams = ROOT / page_path()
+    srv = serve(dreams, host, port, root=root)
+    threading.Thread(target=hand_over, args=(dreams, root, threading.Event()), daemon=True).start()
+    print(f"the dream desk: http://{host}:{port}/", flush=True)
     srv.serve_forever()
     return 0
 

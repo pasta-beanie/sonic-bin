@@ -16,7 +16,7 @@ Anyone can listen to sonic-bin at **https://bnsh.io/sonic-bin/**, vote and write
 
 ## The door: a Cloudflare tunnel
 
-The radio server (`sonic-radio.service`) listens on `127.0.0.1:8771` on the Pi, nothing else. A Cloudflare tunnel carries `https://radio.bnsh.io` to it. The tunnel connects outwards from the Pi, so no port is opened on the router, and it reaches only the radio: not the clip page, the Nursery page or SSH.
+The radio server (`sonic-radio.service`) listens on `127.0.0.1:8771` on the Pi, nothing else. A Cloudflare tunnel carries `https://radio.bnsh.io` to it. The tunnel connects outwards from the Pi, so no port is opened on the router, and it reaches only the radio: not the dream desk, the Nursery page or SSH.
 
 ### Setting it up (once, on the Pi: these need your password and your Cloudflare login)
 

@@ -55,7 +55,7 @@ from .mailbox import InboxBox, line, vote
 RADIO_S = 90.0             # one four on the radio
 SKIP_S = 32.0              # the opening build (accents come in at bar 7, 28 s): never on the radio
 FADE_S = 4.0               # each four fades in and out over this; the page crossfades on top
-RADIO_LUFS = -16.0         # a little under the clips (-15): listened to, not judged on a phone (taste call)
+RADIO_LUFS = -16.0         # a little under the old clip page's -15: listened to, not judged on a phone (taste call)
 TARGET = 10                # fours the radio holds
 PER_RUN = 1                # fours made per refill (one at a time: two in a row took the Pi to 78.5 °C, 7 Dec)
 HOT_C = 68.0               # no rendering above this (the nursery pauses at 80; a render adds several degrees)
