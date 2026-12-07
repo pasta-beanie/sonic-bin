@@ -101,6 +101,9 @@ grace_min = 2          # a rating goes to the nursery once it has stood this lon
 page = "renders/clips-ambient"         # the clips and their list (on the Pi)
 ratings = "renders/clips-ambient-ratings" # one file per rating, as the page saves them
 
+[dreams]               # the Pi's private page holds dreams only (7 Dec, sonic_bin/dreaming/desk.py): + a founder, - dropped
+page = "renders/dreams-page"   # the dreams the Mac sent (send-dreams), the votes and decided.json (on the Pi)
+
 [radio]                # the bnsh.io radio (evo/radio.py, docs/radio.md): fours rendered on the Pi, for anyone
 host = "127.0.0.1"     # only the Cloudflare tunnel on the Pi reaches it; never forwarded on the router
 port = 8771

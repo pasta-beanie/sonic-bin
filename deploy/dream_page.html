@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0a">
+<title>sonic-bin · dreams</title>
+<style>
+  :root {
+    --bg: #0a0a0a; --panel: #111; --text: #e8e6e1; --text-2: #a8a8a8; --text-3: #8c8c8c;
+    --line: #2a2a2a; --line-2: #3a3a3a; --yes: #aecfb8; --no: #e6b0a6; --play: #a9c8e6;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+  body { margin: 0; color: var(--text); font: 400 14px/1.55 var(--mono); -webkit-font-smoothing: antialiased;
+         padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  :focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
+  button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  main { max-width: 760px; margin: 0 auto; padding: 0 16px 64px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap;
+           padding: 20px 0 12px; border-bottom: 1px solid var(--line); }
+  .brand { font-weight: 600; }
+  .brand span { color: var(--text-2); font-weight: 400; }
+  header a { color: var(--text-2); text-decoration: none; border-bottom: 1px solid var(--line-2); }
+  .help { color: var(--text-3); font-size: 12px; padding: 12px 0 0; text-wrap: pretty; }
+  h2 { font-size: 12px; font-weight: 500; color: var(--text-2); text-transform: lowercase; margin: 28px 0 4px; }
+  ol { list-style: none; margin: 0; padding: 0; }
+  .dream { display: grid; grid-template-columns: 48px 1fr; gap: 6px 14px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+  .num { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; grid-row: span 2; }
+  .num small { display: block; font-size: 11px; font-weight: 400; color: var(--text-3); }
+  .row { display: flex; gap: 10px; align-items: center; min-width: 0; }
+  button { font: inherit; color: var(--text); background: none; border: 1px solid var(--line-2); border-radius: 8px;
+           cursor: pointer; min-height: 44px; min-width: 44px; }
+  @media (hover: hover) { button:hover { border-color: var(--text-3); } }
+  .play { color: var(--play); font-size: 15px; flex: none; }
+  .bar { position: relative; flex: 1; height: 44px; cursor: pointer; min-width: 60px; }
+  .bar::before { content: ""; position: absolute; left: 0; right: 0; top: 21px; height: 2px; background: var(--line-2); }
+  .fill { position: absolute; left: 0; top: 21px; height: 2px; width: 0; background: var(--play); }
+  .time { position: absolute; right: 0; top: 2px; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .yes, .no { width: 52px; font-size: 20px; font-weight: 600; color: var(--text-2); flex: none; }
+  .yes[aria-pressed="true"] { background: var(--yes); border-color: var(--yes); color: #0a0a0a; }
+  .no[aria-pressed="true"] { background: var(--no); border-color: var(--no); color: #0a0a0a; }
+  input { font: inherit; font-size: 16px; color: var(--text); background: transparent; border: 0;
+          border-bottom: 1px solid var(--line); padding: 6px 0; width: 100%; border-radius: 0; }
+  input::placeholder { color: var(--text-3); }
+  input:focus { outline: none; border-bottom-color: var(--text-3); }
+  .state { grid-column: 2; color: var(--text-3); font-size: 12px; min-height: 18px; font-variant-numeric: tabular-nums; }
+  .empty { color: var(--text-3); padding: 20px 0; }
+  .past li { display: grid; grid-template-columns: 112px 24px 1fr; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line);
+             font-size: 13px; }
+  .past .v { font-weight: 600; }
+  .past .sub { color: var(--text-3); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">sonic-bin <span>/ dreams</span></div>
+    <a href="/nursery">nursery</a>
+  </header>
+  <p class="help" id="help">Play a dream, then + to make it a founder or − to drop it. A comment goes with a +. Each vote can be changed for a minute, then it stands.</p>
+  <h2 id="openh">open</h2>
+  <ol id="open"></ol>
+  <h2>decided</h2>
+  <ol class="past" id="past"></ol>
+</main>
+<script>
+const openEl = document.getElementById("open"), pastEl = document.getElementById("past");
+let data = {open: [], decided: [], grace_min: 1}, audio = null, playing = null;
+const rows = new Map(), drafts = new Map();   // drafts: comments typed before a vote                       // id -> its row (kept across refreshes, so a playing clip keeps playing)
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const esc = s => { const d = document.createElement("div"); d.textContent = s || ""; return d.innerHTML; };
+const num = id => id.slice(-2);
+
+function stateText(d) {
+  if (d.vote == null || d.vote === 0) return "";
+  const left = Math.max(0, Math.ceil((d.t + data.grace_min * 60000 - Date.now()) / 1000));
+  const what = d.vote === 1 ? "becomes a founder" : "dropped";
+  return left > 0 ? `${what} in ${left} s (tap again to undo)` : `${what}: settling…`;
+}
+
+function paint(d) {
+  const r = rows.get(d.id);
+  r.querySelector(".yes").setAttribute("aria-pressed", d.vote === 1);
+  r.querySelector(".no").setAttribute("aria-pressed", d.vote === -1);
+  r.querySelector(".state").textContent = stateText(d);
+  const inp = r.querySelector("input");
+  if (document.activeElement !== inp) inp.value = d.vote ? (d.comment || "") : (drafts.get(d.id) || "");
+}
+
+async function send(d, v, comment) {
+  const st = rows.get(d.id).querySelector(".state");
+  try {
+    const r = await fetch("/vote", {method: "POST", headers: {"Content-Type": "application/json"},
+                                    body: JSON.stringify({id: d.id, v, comment})});
+    if (r.status === 409) { st.textContent = "already decided"; return refresh(); }
+    if (!r.ok) throw new Error(r.status);
+    Object.assign(d, {vote: v, comment, t: (await r.json()).t});
+    paint(d);
+  } catch (e) { st.textContent = "not saved (" + e.message + "): try again"; }
+}
+
+function toggle(d) {
+  const r = rows.get(d.id), b = r.querySelector(".play");
+  if (audio && playing === d.id) {
+    if (audio.paused) { audio.play(); b.textContent = "❚❚"; } else { audio.pause(); b.textContent = "▶"; }
+    return;
+  }
+  if (audio) { audio.pause(); const old = rows.get(playing); if (old) old.querySelector(".play").textContent = "▶"; }
+  audio = new Audio(`/dreams/${d.id}.mp3`);
+  playing = d.id;
+  audio.addEventListener("timeupdate", () => {
+    const dur = audio.duration || d.seconds || 1;
+    r.querySelector(".fill").style.width = `${100 * audio.currentTime / dur}%`;
+    r.querySelector(".time").textContent = `${fmt(audio.currentTime)} / ${fmt(dur)}`;
+  });
+  audio.addEventListener("ended", () => { b.textContent = "▶"; });
+  audio.play();
+  b.textContent = "❚❚";
+}
+
+function row(d) {
+  const li = document.createElement("li");
+  li.className = "dream";
+  li.innerHTML = `
+    <div class="num">${num(d.id)}<small>${Math.round(d.seconds || 0)} s</small></div>
+    <div class="row">
+      <button class="play" aria-label="Play dream ${num(d.id)}">▶</button>
+      <div class="bar" role="slider" aria-label="Position in dream ${num(d.id)}"><div class="fill"></div><span class="time">0:00 / ${fmt(d.seconds || 0)}</span></div>
+      <button class="yes" aria-label="Make dream ${num(d.id)} a founder" aria-pressed="false">+</button>
+      <button class="no" aria-label="Drop dream ${num(d.id)}" aria-pressed="false">−</button>
+    </div>
+    <div class="row" style="grid-column:2"><input type="text" placeholder="comment (optional)" aria-label="Comment on dream ${num(d.id)}" enterkeyhint="done"></div>
+    <div class="state" aria-live="polite"></div>`;
+  const cur = () => data.open.find(x => x.id === d.id) || d;
+  li.querySelector(".play").onclick = () => toggle(cur());
+  li.querySelector(".yes").onclick = () => { const x = cur(); send(x, x.vote === 1 ? 0 : 1, li.querySelector("input").value); };
+  li.querySelector(".no").onclick = () => { const x = cur(); send(x, x.vote === -1 ? 0 : -1, li.querySelector("input").value); };
+  const inp = li.querySelector("input");
+  inp.onchange = () => { const x = cur(); drafts.set(x.id, inp.value); if (x.vote) send(x, x.vote, inp.value); };
+  inp.onkeydown = e => { if (e.key === "Enter") inp.blur(); };
+  li.querySelector(".bar").onclick = e => {
+    const x = cur();
+    if (playing !== x.id) toggle(x);
+    const box = e.currentTarget.getBoundingClientRect(), go = () => { audio.currentTime = (e.clientX - box.left) / box.width * audio.duration; };
+    audio.readyState >= 1 ? go() : audio.addEventListener("loadedmetadata", go, {once: true});
+  };
+  return li;
+}
+
+function render() {
+  const ids = new Set(data.open.map(d => d.id));
+  for (const [id, r] of rows) if (!ids.has(id)) {
+    if (playing === id && audio) { audio.pause(); audio = null; playing = null; }
+    r.remove(); rows.delete(id);
+  }
+  data.open.forEach(d => {
+    if (!rows.has(d.id)) rows.set(d.id, row(d));
+    openEl.appendChild(rows.get(d.id));
+    paint(d);
+  });
+  document.getElementById("openh").textContent = `open (${data.open.length})`;
+  if (!data.open.length) openEl.innerHTML = `<li class="empty">No dreams waiting. The Mac sends new ones.</li>`;
+  else openEl.querySelector(".empty")?.remove();
+  pastEl.innerHTML = data.decided.map(d => `<li><span class="sub">${new Date(d.t).toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"})}</span>
+    <span class="v">${d.v === 1 ? "+" : "−"}</span>
+    <span>${esc(d.what)}${d.founder ? ` → ${esc(d.founder)}` : ""}${d.comment ? `<div class="sub">${esc(d.comment)}</div>` : ""}</span></li>`).join("")
+    || `<li class="sub">Nothing decided yet.</li>`;
+}
+
+async function refresh() {
+  try {
+    const r = await fetch("/dreams.json");
+    if (r.ok) { data = await r.json(); render(); }
+  } catch (e) { /* the Pi may be busy: next time */ }
+}
+
+refresh();
+setInterval(refresh, 15000);
+setInterval(() => data.open.forEach(d => rows.has(d.id) && paint(d)), 1000);
+</script>
+</body>
+</html>

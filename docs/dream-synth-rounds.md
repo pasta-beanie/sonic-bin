@@ -168,3 +168,21 @@ After voting: `.venv/bin/python -m sonic_bin.dreaming set-founders ears/dreams/l
 writes a founder to `evo/founders/` for every clip voted +: a synth dream rides on the fittest living organism
 (`--host ID` to choose), a baseline is built from its donors as before. Nothing is sent; `send-founders` (Ben's yes)
 copies founders to the Pi, and the Pi needs this code first.
+
+## The dream desk: the Pi's page holds dreams only (7 Dec, evening)
+
+Ben's redesign: the Pi's private page (http://raspberrypi.local:8770/) no longer rates organism clips. It holds
+dreams, and his vote decides each one. His choices: the Mac makes the dreams and sends them (the Pi only serves and
+breeds), a + makes a founder at once, and the organism clips stop.
+
+- Send: `.venv/bin/python -m sonic_bin.dreaming batch --seed N --send` (a new batch, straight to the page), or
+  `send-dreams <dream folders or a set>`. Each dream goes over levelled like a blind set, as an MP3 plus its
+  recipe (never served). Ids are `d<MMDDHHMM>_<nn>`.
+- Vote on the phone: play, +/−, an optional comment. A vote can be changed or taken back for a minute, then the
+  page's server settles it: + writes a founder `dream_<id>` into the nursery's founders folder (a synth dream on the
+  fittest living organism as its `[synth]` bed, a donor dream from its donors), with "Ben: <comment>" in its
+  `about`; − deletes its audio and keeps the decision. Each settled vote is a line in the nursery log
+  ("dreams: ...") so the Nursery page shows it. The breeder reads its founders folder at each fresh blood, so a
+  founder is bred from within minutes, pre-listened and kept only if it holds its own.
+- On the Pi this needs: `git pull`; a restart of `sonic-nursery` (the breeder must know the synth gene, or it would
+  strip the dream from the founder) and of `sonic-clip-page`; `sonic-clips.timer` stopped and disabled.

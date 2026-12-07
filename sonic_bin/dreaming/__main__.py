@@ -46,6 +46,9 @@ def main(argv=None) -> int:
     ba.add_argument("--seed", type=int, default=1)
     ba.add_argument("--temp", type=float, default=0.9)
     ba.add_argument("--out", default=None)
+    ba.add_argument("--send", action="store_true", help="then send the set's dreams to the Pi's dream page")
+    sd = sub.add_parser("send-dreams", help="send dreams to the Pi's dream page, where Ben votes + (founder) or - (drop)")
+    sd.add_argument("folders", nargs="+", help="dream folders, or a listening set / batch folder (its key.json lists them)")
     fs = sub.add_parser("set-founders", help="the + clips of a voted blind set as founder genomes in evo/founders/ "
                         "(a synth dream rides on a host organism as its bed); sends nothing")
     fs.add_argument("folder", help="the listening set, e.g. ears/dreams/listening/20261207_synth-dreams")
@@ -55,6 +58,20 @@ def main(argv=None) -> int:
     vp.add_argument("--port", type=int, default=8772)
     vp.add_argument("--no-browser", action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd == "send-dreams":
+        import json as _j
+        from pathlib import Path
+        from .dream import ROOT as _R
+        from .desk import send_dreams
+        folders = []
+        for f in a.folders:
+            p = Path(f) if Path(f).is_absolute() else _R / f
+            if (p / "key.json").exists():                       # a set: the dreams it was made from
+                folders += [c["folder"] for c in _j.loads((p / "key.json").read_text())["clips"]]
+            else:
+                folders.append(str(p))
+        print(send_dreams(folders))
+        return 0
     if a.cmd == "set-founders":
         from pathlib import Path
         from .dream import ROOT as _R
@@ -69,7 +86,11 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "batch":
         from .sketch import cmd_batch
-        cmd_batch(a.seed, a.temp, a.out)
+        got = cmd_batch(a.seed, a.temp, a.out)
+        if a.send:
+            import json as _j
+            from .desk import send_dreams
+            print(send_dreams([c["folder"] for c in _j.loads((got / "key.json").read_text())["clips"]]))
         return 0
     if a.cmd == "sketch":
         from .sketch import cmd_sketch
