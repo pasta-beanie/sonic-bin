@@ -147,6 +147,8 @@ Since 7 December anyone can hear sonic-bin at **https://bnsh.io/sonic-bin/**: th
 
 From the 7 December day session (`docs/overnight/2026-12-07-day-session.md`), all switchable and identical to before when off: new pad voices (soft FM, noise through tuned resonators) a pad genome can carry; ways for the pad organism to be heard again (through the world's wash, or directly); the drone thinning the texture's clouds as it swells (`couple`); and a *steward* that holds the four and, if the mix stays unhealthy, auditions one replacement and keeps it only if things improve.
 
+The steward plays in the live set since 7 December evening: `config.toml [steward] mode` is `act` (it swaps), `shadow` (it decides and logs only) or `off`. Acting, it writes one plain sentence for each audition, keep and revert to `logs/steward-diary.txt`, and the habitat page shows the latest under "what changed tonight" (pro mode). `python -m sonic_bin.tools.crowd --page` (or `/crowd` on the habitat page) compares Ben's votes with the radio visitors', read-only.
+
 ## License
 
 MIT (`LICENSE`). The field recordings and samples (`media/externals/`, `sonic_bin/samples/`) and the liked tracks (`media/liked-songs/`) are other people's work and are not in the repository.

@@ -113,6 +113,7 @@ class Session:
         self.osc_in = None
         self.nodes_evo = None          # the four nodes' newcomers, from the style's population
         self.verdicts = None           # Ben's votes, notes and kick-outs (evo/verdicts.py)
+        self.steward = None            # holds the four, auditions when the mix stays unhealthy (nodes/steward_live.py)
         from .nodes.console import Console
         self.console = Console(lambda: self.engine.piece)   # the main thread's one hand on the group
         from .nodes.combos import VOTES
@@ -175,6 +176,10 @@ class Session:
             self.verdicts = (Verdicts(ev.root, ev.box, ev.main_root) if ev is not None
                              else for_habitat(self.cfg.get("nodes", {})))
             self.reactions.verdicts, self.reactions.evolution = self.verdicts, ev
+            from .nodes.steward_live import for_session       # [steward] mode: off, shadow or act
+            self.steward = for_session(self.cfg.get("steward", {}), self.console,
+                                       getattr(self.ears, "ring", None), self.sr, ev,
+                                       sounding=lambda: bool(self.engine.playing))
 
     def _start_pump(self):
         from .osc.sender import EventPump, OscOut
@@ -606,6 +611,8 @@ def run(argv: list[str]) -> int:
             sess.poll_td(now)
             if sess.nodes_evo is not None:
                 sess.nodes_evo.poll()
+            if sess.steward is not None:
+                sess.steward.poll()
             if now - last_freeze > 5.0:
                 # long-lived data (event logs, history) out of the garbage collector's
                 # reach, so its sweeps stay short (normal freeing is unaffected)

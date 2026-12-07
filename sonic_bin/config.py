@@ -32,6 +32,7 @@ DEFAULTS: dict = {
                   "max_disk_mb": 300.0, "min_fitness": 0.3, "interval_s": 2.0, "crossover": 0.35, "seed": 1,
                   "prelisten_s": 40.0, "quick_s": 8.0, "fresh_blood_every": 50},
     "web": {"port": 8765, "open_browser": True, "quit_when_closed": True},
+    "steward": {"mode": "off", "seed": 1},
     "nursery": {"root": "evo/styles/ambient", "workers": 2, "duty": 0.5, "checkpoint_h": 24.0, "pause_c": 80.0,
                 "resume_c": 70.0, "min_free_gb": 4.0, "max_disk_mb": 20000.0, "ntfy_topic": "", "host": "bencpi@raspberrypi.local",
                 "path": "~/sonic-bin"},

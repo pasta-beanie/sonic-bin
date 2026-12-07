@@ -85,6 +85,7 @@ class WebBridge:
         self._seen_page = False       # a page has been open ...
         self._gone_at = None          # ... and when the last one left (None while one is open)
         self.notes_root = cfg.get("notes_root")   # where the notes are kept (None: the population, evo/view.home())
+        self.diary_path = cfg.get("diary")        # the steward's diary (None: logs/steward-diary.txt)
         self.verdicts = None          # evo/verdicts.Verdicts, set by the app; None: built from notes_root on first use
         self.reactions = None         # nodes/reactions.Reactions, set by the app; None: built on first use
 
@@ -115,6 +116,9 @@ class WebBridge:
                     return self._workbench_get(path, self.path.partition("?")[2])
                 if path == "/notes":
                     return self._notes_get(self.path.partition("?")[2])
+                if path == "/diary":                        # the steward's diary (nodes/diary.py): read-only
+                    from ..nodes import diary
+                    return self.reply_json({"lines": diary.tonight(bridge.diary_path)})
                 if path == "/crowd":                        # crowd vs curator (tools/crowd.py): read-only
                     from ..tools import crowd
                     return self.reply(200, crowd.page(crowd.compare(self._notes_root())).encode(),

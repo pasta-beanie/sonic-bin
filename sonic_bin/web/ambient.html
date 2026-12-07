@@ -184,6 +184,10 @@
   .log-lines .t { color: var(--text-3); font-variant-numeric: tabular-nums; }
   .log-lines .who { color: var(--text); }
   .log-lines .empty { color: var(--text-3); display: block; }
+  .diary-lines { list-style: none; margin: 0; padding: 6px 12px 12px; max-height: 11em; overflow-y: auto; color: var(--text-2); }
+  .diary-lines li { margin: 0 0 4px; }
+  .diary-lines .t { color: var(--text-3); font-variant-numeric: tabular-nums; margin-right: 8px; }
+  .diary-lines .empty { color: var(--text-3); }
   .prompt { padding: 2px 16px 12px; color: var(--text-2); }
   .pro-foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; margin-top: 18px; color: var(--text-3); }
   .pro-foot a { color: var(--text-2); }
@@ -368,6 +372,11 @@
           </div>
         </div>
       </section>
+
+      <section class="panel" aria-labelledby="hDiary">
+        <div class="panel-head"><span class="b" id="hDiary">[ what changed tonight ]</span></div>
+        <ol class="diary-lines" id="diary" aria-live="polite"><li class="empty">nothing yet tonight</li></ol>
+      </section>
     </aside>
   </main>
 
@@ -442,6 +451,19 @@ if (!DEMO) {
   es.addEventListener("snap", e => onSnap(JSON.parse(e.data)));
   es.addEventListener("o", e => onOnset(roleOf[+e.data]));
 }
+
+/* ---------------- what changed tonight: the steward's diary, read only ---------------- */
+function showDiary(lines) {
+  const el = document.getElementById("diary");
+  if (!el) return;
+  el.innerHTML = lines && lines.length
+    ? lines.slice().reverse().map(l => `<li><span class="t">${esc(l.time)}</span>${esc(l.text)}</li>`).join("")
+    : '<li class="empty">nothing yet tonight</li>';
+}
+function pollDiary() {
+  fetch("/diary").then(r => r.ok ? r.json() : { lines: [] }).then(d => showDiary(d.lines)).catch(() => {});
+}
+if (!DEMO) { pollDiary(); setInterval(pollDiary, 30000); }
 
 /* ---------------- demo: a calm stand-in for sonic-bin ---------------- */
 const demo = {

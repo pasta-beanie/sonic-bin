@@ -107,6 +107,11 @@ page = "renders/radio" # the fours, their list and the visitors' verdicts (on th
 target = 10            # fours on air
 per_run = 1            # fours made every 40 minutes (sonic-radio-refill.timer); ~1.5 min of one core each, never above 68 °C
 
+[steward]              # holds the four; if the mix stays muddy or still, auditions one replacement and keeps it only
+                       # if it helped (sonic_bin/nodes/steward.py). Its diary: logs/steward-diary.txt, on the habitat page
+mode = "act"           # "act" (Ben, 7 Dec): it swaps organisms live. "shadow": decides and logs only. "off": no steward
+seed = 1
+
 [web]                  # the habitat page
 port = 8765            # http://127.0.0.1:8765/ (this Mac only; the next free port if it is taken)
 open_browser = true    # open it in the default browser at start

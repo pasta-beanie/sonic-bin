@@ -24,7 +24,8 @@ and may hand the group an offer, like the breeder's newcomers.
              swaps one slot back and forth.
 
 mode "shadow": it decides and logs exactly as it would, and acts on nothing. "act": it acts. Every
-decision is logged as (time s, what, part, why, numbers).
+decision is logged as (time s, what, part, why, numbers). Given a diary (nodes/diary.py), an acting
+steward also has each audition, keep and revert written down as one plain sentence.
 """
 from __future__ import annotations
 
@@ -152,11 +153,13 @@ class Audition:
 
 
 class Steward:
-    def __init__(self, pool: dict, mode: str = "shadow", seed: int = 1, healthy: dict | None = None):
+    def __init__(self, pool: dict, mode: str = "shadow", seed: int = 1, healthy: dict | None = None, diary=None):
         """pool: part -> {id: genome}, the organisms it may audition (never written). mode: "shadow"
-        (decide and log, act on nothing) or "act"."""
+        (decide and log, act on nothing) or "act". diary: nodes/diary.Diary, told of every audition,
+        keep and revert after it is decided (None: no diary); it only watches."""
         self.pool = pool
         self.mode = mode
+        self.diary = diary
         self.rng = np.random.default_rng(seed + 4242)
         self.healthy = dict(healthy or HEALTHY)
         self.log: list = []
@@ -171,6 +174,8 @@ class Steward:
 
     def _say(self, t: float, what: str, role: str | None, why: str, **nums) -> None:
         self.log.append({"t": round(t, 1), "what": what, "role": role, "why": why, "mode": self.mode, **nums})
+        if self.diary is not None and what in ("audition", "keep", "revert"):
+            self.diary.note(self.log[-1], self.aud)
 
     # --- every check (a bar) ----------------------------------------------------------
     def check(self, t: float, window: np.ndarray, sr: int, group) -> None:
