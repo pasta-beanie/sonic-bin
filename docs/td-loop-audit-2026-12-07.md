@@ -103,7 +103,22 @@ Each of the three closes its own circle through the picture: the pad's level set
 length (so brightness), the texture's level sets the push (so motion and detail), the drone's
 level sets the size of the swirls.
 
-Not measured live yet: the running set has to be restarted to load the change.
+Measured live after a restart (3 minutes, coupling 1.0):
+
+| What | Low | Middle | High |
+|---|---|---|---|
+| Accent rate multiplier | 0.62 | 1.21 | 1.91 |
+| Texture cloud multiplier | 0.63 | 1.33 | 1.90 |
+| Pad brightness shift | -0.12 | +0.06 | +0.16 |
+| Drone lift (dB) | -1.0 | +0.6 | +1.3 |
+
+- All three picture readings (motion, edges, brightness) rose and fell together: high for the
+  first 90 s (0.7 to 0.85), usual at 2 minutes, low by 3 minutes (0.2 to 0.35). So the four
+  swell and settle as one slow breath, not independently. My reading: this picture gets busier,
+  more detailed and brighter all at once, so three channels carry roughly one signal.
+- The pad organism playing at the time read -63 dB (the world's wash was standing in for it), so
+  the pad's brightness shift was probably not audible in this sample.
+- No warnings, link held.
 
 ## Open questions for the next step
 
