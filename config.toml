@@ -101,6 +101,13 @@ grace_min = 2          # a rating goes to the nursery once it has stood this lon
 page = "renders/clips-ambient"         # the clips and their list (on the Pi)
 ratings = "renders/clips-ambient-ratings" # one file per rating, as the page saves them
 
+[radio]                # the bnsh.io radio (evo/radio.py, docs/radio.md): fours rendered on the Pi, for anyone
+host = "127.0.0.1"     # only the Cloudflare tunnel on the Pi reaches it; never forwarded on the router
+port = 8771
+page = "renders/radio" # the fours, their list and the visitors' verdicts (on the Pi)
+target = 10            # fours on air
+per_run = 3            # fours made every 2 hours (sonic-radio.timer); ~2 min of one core each
+
 [web]                  # the habitat page
 port = 8765            # http://127.0.0.1:8765/ (this Mac only; the next free port if it is taken)
 open_browser = true    # open it in the default browser at start

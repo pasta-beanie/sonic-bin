@@ -1,0 +1,11 @@
+# Every 2 hours, an hour out of step with the clip page's refill, so the two never render together.
+
+[Unit]
+Description=refill the sonic-bin radio every 2 hours
+
+[Timer]
+OnBootSec=70min
+OnUnitActiveSec=2h
+
+[Install]
+WantedBy=timers.target

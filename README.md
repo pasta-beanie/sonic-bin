@@ -139,6 +139,10 @@ The Pi was moved to ambient on 5 December and seeded from the ten hand-made foun
 - **See it:** on the Pi, `systemctl --user status sonic-nursery` (running or not, and why it last stopped); `~/sonic-bin/logs/overnight.log` (every 10 minutes: births so far and the temperature; every pause for heat). From the Mac: `python -m sonic_bin.tools.pi_sync status`.
 - **Stop it:** `systemctl --user stop sonic-nursery` (the breeder finishes what it's doing; nothing is lost). `systemctl --user disable sonic-nursery` keeps it from starting at boot.
 
+## The radio on bnsh.io
+
+Since 7 December anyone can hear sonic-bin at **https://bnsh.io/sonic-bin/**: the Pi renders a 90-second *four* (four living organisms together in the ambient world) every 40 minutes or so, and the page plays them one after another like a radio. Visitors can vote + or −, kick, and write a note under each organism, and every one counts on the Pi: votes go straight to the nursery (weighing half in the taste model, which learns your taste), a visitor's kick is a strong down-vote that never retires anything, and notes come back to the Mac for `/notes` (never shown publicly). The door is a Cloudflare tunnel to `radio.bnsh.io`, which reaches the radio and nothing else on the Pi. Setup and rules: [docs/radio.md](docs/radio.md).
+
 ## Experiments that are off by default
 
 From the 7 December day session (`docs/overnight/2026-12-07-day-session.md`), all switchable and identical to before when off: new pad voices (soft FM, noise through tuned resonators) a pad genome can carry; ways for the pad organism to be heard again (through the world's wash, or directly); the drone thinning the texture's clouds as it swells (`couple`); and a *steward* that holds the four and, if the mix stays unhealthy, auditions one replacement and keeps it only if things improve.

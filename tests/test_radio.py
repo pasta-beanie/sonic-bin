@@ -1,0 +1,194 @@
+"""The bnsh.io radio (evo/radio.py): visitors' votes, kicks and notes are counted on the Pi, by its
+rules: one vote or kick per visitor per organism, a kick never retires, a silent part takes notes
+only, and only organisms in a four on air can be judged."""
+import json
+import shutil
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from sonic_bin.evo import radio as R
+from sonic_bin.evo.mailbox import take_inbox
+
+FID = "r1796652211abcd"
+FOUR = {"id": FID, "made": 1, "seconds": 90.0, "key": "dorian on 55 Hz",
+        "parts": {"drone": {"id": "a00001", "gen": 3, "silent": None},
+                  "pad": {"id": "a00002", "gen": 1, "silent": "the world's wash on the drone's note"},
+                  "texture": {"id": "a00003", "gen": 2, "silent": None},
+                  "accents": {"id": "a00004", "gen": 9, "silent": None}}}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.page, self.root = self.tmp / "radio", self.tmp / "pop"
+        (self.page / "fours").mkdir(parents=True)
+        self.root.mkdir()
+        (self.root / "state.json").write_text(json.dumps({"living": ["a00001"], "counter": 42, "counted": []}))
+        R.write_list(self.page, [FOUR])
+        (self.page / "fours" / f"{FID}.mp3").write_bytes(b"ID3 not really")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+class TestLedger(Base):
+    def test_a_vote_reaches_the_breeder_as_a_visitors(self):
+        L = R.Ledger(self.page, self.root)
+        out = L.give("v1", FOUR, "drone", "a00001", "vote", 1)
+        self.assertEqual(out["state"], "sent")
+        msgs = take_inbox(self.root, [])
+        self.assertEqual(msgs, [("vote", "a00001", 1, "visitor", "+ on the bnsh.io radio (drone)")])
+
+    def test_one_vote_per_visitor_per_organism_but_others_count(self):
+        L = R.Ledger(self.page, self.root)
+        L.give("v1", FOUR, "drone", "a00001", "vote", 1)
+        with self.assertRaises(R.Refused):
+            L.give("v1", FOUR, "drone", "a00001", "vote", -1)
+        with self.assertRaises(R.Refused):
+            L.give("v1", FOUR, "drone", "a00001", "kick")
+        L.give("v2", FOUR, "drone", "a00001", "vote", -1)
+        self.assertEqual(L.tallies()["a00001"], {"up": 1, "down": 1, "kicks": 0, "notes": 0})
+
+    def test_a_kick_is_a_strong_down_vote_and_never_retires(self):
+        L = R.Ledger(self.page, self.root)
+        L.give("v1", FOUR, "texture", "a00003", "kick")
+        msgs = take_inbox(self.root, [])
+        self.assertEqual([m[0] for m in msgs], ["vote"])
+        self.assertEqual(msgs[0][2], R.VISITOR_KICK)
+        self.assertFalse((self.root / "habitat-notes.jsonl").exists())     # the habitat never leaves it out
+
+    def test_a_silent_part_takes_a_note_only(self):
+        L = R.Ledger(self.page, self.root)
+        with self.assertRaises(R.Refused) as e:
+            L.give("v1", FOUR, "pad", "a00002", "vote", 1)
+        self.assertEqual(e.exception.code, 409)
+        L.give("v1", FOUR, "pad", "a00002", "note", text="  lovely   wash ")
+        d = json.loads((self.root / R.NOTES).read_text())
+        self.assertEqual((d["id"], d["text"], d["role"]), ("a00002", "lovely wash", "pad"))
+        self.assertEqual(take_inbox(self.root, []), [])
+
+    def test_only_the_organism_playing_that_part(self):
+        L = R.Ledger(self.page, self.root)
+        with self.assertRaises(R.Refused):
+            L.give("v1", FOUR, "drone", "a00003", "vote", 1)
+
+    def test_notes_are_limited(self):
+        L = R.Ledger(self.page, self.root)
+        for i in range(R.NOTES_PER_ORGANISM):
+            L.give("v1", FOUR, "accents", "a00004", "note", text=f"note {i}")
+        with self.assertRaises(R.Refused):
+            L.give("v1", FOUR, "accents", "a00004", "note", text="one more")
+
+    def test_the_ledger_survives_a_restart(self):
+        R.Ledger(self.page, self.root).give("v1", FOUR, "drone", "a00001", "vote", 1)
+        with self.assertRaises(R.Refused):
+            R.Ledger(self.page, self.root).give("v1", FOUR, "drone", "a00001", "vote", 1)
+
+    def test_counted_once_the_breeder_has_it(self):
+        L = R.Ledger(self.page, self.root)
+        mid = L.give("v1", FOUR, "drone", "a00001", "vote", 1)["mid"]
+        self.assertEqual(L.states([mid]), {mid: "sent"})
+        (self.root / "state.json").write_text(json.dumps({"counted": [mid]}))
+        self.assertEqual(L.states([mid]), {mid: "counted"})
+
+    def test_no_address_is_stored(self):
+        L = R.Ledger(self.page, self.root)
+        who = L.visitor("203.0.113.7")
+        L.give(who, FOUR, "drone", "a00001", "vote", 1)
+        self.assertNotIn("203.0.113.7", (self.page / "verdicts.jsonl").read_text())
+
+
+class TestRefill(Base):
+    def test_keeps_the_newest_and_drops_the_rest(self):
+        from unittest import mock
+        made = iter([{"id": "r0000000002aaaa", "parts": FOUR["parts"]}])
+        with mock.patch.object(R, "make_one", lambda page, root: next(made)), \
+                mock.patch.object(R, "temperature", lambda: 50.0):
+            out = R.refill(self.page, self.root, target=1, per_run=1)
+        self.assertEqual(out["dropped"], [FID])
+        self.assertEqual([f["id"] for f in R.read_list(self.page)], ["r0000000002aaaa"])
+        self.assertFalse((self.page / "fours" / f"{FID}.mp3").exists())
+
+    def test_too_warm_makes_nothing(self):
+        from unittest import mock
+        with mock.patch.object(R, "temperature", lambda: 79.0):
+            out = R.refill(self.page, self.root, per_run=2)
+        self.assertEqual(out["made"], [])
+        self.assertEqual(len(R.read_list(self.page)), 1)
+
+
+class TestServer(Base):
+    def setUp(self):
+        super().setUp()
+        self.srv = R.serve(self.page, self.root, "127.0.0.1", 0)
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        super().tearDown()
+
+    def req(self, path, body=None, headers=None):
+        h = {"Origin": "https://bnsh.io", **(headers or {})}
+        if body is not None:
+            h["Content-Type"] = "application/json"
+        r = urllib.request.Request(self.url + path, data=None if body is None else json.dumps(body).encode(),
+                                   headers=h, method="POST" if body is not None else "GET")
+        try:
+            with urllib.request.urlopen(r, timeout=5) as resp:
+                return resp.status, resp.read(), resp.headers
+        except urllib.error.HTTPError as e:
+            out = e.code, e.read(), e.headers
+            e.close()
+            return out
+
+    def test_the_list_with_tallies_and_cors(self):
+        code, body, h = self.req("/radio.json")
+        self.assertEqual(code, 200)
+        self.assertEqual(h["Access-Control-Allow-Origin"], "https://bnsh.io")
+        self.assertEqual(json.loads(body)[0]["parts"]["drone"]["visitors"]["up"], 0)
+
+    def test_a_vote_through_the_door(self):
+        code, body, _ = self.req("/verdict", {"four": FID, "role": "drone", "id": "a00001", "kind": "vote", "v": 1},
+                                 {"CF-Connecting-IP": "198.51.100.1"})
+        self.assertEqual(code, 200, body)
+        code, _, _ = self.req("/verdict", {"four": FID, "role": "drone", "id": "a00001", "kind": "vote", "v": 1},
+                              {"CF-Connecting-IP": "198.51.100.1"})
+        self.assertEqual(code, 409)
+        code, _, _ = self.req("/verdict", {"four": FID, "role": "drone", "id": "a00001", "kind": "vote", "v": 1},
+                              {"CF-Connecting-IP": "198.51.100.2"})
+        self.assertEqual(code, 200)
+        _, body, _ = self.req("/radio.json")
+        self.assertEqual(json.loads(body)[0]["parts"]["drone"]["visitors"]["up"], 2)
+        _, body, _ = self.req("/stats.json")
+        self.assertEqual(json.loads(body)["verdicts"]["votes"], 2)
+
+    def test_refused_from_another_site_or_off_air(self):
+        code, _, _ = self.req("/verdict", {"four": FID, "role": "drone", "id": "a00001", "kind": "vote", "v": 1},
+                              {"Origin": "https://evil.example"})
+        self.assertEqual(code, 403)
+        code, _, _ = self.req("/verdict", {"four": "r0000000009ffff", "role": "drone", "id": "a00001",
+                                           "kind": "vote", "v": 1})
+        self.assertEqual(code, 410)
+
+    def test_the_mp3_and_nothing_else(self):
+        code, body, h = self.req(f"/fours/{FID}.mp3")
+        self.assertEqual((code, h["Content-Type"]), (200, "audio/mpeg"))
+        self.assertEqual(self.req("/fours/../radio.json")[0], 404)
+        self.assertEqual(self.req("/verdicts.jsonl")[0], 404)
+        self.assertEqual(self.req("/.visitor-salt")[0], 404)
+
+
+class TestTaste(unittest.TestCase):
+    def test_a_visitor_weighs_less_than_ben(self):
+        from sonic_bin.evo import taste as T
+        self.assertLess(T.VISITOR_WEIGHT, 1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

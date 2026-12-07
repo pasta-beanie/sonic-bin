@@ -12,7 +12,8 @@ few votes cannot make it overconfident) predicts P(you like it) for any organism
 The gate: the model steers nothing until it has earned it. It needs at least MIN_VOTES
 votes and a leave-one-out accuracy above MIN_ACCURACY; above that the weight grows with the
 accuracy, up to MAX_WEIGHT at 100 %. Your votes count fully; Claude's (`by: claude`) count
-CLAUDE_WEIGHT, in training and in the accuracy check.
+CLAUDE_WEIGHT, in training and in the accuracy check;
+visitors' on the bnsh.io radio (`by: visitor`) VISITOR_WEIGHT.
 """
 from __future__ import annotations
 
@@ -44,6 +45,9 @@ MAX_WEIGHT = 0.8
 CLAUDE_WEIGHT = 0.5
 KICKED_WHY = "kicked out"  # how a kick-out's vote begins its why (evo/verdicts.py)
 KICK_WEIGHT = 3.0           # a kick-out on the habitat page (6 Dec): a strong dislike, three votes' worth
+VISITOR_WEIGHT = 0.5        # a bnsh.io radio visitor's vote (7 Dec, evo/radio.py): counted, but it's Ben's taste
+                            # the model learns; all visitors are one voter, so only the first visitor vote on an
+                            # organism trains it (taste call, IDEAS)
 
 
 def gate(n_votes: int, accuracy) -> float:
@@ -126,6 +130,7 @@ def votes(pop):
                 X.append(x)
                 y.append(1.0 if f["value"] > 0 else 0.0)
                 sw.append(CLAUDE_WEIGHT if f.get("by") == "claude"
+                          else VISITOR_WEIGHT if f.get("by") == "visitor"
                           else KICK_WEIGHT if str(f.get("why", "")).startswith(KICKED_WHY) else 1.0)
                 ids.append(gid)
     return X, y, sw, ids

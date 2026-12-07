@@ -1,0 +1,17 @@
+# The bnsh.io radio's public door (sonic_bin/evo/radio.py, docs/radio.md): 127.0.0.1:8771, which only
+# the Cloudflare tunnel reaches (radio.bnsh.io). A user service, like the nursery:
+#   systemctl --user enable --now ~/sonic-bin/deploy/sonic-radio.service
+
+[Unit]
+Description=sonic-bin radio (votes, notes and kicks from bnsh.io)
+
+[Service]
+WorkingDirectory=%h/sonic-bin
+Environment=SONIC_BIN_HEADLESS=1
+ExecStart=%h/sonic-bin/.venv/bin/python -m sonic_bin.evo.radio serve
+Nice=10
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
