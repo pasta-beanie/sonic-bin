@@ -46,6 +46,7 @@ SEP = "==sonic-bin=="
 WARN_S = 30 * 60                # the page warns when the Pi hasn't been reached for this long
 HEARTBEAT_S = 300.0             # the four are sent again this often, so the page knows the set still plays
 MAC_PLAYING = "mac-playing.json"
+TELL_AFTER_S = 2.0           # a change of the four is told this long after it (half a bar: not on the bar line)
 SOON_S = 30.0                   # after a vote the next sync comes this soon (votes given together travel together)
 
 
@@ -72,7 +73,10 @@ def _last(b: bytes) -> str:
 
 def _run(args, data=b""):
     try:
-        return subprocess.run(args, input=data, capture_output=True, timeout=TIMEOUT_S)
+        # close_fds=False lets macOS start ssh/rsync with posix_spawn, not a fork of this whole process,
+        # which holds Python's lock and made the audio block at a swap late (7 Dec); our files are not
+        # inherited anyway (Python opens them non-inheritable)
+        return subprocess.run(args, input=data, capture_output=True, timeout=TIMEOUT_S, close_fds=False)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Failed(str(e)) from None
 
@@ -200,6 +204,7 @@ class Syncer:
         while not self._stop.is_set():
             self._four_changed.wait(HEARTBEAT_S)
             self._four_changed.clear()
+            self._stop.wait(TELL_AFTER_S)            # off the bar line, where the swap's audio work is
             if self._stop.is_set() or not self.four:
                 continue
             four = self.four

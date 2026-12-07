@@ -4,7 +4,7 @@
 device = ""            # "" = system default output, or part of a device name, e.g. "MacBook Air Speakers"
 samplerate = 48000
 blocksize = 512        # samples per callback block (512 = 10.7 ms)
-latency = "low"        # "low", "high", or seconds as a number
+latency = 0.1          # "low", "high", or seconds: 0.1 rides out a late block (the "new sound" clip, 7 Dec; "low" ~40 ms did not)
 
 [safety]
 limiter_ceiling_db = -1.0      # hard ceiling on the master bus

@@ -309,14 +309,24 @@ class TexturePart(Part):
         self.cloud_at = -1e9
         self.n = 0
 
+    def field_band(self) -> tuple[float, float]:
+        """The field bed's band, under the world's ceiling."""
+        top = min(FIELD_TOP_HZ, self.world.ceiling.field_hz or FIELD_TOP_HZ)
+        lo, hi = self.g["field_band"]
+        lo = min(lo, top / 2)
+        return lo, min(hi, top)
+
+    def prepare(self, sr: int) -> None:
+        """Built for a swap (main thread): design the bed's filter now, not at the bar line."""
+        if self.g["field"] and self.g["field_level"] > 0:
+            from ..dsp.field import band_sos
+            band_sos(*self.field_band(), int(sr))
+
     def begin(self, p, sc, fade_s):
         d = self.g
         self.held = []
         if d["field"] and d["field_level"] > 0:
-            top = min(FIELD_TOP_HZ, self.world.ceiling.field_hz or FIELD_TOP_HZ)    # the world's ceiling for the bed
-            lo, hi = d["field_band"]
-            lo = min(lo, top / 2)
-            self.held = [p.field(self.layers[1], d["field"], amp=d["field_level"] * CALIBRATE["field"], band=(lo, min(hi, top)),
+            self.held = [p.field(self.layers[1], d["field"], amp=d["field_level"] * CALIBRATE["field"], band=self.field_band(),
                                  attack_ms=max(fade_s, 6.0) * 1000.0, level=self.level(p, sc))]
         self.cloud_at = p.now / p.sr - self.g["cloud_s"] * self.g["gap"] * 0.6      # the first cloud soon
 

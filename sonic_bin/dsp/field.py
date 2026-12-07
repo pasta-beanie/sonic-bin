@@ -16,6 +16,7 @@ its level follows a Line (the weather), like the drone and the pad.
 """
 from __future__ import annotations
 
+import functools
 import math
 import re
 import subprocess
@@ -124,6 +125,17 @@ def noise(sr: int = SR, seconds: float = 20.0) -> np.ndarray:
     return b
 
 
+@functools.lru_cache(maxsize=256)
+def band_sos(lo: float, hi: float, sr: int) -> np.ndarray:
+    """A bed's band-pass, 24 dB/oct (was 12: goal loop iter04b, with the bed's top at 3.5 kHz in
+    organism.py). Designed once per band and kept: designing it at a swap's bar line, on the audio
+    thread, made that block late (the clip at "new sound", 7 Dec). TexturePart.prepare designs a
+    newcomer's band when it is built, on the main thread."""
+    lo, hi = float(lo), float(min(hi, 0.45 * sr))
+    sos = signal.butter(4, [lo, max(lo * 1.5, hi)], btype="band", fs=sr, output="sos")
+    return sos
+
+
 class FieldBed(Held):
     kind = "field"
     stereo = True
@@ -141,8 +153,7 @@ class FieldBed(Held):
         self.X = int(min(XFADE_S * sr, n // 4))
         self.P = max(1, n - self.X)                              # the loop's period
         self.off = int(rng.integers(0, self.P)) if n else 0       # each bed starts somewhere else in it
-        lo, hi = float(band[0]), float(min(band[1], 0.45 * sr))
-        self.sos = signal.butter(4, [lo, max(lo * 1.5, hi)], btype="band", fs=sr, output="sos")   # 24 dB/oct (was 12: goal loop iter04b, with the bed's top at 3.5 kHz in organism.py)
+        self.sos = band_sos(float(band[0]), float(band[1]), int(sr)).copy()    # its own (sosfilt wants it writable)
         self.zi = np.zeros((self.sos.shape[0], 2, 2))
         self.warmth = float(warmth)
         self.dw = 2 * math.pi / max(1.0, drift_s * sr)

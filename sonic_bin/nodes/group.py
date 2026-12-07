@@ -422,6 +422,9 @@ class Group:
         if r == "drone":
             self.key_move(node)
             prepare_washes(self.spec.styles, node.genome, self.p.sr, self.spec.seed)
+        elif r == "texture":                        # its bed's filter, designed now and not at the bar line
+            node.part.world = self.style.for_part(r, self.spec.gains_db.get(r, 0.0))
+            node.part.prepare(self.p.sr)
         return node
 
     def kick(self, r: str, gid: str) -> bool:
