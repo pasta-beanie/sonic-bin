@@ -200,11 +200,10 @@ class DreamFounders(unittest.TestCase):
 
     def test_send_refuses_anything_but_dream_founders(self):
         from sonic_bin.dreaming import founder
-        with mock.patch("sonic_bin.tools.pi_sync._ssh") as ssh, \
-                mock.patch("sonic_bin.tools.pi_sync._where", return_value=("pi", "~/r", "~/r/evo/styles/ambient", None)):
+        with mock.patch("sonic_bin.tools.pi_link.link") as link:
             with self.assertRaises(ValueError):
                 founder.send([D.ROOT / "evo" / "founders" / "abyss.toml"])
-            ssh.assert_not_called()
+            link.return_value.put.assert_not_called()
 
 
 def ROOT_OF(d: dict) -> Path:

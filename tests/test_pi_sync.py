@@ -1,6 +1,7 @@
-"""The Mac's sync with the Pi nursery (docs/plan-pi-nursery.md, block 5). The "Pi" is a local folder
-reached through a stand-in ssh that runs the command here, so rsync and the shell commands are the
-real ones; a flag file makes the stand-in fail the way an unreachable Pi does."""
+"""The Mac's sync with the Pi nursery (docs/plan-pi-nursery.md, block 5). The "Pi" is the Pi link's
+stand-in (tools/pi_link.PiLink.local_pi): a local folder reached through an ssh that runs the command
+here, so rsync and the shell commands are the real ones; a flag file makes it fail the way an
+unreachable Pi does, or lose its answer after running."""
 import io
 import json
 import time
@@ -12,36 +13,24 @@ from pathlib import Path
 from unittest import mock
 
 from sonic_bin.evo.review import inbox_line, take_inbox
+from sonic_bin.tools import pi_link
 from sonic_bin.tools import pi_sync as PS
-
-FAKE_SSH = """#!/bin/sh
-# a stand-in for ssh: the "Pi" is this machine
-[ -e "{down}" ] && {{ echo "ssh: connect to host pi port 22: No route to host" >&2; exit 255; }}
-while [ $# -gt 0 ]; do case "$1" in -o|-p|-l) shift 2;; -*) shift;; *) break;; esac; done
-shift
-sh -c "$*"; rc=$?
-[ -e "{lost}" ] && {{ echo "Connection reset by peer" >&2; exit 255; }}   # it ran; the answer was lost
-exit $rc
-"""
 
 
 class TestPiSync(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.down, self.lost = self.tmp / "pi-is-down", self.tmp / "answer-lost"
-        ssh = self.tmp / "fake-ssh"
-        ssh.write_text(FAKE_SSH.format(down=self.down, lost=self.lost))
-        ssh.chmod(0o755)
-        self.repo = self.tmp / "pi" / "sonic-bin"
-        self.pi = self.repo / "evo" / "styles" / "chip"
         self.mac = self.tmp / "mac" / "chip"
+        self.link = pi_link.PiLink.local_pi(self.tmp / "pihome", self.mac, root="evo/styles/chip")
+        self.down, self.lost = self.tmp / "pihome" / ".unreachable", self.tmp / "pihome" / ".answer-lost"
+        self.repo = Path(self.link.repo)
+        self.pi = Path(self.link.pop)
         for d in ("genomes", "archive", "bookmarks", "founders", "fossils", "snapshots/overnight-x", "reviews"):
             (self.pi / d).mkdir(parents=True)
         (self.repo / "logs").mkdir()
         (self.repo / "logs" / "overnight.log").write_text("13:40 born c00093\n13:41 born c00094: living\n")
         self.mac.mkdir(parents=True)
-        self.patches = [mock.patch.object(PS, "SSH", [str(ssh)]),
-                        mock.patch.object(PS, "_where", lambda: ("pi", str(self.repo), str(self.pi), self.mac))]
+        self.patches = [mock.patch.object(pi_link, "link", lambda: self.link)]
         for p in self.patches:
             p.start()
 
@@ -157,7 +146,7 @@ class TestPiSync(unittest.TestCase):
         d = json.loads((self.pi / PS.MAC_PLAYING).read_text())
         self.assertEqual((d["open"], d["four"]), (False, {}))
         self.assertEqual(list(self.pi.glob(".mac-playing-*")), [])          # never half a file
-        self.assertNotIn(PS.MAC_PLAYING, PS.PULL)                            # it never comes back to the Mac
+        self.assertNotIn(PS.MAC_PLAYING, PS.COPY_ALL)                          # it never comes back to the Mac
 
     def test_an_unreachable_pi_never_stops_the_set(self):
         self.down.touch()

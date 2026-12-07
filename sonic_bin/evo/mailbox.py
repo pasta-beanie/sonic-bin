@@ -104,6 +104,15 @@ def message(d: dict) -> tuple | None:
     return None
 
 
+def inbox_name(data: bytes, stamp: int | None = None) -> str:
+    """The name of one whole inbox file holding data: inbox-<hash>.jsonl, or inbox-<stamp>-<hash>.jsonl
+    (stamp: time.time_ns(), so files made here sort by when). Only the breeder reads these, by
+    "inbox-*.jsonl" (take_inbox). Without a stamp the same data always has the same name: a push
+    repeated after a lost answer replaces its own file, not a second copy."""
+    h = hashlib.sha1(data).hexdigest()[:12]
+    return f"inbox-{h}.jsonl" if stamp is None else f"inbox-{stamp:020d}-{h}.jsonl"
+
+
 def drop_in(root, lines: list) -> None:
     """Hand the breeder lines as one whole file, inbox-<hash>.jsonl: written under a temporary
     name, then moved. An append to inbox.jsonl could land in a file the breeder (another process)
@@ -115,7 +124,7 @@ def drop_in(root, lines: list) -> None:
     now = time.time_ns()                          # in the name too: Linux file times are coarse (ms)
     tmp = root / f".inbox-{os.getpid()}-{now}.part"
     tmp.write_bytes(data)
-    tmp.replace(root / f"inbox-{now:020d}-{hashlib.sha1(data).hexdigest()[:12]}.jsonl")
+    tmp.replace(root / inbox_name(data, now))
 
 
 def _age(p) -> tuple:

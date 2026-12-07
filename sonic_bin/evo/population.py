@@ -39,6 +39,10 @@ def _write_json(path: Path, obj):
 
 
 FOLDERS = ("genomes", "bookmarks", "archive", "founders")     # where an organism's file may be, in this order
+# What a copy of a population holds (the Mac's copy of the Pi's, tools/pi_sync.pull): never snapshots/,
+# archive/ only when asked (COPY_ALL). visitor-notes.jsonl: the radio's listeners (evo/notes.VISITOR_FILE).
+COPY = ["genomes/", "bookmarks/", "founders/", "fossils/", "state.json", "lineage.json", "taste.md", "visitor-notes.jsonl"]
+COPY_ALL = COPY + ["archive/"]
 
 
 def genome_path(root, gid: str) -> Path | None:

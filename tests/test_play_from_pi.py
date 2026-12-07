@@ -19,6 +19,7 @@ from sonic_bin.nodes import evolution as NE
 from sonic_bin.nodes import group as G
 from sonic_bin.nodes.console import Console
 from sonic_bin.nodes.group import NODES, build_group
+from sonic_bin.tools import pi_link
 from sonic_bin.tools import pi_sync as PS
 
 SR = 48000
@@ -141,14 +142,14 @@ class TestPlayFromThePi(unittest.TestCase):
         first = json.loads((self.root / PS.OUTBOX).read_text().splitlines()[0])["mid"]
         st = json.loads((self.root / "state.json").read_text())
         (self.root / "state.json").write_text(json.dumps({**st, "counted": [first]}))   # a pull brings the Pi's word
-        with mock.patch.object(PS, "_where", lambda: ("pi", "", "", self.root)):
+        with mock.patch.object(pi_link, "link", lambda: pi_link.PiLink("pi", "", "", self.root)):
             s.tally()
         self.assertTrue(s.note()[0].endswith(" · 1 vote counted, 1 waiting"))
 
     def test_a_vote_the_pi_has_not_confirmed_is_looked_for_again_soon(self):
         s = self.ev.sync
         self.v.judge("a00001", 1, "pad")
-        with mock.patch.object(PS, "_where", lambda: ("pi", "", "", self.root)):
+        with mock.patch.object(pi_link, "link", lambda: pi_link.PiLink("pi", "", "", self.root)):
             s._soon.clear()
             s.once()                                                        # sent; the pull came before the count
             self.assertTrue(s._soon.is_set())                               # so the next sync comes in SOON_S

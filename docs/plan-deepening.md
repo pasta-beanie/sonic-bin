@@ -46,6 +46,6 @@ Bridge (candidate 5)
 1. (Done 7 Dec) Two small fixes: dream taste reads the desk's folder from config; the radio's "births" shows births.
 2. (Done 7 Dec) Remove the clip page's voting (tag first).
 3. (Done 7 Dec) Verdicts for every page (then the bridge, candidate 5).
-4. The Pi link.
+4. (Done 7 Dec) The Pi link.
 5. One founder route.
 6. The page plumbing.

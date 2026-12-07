@@ -198,23 +198,18 @@ def page_path() -> str:
 def send_dreams(folders: list, stamp: str | None = None) -> str:
     """Package dream folders and copy them to the Pi's dream page ([dreams] page): the MP3 first, then
     its dream, each under a temporary name moved into place, so the page never lists half of one."""
-    import subprocess
     import tempfile
-    from ..tools.pi_sync import Failed, _q, _ssh, _where
-    host, repo, _pop, _local = _where()
-    dest = f"{repo.rstrip('/')}/{page_path()}"
+    from ..tools import pi_link
+    pi = pi_link.link()
+    dest = f"{pi.repo.rstrip('/')}/{page_path()}"
     with tempfile.TemporaryDirectory() as tmp:
         js = package(folders, Path(tmp), stamp)
         sent = []
         for j in js:
-            for p in (j.with_suffix(".mp3"), j):
-                part = f"{dest}/.{p.name}.sending"
-                try:
-                    r = _ssh(host, f"mkdir -p {_q(dest)} && cat > {_q(part)} && mv {_q(part)} {_q(dest + '/' + p.name)}",
-                             p.read_bytes())
-                except (Failed, subprocess.SubprocessError, OSError) as e:
-                    return f"stopped after {len(sent)} of {len(js)}: the Pi wasn't reached ({e})"
-                if r.returncode != 0:
-                    return f"stopped after {len(sent)} of {len(js)}: the Pi said {r.stderr.decode(errors='replace').strip()}"
+            try:
+                for p in (j.with_suffix(".mp3"), j):
+                    pi.put(dest, p.name, p.read_bytes())
+            except (pi_link.Failed, OSError) as e:
+                return f"stopped after {len(sent)} of {len(js)}: {e}"
             sent.append(j.stem)
-    return f"sent {len(sent)} dream(s) to {host}:{dest}: {', '.join(sent)}"
+    return f"sent {len(sent)} dream(s) to {pi.host}:{dest}: {', '.join(sent)}"

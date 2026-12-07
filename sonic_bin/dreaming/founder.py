@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import copy
 import re
-import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -153,20 +152,17 @@ def send(paths: list[Path]) -> str:
     """Copy dream founders into the Pi's population founders folder (config.toml [nursery]): each file
     under a temporary name, then moved into place whole, so the breeder never reads half of one.
     Nothing on the Pi is stopped, deleted or overwritten except a dream founder of the same id."""
-    from ..tools.pi_sync import Failed, _q, _ssh, _where
-    host, _repo, pop, _local = _where()
-    dest = f"{pop.rstrip('/')}/founders"
-    sent = []
+    from ..tools import pi_link
     for p in paths:
         if not p.name.startswith("dream_"):
             raise ValueError(f"only dream founders are sent, not {p.name}")
-        tmp = f"{dest}/.{p.name}.sending"
+    pi = pi_link.link()
+    dest = f"{pi.pop}/founders"
+    sent = []
+    for p in paths:
         try:
-            r = _ssh(host, f"mkdir -p {_q(dest)} && cat > {_q(tmp)} && mv {_q(tmp)} {_q(dest + '/' + p.name)}",
-                     p.read_bytes())
-        except (Failed, subprocess.SubprocessError, OSError) as e:
-            return f"stopped after {len(sent)} of {len(paths)}: the Pi wasn't reached ({e})"
-        if r.returncode != 0:
-            return f"stopped after {len(sent)} of {len(paths)}: the Pi said {r.stderr.decode(errors='replace').strip()}"
+            pi.put(dest, p.name, p.read_bytes())
+        except (pi_link.Failed, OSError) as e:
+            return f"stopped after {len(sent)} of {len(paths)}: {e}"
         sent.append(p.name)
-    return f"sent {len(sent)} dream founder(s) to {host}:{dest}: {', '.join(sent)}"
+    return f"sent {len(sent)} dream founder(s) to {pi.host}:{dest}: {', '.join(sent)}"

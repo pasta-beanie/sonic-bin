@@ -16,7 +16,6 @@ Nothing here votes or changes the population: it only decides what Ben is shown 
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -77,13 +76,9 @@ def _pi_votes(fetch: bool = True) -> list[dict]:
     """The Pi page's decisions: fetched (and kept), or the last kept copy if the Pi can't be reached."""
     if fetch:
         try:
-            from ..tools.pi_sync import SSH, _where
-            host, repo, _p, _l = _where()
-            r = subprocess.run([*SSH, host, f"cd {repo} && .venv/bin/python -"], input=pi_script().encode(),
-                               capture_output=True, timeout=30)
-            if r.returncode == 0:
-                got = json.loads(r.stdout.decode() or "[]")
-                PI_VOTES.write_text(json.dumps(got, indent=1))
+            from ..tools import pi_link
+            got = json.loads(pi_link.link().python(pi_script()).decode() or "[]")
+            PI_VOTES.write_text(json.dumps(got, indent=1))
         except Exception:
             pass
     try:
