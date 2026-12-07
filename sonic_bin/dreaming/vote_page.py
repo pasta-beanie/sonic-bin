@@ -98,6 +98,12 @@ def handler(folder: Path):
         def log_message(self, *a):
             pass
 
+        def handle(self):
+            try:
+                super().handle()
+            except (BrokenPipeError, ConnectionResetError):
+                pass                                        # the browser cancelled a clip (a skip or a seek): nothing lost
+
         def _send(self, code: int, body: bytes, kind: str):
             self.send_response(code)
             self.send_header("Content-Type", kind)

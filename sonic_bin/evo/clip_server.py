@@ -339,6 +339,12 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
+    def handle(self):
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError):
+            pass                                        # the browser cancelled a clip (a skip or a seek): nothing lost
+
 
 def serve(page: Path, ratings: Path, host: str, port: int, html: Path = PAGE_HTML, root: Path | None = None,
           grace_min: float = 2.0, log: Path = LOG, dreams: Path | None = None) -> ThreadingHTTPServer:
