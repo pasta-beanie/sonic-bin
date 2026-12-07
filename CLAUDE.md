@@ -12,6 +12,7 @@ Current target: keep building sonic-bin as a musical ecosystem. The 60-second am
 - The visitor weights and limits are open taste calls (IDEAS 52): Ben decides them, don't change them on your own.
 
 ## How to do that here
+- New here? Read `docs/BRIEF.md` first: what runs where, the hard rules, and where things stand.
 - Python: `.venv/bin/python` (the system `python3` lacks packages). Tests: `.venv/bin/python -m unittest discover -s tests -t .` (no pytest).
 - Render a world: `.venv/bin/python -m sonic_bin.tools.render_styles <world> <seed> --seconds 60 --tag <tag>` writes `renders/styles/<world>_<tag>_seed<seed>.wav`. There is one world, ambient (`sonic_bin/styles/ambient.py`); the four it was mixed from on 6 Dec are at git tag `before-merge-worlds`.
 - Listen: `.venv/bin/python -m sonic_bin.ears listen --wav <file> --name <name>`, then look at the images it writes (`docs/ears.md`).
