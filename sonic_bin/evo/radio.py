@@ -188,7 +188,7 @@ class Ledger:
 
     def __init__(self, page: Path, root: Path):
         self.page, self.root = Path(page), Path(root)
-        self.verdicts = Verdicts(self.root)              # the nursery's inbox, here on the Pi
+        self.verdicts = Verdicts(self.root, main_root=self.root)   # the nursery's inbox here; the radio has no donors
         self.path = self.page / "verdicts.jsonl"
         self._lock = threading.Lock()
         self._posts: dict = {}                            # visitor -> deque of times
