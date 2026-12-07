@@ -15,8 +15,10 @@ Verdicts (candidate 1)
 - Visitor notes go through it too, into the same `visitor-notes.jsonl`; never published.
 - The page says whether the part was silent and what played instead; Verdicts applies the
   notes-only rule for both pages.
-- Verdicts answers saved → sent → counted for every page. The breeder remembers 2000 counted message
-  ids (was 200) and the radio's 10-minute guess goes.
+- Verdicts answers sent → counted for every page. The radio's 10-minute guess goes. Done another
+  way than agreed (7 Dec, step 3): the breeder doesn't keep a vote's id once counted, so remembering
+  2000 would only have moved the guess; instead a vote is counted once it has left the nursery's
+  inbox (the breeder takes and counts in one step), exact however old. The breeder is unchanged.
 - Weights stay out of it: visitor half-weight (taste.py) and the kick's size stay where they are,
   unchanged (ADR 0002).
 - Built and tested on the Mac against a copy of the radio's files; the Pi only on Ben's yes.
@@ -41,9 +43,9 @@ Bridge (candidate 5)
 
 ## Order
 
-1. Two small fixes: dream taste reads the desk's folder from config; the radio's "births" shows births.
-2. Remove the clip page's voting (tag first).
-3. Verdicts for every page (then the bridge, candidate 5).
+1. (Done 7 Dec) Two small fixes: dream taste reads the desk's folder from config; the radio's "births" shows births.
+2. (Done 7 Dec) Remove the clip page's voting (tag first).
+3. (Done 7 Dec) Verdicts for every page (then the bridge, candidate 5).
 4. The Pi link.
 5. One founder route.
 6. The page plumbing.

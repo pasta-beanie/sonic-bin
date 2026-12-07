@@ -300,11 +300,12 @@ class WebBridge:
 
     def verdicts_now(self):
         """Where the page's verdicts go: the app's (set before start), else the notes' population's,
-        counted at its breeder's next start."""
+        built as the app builds them with no breeder here: config.toml [nodes] breeder says whether
+        they wait in the outbox for the Pi or in the inbox for a breeder on this machine."""
         if self.verdicts is None:
             from ..evo.verdicts import for_habitat
             from ..evo.view import home
-            self.verdicts = for_habitat({}, self.notes_root or home())
+            self.verdicts = for_habitat(None, self.notes_root or home())
         return self.verdicts
 
     def stop(self) -> None:

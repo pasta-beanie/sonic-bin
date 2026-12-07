@@ -35,9 +35,10 @@ import time
 from pathlib import Path
 
 FILE = "habitat-notes.jsonl"
-VISITOR_FILE = "visitor-notes.jsonl"   # evo/radio.NOTES
+VISITOR_FILE = "visitor-notes.jsonl"   # listeners' notes from the radio: never published
 REVIEWED = "habitat-notes-reviewed.json"
 MAX_TEXT = 2000             # characters in one note
+VISITOR_MAX_TEXT = 500      # in one listener's note
 TONES = ("good", "bad", "")
 _lock = threading.Lock()    # the page's thread and the main thread both append
 _kicked_cache: dict = {}    # path -> (mtime_ns, size, set of ids)
@@ -47,10 +48,10 @@ def _path(root) -> Path:
     return Path(root) / FILE
 
 
-def _append(root, d: dict) -> dict:
+def _append(root, d: dict, name: str = FILE) -> dict:
     d = {**d, "t": round(time.time(), 3)}
     line = json.dumps(d, ensure_ascii=False) + "\n"
-    with _lock, open(_path(root), "a", encoding="utf-8") as f:
+    with _lock, open(Path(root) / name, "a", encoding="utf-8") as f:
         f.write(line)                           # one write per line: never half a line between two
         f.flush()
         os.fsync(f.fileno())
@@ -78,6 +79,17 @@ def add(root, gid: str, text: str, tone: str = "", role: str = "", world: str = 
     if heard:
         d["heard"] = str(heard)[:120]
     return _append(root, d)
+
+
+def add_visitor(root, gid: str, text: str, role: str, world: str, four: str, visitor: str) -> dict:
+    """Keep one listener's note from the radio (VISITOR_FILE, beside Ben's): four is the four it was
+    heard in, visitor the listener's salted hash. Raises ValueError for an empty note or a bad id."""
+    text = " ".join(str(text or "").split())[:VISITOR_MAX_TEXT]
+    if not text:
+        raise ValueError("an empty note")
+    return _append(root, {"kind": "note", "id": clean_id(gid), "text": text, "role": str(role or "")[:16],
+                          "world": str(world or "")[:32], "four": str(four), "visitor": str(visitor)},
+                   VISITOR_FILE)
 
 
 def kick(root, gid: str, role: str = "", world: str = "", why: str = "") -> dict:
@@ -284,7 +296,8 @@ def visitors_section(root, since: float, lin: dict, st: dict) -> list:
     """Listeners on the bnsh.io radio: their notes by organism, with what visitors voted on it, then
     the organisms visitors kicked with no note. Strangers' words: opinions to weigh, never Ben's."""
     from .population import score
-    from .radio import KICK_WHY, VISITOR
+    from .radio import KICK_WHY
+    from .verdicts import VISITOR
     notes_by: dict = {}
     for d in read_visitors(root):
         if float(d.get("t", 0)) > since:

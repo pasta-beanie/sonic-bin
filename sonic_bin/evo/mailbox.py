@@ -167,6 +167,26 @@ def take_inbox(root, counted: list | None = None) -> list:
     return out
 
 
+def waiting(root) -> set:
+    """The message ids still in a breeder's inbox here (inbox.jsonl, inbox-*.jsonl, one being taken):
+    sent, not yet counted. One that has left it has been taken and counted (take_inbox)."""
+    root = Path(root)
+    out = set()
+    for p in [root / INBOX, root / Path(INBOX).with_suffix(".taking").name, *root.glob("inbox-*.jsonl")]:
+        try:
+            text = p.read_text()
+        except OSError:
+            continue
+        for ln in text.splitlines():
+            try:
+                mid = json.loads(ln).get("mid")
+            except (ValueError, AttributeError):
+                continue
+            if mid:
+                out.add(mid)
+    return out
+
+
 # --- the boxes ------------------------------------------------------------------------------
 class Mailbox:
     """Where one breeder's messages go. send() returns the message id (None on a queue)."""

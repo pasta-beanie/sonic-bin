@@ -14,6 +14,21 @@ from sonic_bin.engine.piece import PieceInstance
 from sonic_bin.nodes import combos as C
 from sonic_bin.nodes.console import Console
 from sonic_bin.nodes.reactions import Reactions
+from sonic_bin.evo.mailbox import QueueBox
+from sonic_bin.evo.verdicts import Verdicts
+
+
+def verdicts(where: Path, sent: list) -> Verdicts:
+    """Real Verdicts on an empty population in `where`: every save vote lands in `sent` (the founders
+    the group plays are donors, so their votes go to `where`'s own inbox, read back by sent_votes)."""
+    root = where / "pop"
+    root.mkdir(parents=True, exist_ok=True)
+    return Verdicts(root, QueueBox(types.SimpleNamespace(put=sent.append)), main_root=where)
+
+
+def sent_votes(where: Path) -> list:
+    from sonic_bin.evo.mailbox import take_inbox
+    return [m for m in take_inbox(where) if m[0] == "vote"]
 from sonic_bin.nodes.group import NODES, ROLES, Pending, build_group, load_genome
 from sonic_bin.tools.offline import render
 
@@ -93,30 +108,27 @@ class TestCombos(unittest.TestCase):
     def test_a_save_gives_no_votes_to_a_part_that_makes_no_sound(self):
         from sonic_bin.app import Session
         inst, g = group("ambient")
-        got = []
         con = Console(lambda: inst)
-        sess = types.SimpleNamespace(console=con, reactions=Reactions(
-            con, types.SimpleNamespace(saved=lambda four, world, w: got.append(four)), combo_votes=2))
+        sess = types.SimpleNamespace(console=con, reactions=Reactions(con, verdicts(self.root, []), combo_votes=2))
         with mock.patch.object(C, "COMBOS", self.root):
             Session.nodes_key(sess, "save")
         self.assertEqual(len(C.load(C.saved("ambient", self.root)[0])["nodes"]), 4)   # the file keeps all four
-        self.assertNotIn("pad", got[0])                                               # the ambient pad is silent
-        self.assertEqual(set(got[0]), {r for r in ROLES if not g.silent(r)})
+        voted = {m[1] for m in sent_votes(self.root)}
+        self.assertNotIn(g.seats["pad"].node.gid, voted)                              # the ambient pad is silent
+        self.assertEqual(voted, {g.seats[r].node.gid for r in ROLES if not g.silent(r)})
 
     def test_s_saves_and_votes_and_l_brings_saves_back_in_turn(self):
         from sonic_bin.app import Session
         inst, g = group("ambient")
-        votes = []
         con = Console(lambda: inst)
-        sess = types.SimpleNamespace(console=con, reactions=Reactions(
-            con, types.SimpleNamespace(saved=lambda four, world, w: votes.append(w)), combo_votes=3),
+        sess = types.SimpleNamespace(console=con, reactions=Reactions(con, verdicts(self.root, []), combo_votes=3),
                                      nodes_evo=types.SimpleNamespace(lineage_info=lambda gid: {"generation": 7}))
         sess.load_combo = lambda newest=False: Session.load_combo(sess, newest)
         with mock.patch.object(C, "COMBOS", self.root):
             Session.nodes_key(sess, "load")
             self.assertIsNone(g.pending)                    # nothing saved in ambient yet
             Session.nodes_key(sess, "save")
-            self.assertEqual(votes, [3])                    # [nodes] combo_votes
+            self.assertEqual({m[2] for m in sent_votes(self.root)}, {3})   # [nodes] combo_votes
             self.assertEqual(len(C.saved("ambient", self.root)), 1)
             g.seats["pad"].node = g.build("pad", "orbit", load_genome("orbit"))   # then the group moves on ...
             Session.nodes_key(sess, "load")                 # ... and L brings the save back

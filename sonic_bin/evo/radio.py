@@ -9,15 +9,17 @@ Visitors can vote + or - on each organism they hear and write a note under it. E
 the Pi:
 
   vote   one vote from a visitor (by "visitor"), straight into the nursery's inbox: the breeder
-         counts it within a second, exactly as a clip-page rating
+         counts it within a second
   kick   off since 7 Dec (Ben): the page has no kick button and the server refuses one. The kicks given
          before stay counted (a strong down-vote, VISITOR_KICK, that never retired anything)
   note   kept in the population's visitor-notes.jsonl (the Mac's pull brings it back for /notes).
          Visitors' notes are never shown on the page: nothing a stranger types is published
 
 One vote per visitor per organism; a few notes each. A visitor is a salted hash of their
-address (the raw address is never stored). A part that makes no sound in its world takes notes but
-no votes or kicks (GLOSSARY: Silent part), as on the habitat page.
+address (the raw address is never stored). The votes and notes themselves are given through
+evo/verdicts.py, as Ben's on the habitat page are: it applies the silent-part rule (a part that makes
+no sound in its world takes notes but no votes), keeps the notes and says whether a vote is counted.
+This module keeps the radio's own rules (one vote each, how many notes, how often) and its ledger.
 
   python -m sonic_bin.evo.radio make [N]    render N fours now and add them (default [radio] per_run)
   python -m sonic_bin.evo.radio refill      the timer's cycle: per_run new fours, keep the newest target
@@ -50,7 +52,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from ..config import ROOT, load
-from .mailbox import InboxBox, line, vote
+from .verdicts import VISITOR, Silent, Verdicts, Visitor
 
 RADIO_S = 90.0             # one four on the radio
 SKIP_S = 32.0              # the opening build (accents come in at bar 7, 28 s): never on the radio
@@ -59,12 +61,9 @@ RADIO_LUFS = -16.0         # a little under the old clip page's -15: listened to
 TARGET = 10                # fours the radio holds
 PER_RUN = 1                # fours made per refill (one at a time: two in a row took the Pi to 78.5 °C, 7 Dec)
 HOT_C = 68.0               # no rendering above this (the nursery pauses at 80; a render adds several degrees)
-VISITOR = "visitor"        # a visitor's vote is by this (evo/taste.py VISITOR_WEIGHT)
 VISITOR_KICK = -2          # a visitor's kick, while there were kicks: a strong down-vote, never a retire
 KICKS = False              # visitors can't kick (Ben, 7 Dec); the kicks given before stay counted
 KICK_WHY = "visitor kick on the bnsh.io radio"
-NOTES = "visitor-notes.jsonl"   # in the population, beside habitat-notes.jsonl
-MAX_NOTE = 500
 NOTES_PER_ORGANISM = 3     # per visitor
 POSTS_PER_HOUR = 60        # per visitor, every kind
 ORIGINS = ("https://bnsh.io", "https://www.bnsh.io", "http://localhost:5173", "http://localhost:5174",
@@ -72,6 +71,7 @@ ORIGINS = ("https://bnsh.io", "https://www.bnsh.io", "http://localhost:5173", "h
 ROLES = ("drone", "pad", "texture", "accents")
 FOUR_ID = re.compile(r"r\d{10}[a-f0-9]{4}")
 GID = re.compile(r"[a-z][a-z0-9_]{1,39}")
+MID = re.compile(r"[vn][0-9a-f]{11}|[0-9a-f]{12}")   # a note's (n...), a vote's (the mailbox's; v... before 7 Dec)
 CACHE_S = 15.0             # radio.json and stats.json are kept this long in memory: light on the Pi
                            # however many listeners ask (a verdict clears them, so tallies stay true)
 
@@ -188,6 +188,7 @@ class Ledger:
 
     def __init__(self, page: Path, root: Path):
         self.page, self.root = Path(page), Path(root)
+        self.verdicts = Verdicts(self.root)              # the nursery's inbox, here on the Pi
         self.path = self.page / "verdicts.jsonl"
         self._lock = threading.Lock()
         self._posts: dict = {}                            # visitor -> deque of times
@@ -221,41 +222,36 @@ class Ledger:
         q.append(now)
 
     def give(self, who: str, four: dict, role: str, gid: str, kind: str, v: int = 0, text: str = "") -> dict:
-        """Check one verdict against the four it was heard in and the rules, then count it."""
+        """Check one verdict against the four it was heard in and the radio's rules, then give it."""
         if role not in ROLES or four["parts"].get(role, {}).get("id") != gid:
             raise Refused(400, "that organism isn't playing that part in this four")
-        silent = four["parts"][role].get("silent")
         if kind == "kick" and not KICKS:
             raise Refused(400, "kicks are off on the radio: vote − instead")
+        if kind not in ("vote", "note"):
+            raise Refused(400, "a verdict is a vote or a note")
+        silent = four["parts"][role].get("silent") or ""
+        visitor = Visitor(who, four["id"])
         with self._lock:
             self._rate(who)
             mine = [r for r in self.rows if r["who"] == who and r["id"] == gid]
-            if kind in ("vote", "kick"):
-                if silent:
-                    raise Refused(409, f"this part makes no sound here ({silent} plays instead): a note only")
+            if kind == "vote":
+                if v not in (1, -1):
+                    raise Refused(400, "a vote is + or -")
                 if any(r["kind"] in ("vote", "kick") for r in mine):
                     raise Refused(409, "you've already judged this organism")
-                value = (1 if v > 0 else -1) if kind == "vote" else VISITOR_KICK
-                if kind == "vote" and v not in (1, -1):
-                    raise Refused(400, "a vote is + or -")
-                why = KICK_WHY if kind == "kick" else f"{'+' if value > 0 else '-'} on the bnsh.io radio ({role})"
-                mid = "v" + uuid.uuid4().hex[:11]
-                InboxBox(self.root).send_lines([line(vote(gid, value, VISITOR, why), mid=mid)])
-                row = {"kind": kind, "value": value}
-            elif kind == "note":
-                text = " ".join(str(text or "").split())[:MAX_NOTE]
-                if not text:
-                    raise Refused(400, "an empty note")
+                try:
+                    d = self.verdicts.judge(gid, v, role, "ambient", "", silent, visitor)
+                except Silent:
+                    raise Refused(409, f"this part makes no sound here ({silent} plays instead): a note only") from None
+                mid, row = d["mid"], {"kind": "vote", "value": v}
+            else:
                 if sum(r["kind"] == "note" for r in mine) >= NOTES_PER_ORGANISM:
                     raise Refused(429, "that's enough notes on this organism")
-                mid = "n" + uuid.uuid4().hex[:11]
-                d = {"kind": "note", "id": gid, "text": text, "role": role, "world": "ambient",
-                     "four": four["id"], "visitor": who, "t": round(time.time(), 3)}
-                with open(self.root / NOTES, "a", encoding="utf-8") as f:
-                    f.write(json.dumps(d, ensure_ascii=False) + "\n")
-                row = {"kind": "note"}
-            else:
-                raise Refused(400, "a verdict is a vote, a kick or a note")
+                try:
+                    self.verdicts.judge(gid, 0, role, "ambient", text, silent, visitor)
+                except ValueError:
+                    raise Refused(400, "an empty note") from None
+                mid, row = "n" + uuid.uuid4().hex[:11], {"kind": "note"}
             row.update(id=gid, role=role, four=four["id"], who=who, mid=mid, t=round(time.time(), 3))
             self.page.mkdir(parents=True, exist_ok=True)
             with open(self.path, "a", encoding="utf-8") as f:
@@ -263,24 +259,12 @@ class Ledger:
             self.rows.append(row)
         return {"mid": mid, "kind": kind, "id": gid, "state": "counted" if kind == "note" else "sent"}
 
-    def counted(self) -> set:
-        try:
-            return set(json.loads((self.root / "state.json").read_text()).get("counted", []))
-        except (OSError, ValueError, AttributeError):
-            return set()
-
     def states(self, mids: list) -> dict:
         """sent (in the nursery's inbox) or counted (the breeder has it); notes are kept at once."""
-        counted, known = self.counted(), {r["mid"]: r for r in self.rows}
-        out = {}
-        for m in mids:
-            r = known.get(m)
-            if r is None:
-                continue
-            # the breeder remembers only its newest message ids: an older one it has long counted
-            old = time.time() - r["t"] > 600
-            out[m] = "counted" if r["kind"] == "note" or m in counted or old else "sent"
-        return out
+        known = {r["mid"]: r for r in self.rows}
+        mine = [m for m in mids if m in known]
+        votes = self.verdicts.status([m for m in mine if known[m]["kind"] != "note"])
+        return {m: votes.get(m, "counted") for m in mine}
 
     def tallies(self, ids=None) -> dict:
         out = {}
@@ -380,7 +364,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/stats.json":
             return self._json(200, self.answers.get(path, self._stats))
         if path == "/verdicts.json":
-            mids = [m for m in parse_qs(q).get("mids", [""])[0].split(",") if re.fullmatch(r"[vn][0-9a-f]{11}", m)]
+            mids = [m for m in parse_qs(q).get("mids", [""])[0].split(",") if re.fullmatch(MID, m)]
             return self._json(200, self.ledger.states(mids[:100]))
         m = re.fullmatch(r"/fours/(r\d{10}[a-f0-9]{4})\.mp3", path)
         if m and (f := self.page / "fours" / f"{m.group(1)}.mp3").is_file():

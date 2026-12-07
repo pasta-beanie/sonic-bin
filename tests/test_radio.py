@@ -12,6 +12,7 @@ from pathlib import Path
 
 from sonic_bin.evo import radio as R
 from sonic_bin.evo.mailbox import take_inbox
+from sonic_bin.evo.notes import VISITOR_FILE
 
 FID = "r1796652211abcd"
 FOUR = {"id": FID, "made": 1, "seconds": 90.0, "key": "dorian on 55 Hz",
@@ -73,7 +74,7 @@ class TestLedger(Base):
             L.give("v1", FOUR, "pad", "a00002", "vote", 1)
         self.assertEqual(e.exception.code, 409)
         L.give("v1", FOUR, "pad", "a00002", "note", text="  lovely   wash ")
-        d = json.loads((self.root / R.NOTES).read_text())
+        d = json.loads((self.root / VISITOR_FILE).read_text())
         self.assertEqual((d["id"], d["text"], d["role"]), ("a00002", "lovely wash", "pad"))
         self.assertEqual(take_inbox(self.root, []), [])
 
@@ -97,9 +98,20 @@ class TestLedger(Base):
     def test_counted_once_the_breeder_has_it(self):
         L = R.Ledger(self.page, self.root)
         mid = L.give("v1", FOUR, "drone", "a00001", "vote", 1)["mid"]
-        self.assertEqual(L.states([mid]), {mid: "sent"})
-        (self.root / "state.json").write_text(json.dumps({"counted": [mid]}))
+        self.assertEqual(L.states([mid]), {mid: "sent"})          # waiting in the nursery's inbox
+        take_inbox(self.root, [])                                  # the breeder takes and counts it
         self.assertEqual(L.states([mid]), {mid: "counted"})
+
+    def test_an_old_vote_is_still_known_as_counted_long_after(self):
+        L = R.Ledger(self.page, self.root)
+        mid = L.give("v1", FOUR, "drone", "a00001", "vote", 1)["mid"]
+        counted = []
+        take_inbox(self.root, counted)
+        for i in range(500):                                       # far more than the breeder remembers
+            counted.append(f"x{i}")
+        del counted[:-200]
+        (self.root / "state.json").write_text(json.dumps({"living": ["a00001"], "counted": counted}))
+        self.assertEqual(R.Ledger(self.page, self.root).states([mid]), {mid: "counted"})
 
     def test_no_address_is_stored(self):
         L = R.Ledger(self.page, self.root)
@@ -182,6 +194,15 @@ class TestServer(Base):
         self.assertEqual(json.loads(body)[0]["parts"]["drone"]["visitors"]["up"], 2)
         _, body, _ = self.req("/stats.json")
         self.assertEqual(json.loads(body)["verdicts"]["votes"], 2)
+
+    def test_the_page_hears_its_vote_go_from_sent_to_counted(self):
+        _, body, _ = self.req("/verdict", {"four": FID, "role": "drone", "id": "a00001", "kind": "vote", "v": 1})
+        mid = json.loads(body)["mid"]
+        _, body, _ = self.req(f"/verdicts.json?mids={mid}")
+        self.assertEqual(json.loads(body), {mid: "sent"})
+        take_inbox(self.root, [])                                  # the nursery's breeder counts it
+        _, body, _ = self.req(f"/verdicts.json?mids={mid}")
+        self.assertEqual(json.loads(body), {mid: "counted"})
 
     def test_refused_from_another_site_or_off_air(self):
         code, _, _ = self.req("/verdict", {"four": FID, "role": "drone", "id": "a00001", "kind": "vote", "v": 1},

@@ -38,7 +38,7 @@ class TestVerdicts(unittest.TestCase):
 
     def test_a_vote_goes_to_the_organism_named(self):
         got = self.v.judge("a00002", -1, "texture", "ambient")
-        self.assertEqual(got, {"id": "a00002", "vote": -1, "note": None, "kicked": False})
+        self.assertEqual(got, {"id": "a00002", "vote": -1, "note": None, "kicked": False, "mid": None})
         self.assertEqual(self.sent, [("vote", "a00002", -1, "user", "- on the habitat page (texture)")])
         self.assertEqual(N.read(self.root), [])                 # no note typed: none kept
 
@@ -71,7 +71,7 @@ class TestVerdicts(unittest.TestCase):
 
     def test_a_kick_is_noted_voted_down_hard_and_retired(self):
         got = self.v.kick("a00002", "pad", "ambient")
-        self.assertEqual(got, {"id": "a00002", "vote": -V.KICK_VOTES, "note": None, "kicked": True})
+        self.assertEqual(got, {"id": "a00002", "vote": -V.KICK_VOTES, "note": None, "kicked": True, "mid": None})
         self.assertEqual(N.kicked(self.root), {"a00002"})
         vote, retire = self.sent
         self.assertEqual(vote[:4], ("vote", "a00002", -V.KICK_VOTES, "user"))
@@ -110,6 +110,66 @@ class TestBreedingOff(unittest.TestCase):
     def test_with_a_local_breeder_votes_wait_in_its_inbox(self):
         V.for_habitat({}, self.root).judge("a00001", 1, "pad", "ambient")
         self.assertEqual([m[:3] for m in take_inbox(self.root)], [("vote", "a00001", 1)])
+
+
+class TestOneRuleForEveryPage(unittest.TestCase):
+    """Ben on the habitat page and a visitor on the radio give verdicts the same way (7 Dec deepening)."""
+
+    def setUp(self):
+        self.main = Path(tempfile.mkdtemp())
+        self.root = population(self.main)
+        self.v = V.Verdicts(self.root)                          # the breeder's inbox, as on the Pi
+
+    def tearDown(self):
+        shutil.rmtree(self.main, ignore_errors=True)
+
+    def test_a_silent_part_takes_no_vote_or_kick_from_anyone_but_takes_notes(self):
+        for who in (None, V.Visitor("abc", "r0000000001beef")):
+            with self.subTest(visitor=who):
+                with self.assertRaises(V.Silent) as e:
+                    self.v.judge("a00001", 1, "texture", "ambient", silent="the bed", visitor=who)
+                self.assertEqual(e.exception.instead, "the bed")
+                self.assertEqual(self.v.judge("a00001", 0, "texture", "ambient", "hiss", silent="the bed",
+                                              visitor=who)["vote"], 0)
+        with self.assertRaises(V.Silent):
+            self.v.kick("a00001", "texture", "ambient", silent="the bed")
+        self.assertEqual(take_inbox(self.root), [])                # nothing reached the breeder
+        self.assertEqual(N.kicked(self.root), set())
+
+    def test_a_save_votes_only_for_the_parts_heard(self):
+        got = self.v.saved({"drone": "a00001", "texture": "a00002"}, "ambient", 2, {"texture": "the bed"})
+        self.assertEqual([g["id"] for g in got], ["a00001"])
+        self.assertEqual([m[:3] for m in take_inbox(self.root)], [("vote", "a00001", 2)])
+
+    def test_a_visitors_vote_is_by_visitor_and_their_note_is_kept_apart(self):
+        d = self.v.judge("a00002", -1, "pad", "ambient", "too bright", visitor=V.Visitor("abc", "r0000000001beef"))
+        self.assertEqual([m[:4] for m in take_inbox(self.root)], [("vote", "a00002", -1, "visitor")])
+        self.assertEqual(N.read(self.root), [])                    # Ben's notes untouched
+        kept = N.read_visitors(self.root)
+        self.assertEqual((kept[0]["text"], kept[0]["visitor"], kept[0]["four"]), ("too bright", "abc", "r0000000001beef"))
+        self.assertTrue(d["mid"])
+
+    def test_a_vote_is_sent_until_the_breeder_takes_it_then_counted(self):
+        mid = self.v.judge("a00002", 1, "pad", "ambient")["mid"]
+        self.assertEqual(self.v.status([mid]), {mid: "sent"})
+        take_inbox(self.root, [])
+        self.assertEqual(self.v.status([mid]), {mid: "counted"})
+
+    def test_through_the_outbox_counted_only_when_the_pis_state_says_so(self):
+        v = V.for_habitat({"breeder": "pi"}, self.root)
+        mid = v.judge("a00002", 1, "pad", "ambient")["mid"]
+        self.assertEqual(v.status([mid]), {mid: "sent"})
+
+
+class TestTheBridgesOwnVerdicts(unittest.TestCase):
+    def test_with_no_verdicts_handed_over_the_bridge_keeps_the_pi_breeding(self):
+        from unittest import mock
+        from sonic_bin.evo.mailbox import OutboxBox
+        from sonic_bin.web import bridge as B
+        with tempfile.TemporaryDirectory() as d:
+            b = B.WebBridge({"notes_root": d})
+            with mock.patch("sonic_bin.config.load", return_value={"nodes": {"breeder": "pi"}}):
+                self.assertIsInstance(b.verdicts_now().box, OutboxBox)
 
 
 class TestVerdictsFromThePage(unittest.TestCase):

@@ -1,25 +1,17 @@
-"""Ben's reactions (nodes/reactions.py, 7 Dec): one module, one silence rule, every moment marked.
-Everything behind it is a fake: no group, no audio, no page."""
+"""Ben's reactions (nodes/reactions.py, 7 Dec): one module, every moment marked. The silence rule is
+the Verdicts' (evo/verdicts.py), so the verdicts here are real, on a throwaway population; the group,
+the audio and the page are fakes."""
+import json
+import shutil
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
+from sonic_bin.evo import notes as N
+from sonic_bin.evo.mailbox import QueueBox
+from sonic_bin.evo.verdicts import Verdicts
 from sonic_bin.nodes.reactions import Reactions, Refused
-
-
-class FakeVerdicts:
-    def __init__(self):
-        self.got = []
-
-    def kick(self, gid, role="", world=""):
-        self.got.append(("kick", gid, role))
-        return {"id": gid, "kicked": True, "vote": 0, "note": None}
-
-    def judge(self, gid, vote, role="", world="", text="", heard=""):
-        self.got.append(("judge", gid, vote, heard))
-        return {"id": gid, "kicked": False, "vote": vote, "note": {"t": 1.0, "text": text} if text else None}
-
-    def saved(self, four, world, w):
-        self.got.append(("saved", dict(four), w))
 
 
 def console(silent_role=None):
@@ -34,8 +26,13 @@ def console(silent_role=None):
 
 class TestReactions(unittest.TestCase):
     def setUp(self):
-        self.marks = []
-        self.v = FakeVerdicts()
+        self.marks, self.sent = [], []
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "pop"
+        self.root.mkdir()
+        (self.root / "state.json").write_text(json.dumps({"living": ["a1", "a2", "a3", "a4"]}))
+        self.v = Verdicts(self.root, QueueBox(SimpleNamespace(put=self.sent.append)), main_root=self.tmp)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.moments = SimpleNamespace(mark=lambda kind, gid, role, **x: self.marks.append((kind, gid, role)))
 
     def test_a_kick_from_the_page_reaches_the_group_through_later(self):
@@ -59,11 +56,13 @@ class TestReactions(unittest.TestCase):
         for kw in ({"vote": 1}, {"kick": True}):
             with self.assertRaises(Refused):
                 rx.verdict("a2", "pad", **kw)
+        self.assertEqual(self.sent, [])                             # nothing reached the breeder
+        self.assertEqual(N.kicked(self.root), set())
         d = rx.verdict("a2", "pad", text="lovely wash")
         self.assertIsNotNone(d["note"])
-        self.assertEqual(self.v.got[-1], ("judge", "a2", 0, "the world's wash"))
+        self.assertEqual(N.read(self.root)[-1]["heard"], "the world's wash")
         rx.save()
-        self.assertEqual(self.v.got[-1], ("saved", {"drone": "a1", "texture": "a3", "accents": "a4"}, 2))
+        self.assertEqual([(m[1], m[2]) for m in self.sent], [("a1", 2), ("a3", 2), ("a4", 2)])
         self.assertEqual([m[0] for m in self.marks], ["refused", "refused", "note", "save"])
 
     def test_true_is_not_a_vote(self):
