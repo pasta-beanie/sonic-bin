@@ -27,7 +27,8 @@ This module keeps the radio's own rules (one vote each, how many notes, how ofte
                                             only the Cloudflare tunnel reaches (docs/radio.md)
 
 The server answers:
-  GET  /radio.json            the fours, newest first, each with its parts and the visitors' tallies
+  GET  /radio.json            the fours, newest first, each with its parts, its liner note (one plain
+                              line from the genes, evo/liner.py) and the visitors' tallies
   GET  /fours/<id>.mp3        one four
   GET  /stats.json            the nursery (running or not, living, births) and every verdict counted
   GET  /verdicts.json?mids=   how far each of this visitor's verdicts got: sent or counted
@@ -137,7 +138,19 @@ def make_one(page: Path, root: Path, four: dict | None = None) -> dict:
                        "silent": g.silent(role) if g is not None else None}
     t = pop.genome(four["drone"]).get("tuning", {})
     key = f"{t.get('mode', '')} on {float(t.get('root_hz', 0)):.0f} Hz".strip()
-    return {"id": fid, "made": int(time.time()), "seconds": RADIO_S, "key": key, "parts": parts}
+    return {"id": fid, "made": int(time.time()), "seconds": RADIO_S, "key": key, "parts": parts,
+            "liner": liner_for(pop, four, parts)}
+
+
+def liner_for(pop, four: dict, parts: dict) -> str:
+    """The four's liner note (evo/liner.py): one plain line from the four organisms' genes alone (no
+    listening, so no heat). "" if it can't be written: a four goes on air with or without one."""
+    try:
+        from . import liner
+        return liner.line({r: pop.genome(four[r]) for r in ROLES}, {r: parts[r].get("silent") for r in ROLES})
+    except Exception as ex:
+        print("no liner note:", ex, file=sys.stderr, flush=True)
+        return ""
 
 
 def read_list(page: Path) -> list:
