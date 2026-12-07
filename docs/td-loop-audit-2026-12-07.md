@@ -82,9 +82,32 @@ Measured:
 My reading: the loop now feeds itself but is held by two limits that were already there, the x2
 cap and the two-minute memory. It is still only the accents that hear the picture.
 
+## Update, 21:40: all four hear the picture
+
+Built in `sonic_bin/nodes/group.py` (`_picture`), live only. Offline sound is unchanged (the
+regression render matches), so breeding and renders are not affected.
+
+| Component | Hears | What it does, at full coupling | How fast |
+|---|---|---|---|
+| Accents | motion | notes x0.5 to x2 as often (as before) | ~5 s |
+| Texture | edges (detail) | clouds x0.5 to x2 as often | ~5 s |
+| Pad | brightness | its brightness -0.2 to +0.2 | ~10 s |
+| Drone | motion | its level -2 to +2 dB | ~20 s |
+
+The sizes are first guesses, not measured against Ben's ear yet. Colour is still unused.
+
+In `td/loop5.toe` the old analysis patch sent brightness as 0 for this dark picture (its range
+was hand-set for an older, brighter one). Its range is now 0 to 0.2 of mean luminance.
+
+Each of the three closes its own circle through the picture: the pad's level sets the trail
+length (so brightness), the texture's level sets the push (so motion and detail), the drone's
+level sets the size of the swirls.
+
+Not measured live yet: the running set has to be restarted to load the change.
+
 ## Open questions for the next step
 
-- Which layers should hear the picture, beyond the accents?
-- Should brightness, edges and colour mean something again?
+- Should colour mean something?
+- Are the sizes right to the ear (texture x2, pad 0.2, drone 2 dB)?
 - The log shows the link dropping and returning within a fraction of a second, twice. Cause not
   found; it may be TouchDesigner stalling for a frame while being inspected.

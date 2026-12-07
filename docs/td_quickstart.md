@@ -43,7 +43,7 @@ To see the messages without TouchDesigner: `python tools/fake_td.py --count --se
 
 ## Sending the picture back
 
-Send `/td/motion` (0–1) to port 7001 (`docs/touchdesigner_loop.md` builds it step by step); press **C** to turn the loop on. A busy picture brings the accents up to twice as often, a still one half as often (at full coupling; it glides over ~5 s); `[ ]` set how far it counts. The drone, pad and texture are not moved by it. See `docs/touchdesigner_loop.md` for analysing the picture.
+Send `/td/motion` (0–1) to port 7001 (`docs/touchdesigner_loop.md` builds it step by step); press **C** to turn the loop on. All four hear the picture (since 7 Dec evening; `nodes/group.py` `_picture`), each value read against the picture's own last two minutes. At full coupling: a busy picture brings the accents up to twice as often and a still one half as often (gliding over ~5 s), and lifts or lowers the drone by up to 2 dB (over ~20 s); a detailed picture (`/td/edges`) brings the texture's clouds up to twice as often; a bright one (`/td/brightness`) opens the pad's brightness by up to 0.2. `[ ]` set how far it counts. Offline nothing changes. See `docs/touchdesigner_loop.md` for analysing the picture.
 
 ## Everything else
 

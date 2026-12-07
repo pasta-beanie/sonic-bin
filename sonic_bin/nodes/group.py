@@ -246,14 +246,25 @@ class Group:
         self.levels()
 
     def _picture(self) -> None:
-        """Live, with the TD loop on: a busy picture brings the accents more often, a still one less
-        (x0.5-x2 at full coupling), gliding over ~5 s. Offline there is no picture: 1."""
+        """Live, with the TD loop on, all four hear the picture (each value 0.5 = as usual for it,
+        weighted by the coupling). Motion: the accents come more often when it is busy (x0.5-x2,
+        gliding over ~5 s) and the drone lifts a little, slowly (-2..+2 dB over ~20 s). Edges: a
+        detailed picture brings the texture's clouds more often (x0.5-x2, ~5 s). Brightness: a bright
+        picture opens the pad (-0.2..+0.2 of its brightness, ~10 s). Offline there is no picture:
+        everything stays as bred."""
         pic = self.p.picture() if hasattr(self.p, "picture") else None
-        m, w = (float(pic.get("motion", 0.5)), float(pic.get("weight", 0.0))) if pic else (0.5, 0.0)
-        target = 2.0 ** (2.0 * (min(1.0, max(0.0, m)) - 0.5) * min(1.0, max(0.0, w)))
-        self.sc.activity += 0.2 * (target - self.sc.activity)
+        unit = lambda x: min(1.0, max(0.0, float(x)))      # noqa: E731  (nan lands on 0)
+        m, e, b, w = ((unit(pic.get("motion", 0.5)), unit(pic.get("edges", 0.5)), unit(pic.get("brightness", 0.5)),
+                       unit(pic.get("weight", 0.0))) if pic else (0.5, 0.5, 0.5, 0.0))
+        sc = self.sc
+        sc.activity += 0.2 * (2.0 ** (2.0 * (m - 0.5) * w) - sc.activity)
+        sc.clouds = getattr(sc, "clouds", 1.0) + 0.2 * (2.0 ** (2.0 * (e - 0.5) * w) - getattr(sc, "clouds", 1.0))
+        sc.glow = getattr(sc, "glow", 0.0) + 0.1 * (0.4 * (b - 0.5) * w - getattr(sc, "glow", 0.0))
+        sc.lift = getattr(sc, "lift", 1.0) + 0.05 * (10.0 ** (4.0 * (m - 0.5) * w / 20.0) - getattr(sc, "lift", 1.0))
         self.motion = {"picture": round(m, 3), "weight": round(w, 3), "blend": round(w, 3),
-                       "activity": round(self.sc.activity, 3)}
+                       "activity": round(sc.activity, 3), "edges": round(e, 3), "brightness": round(b, 3),
+                       "clouds": round(sc.clouds, 3), "glow": round(sc.glow, 3),
+                       "lift_db": round(20.0 * math.log10(sc.lift), 2)}
 
     def levels(self) -> None:
         """For TouchDesigner (osc/sender.py), every step: the layers each node sounds on (none while

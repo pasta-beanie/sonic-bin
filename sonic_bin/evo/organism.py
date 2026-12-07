@@ -68,6 +68,9 @@ class Soundscape:
         self.rng = np.random.default_rng(int(seed) + 101)
         self.root = float(tuning["root_hz"])
         self.activity = 1.0          # how often accents come, x0.5-x2: the TD picture's motion (live only; 1 offline)
+        self.clouds = 1.0            # how often texture clouds come, x0.5-x2: the picture's edges (live only; 1 offline)
+        self.glow = 0.0              # the pad's brightness, -0.2..+0.2: the picture's brightness (live only; 0 offline)
+        self.lift = 1.0              # the drone's level, -2..+2 dB: the picture's motion, slowly (live only; 1 offline)
         self.mode = MODES[tuning["mode"]]
         self.weather = dict(weather)
         self.degree = 0
@@ -182,6 +185,9 @@ RUMBLE_BAND = (30.0, 55.0)   # ~0.1 % of its power; ~34 % of the energy under 60
 class DronePart(Part):
     role = "drone"
 
+    def level(self, p, sc) -> float:
+        return super().level(p, sc) * sc.lift            # live: a busy picture lifts the drone a little
+
     def _start(self, p, sc, fade_s):
         d = self.g
         hz = self._tonic(sc)
@@ -269,7 +275,7 @@ class PadPart(Part):
 
     def bright(self, p, sc) -> float:
         return min(1.0, max(0.0, self.g["bright"] + self.world.bright
-                            + 0.2 * sc.weather["depth"] * sc.swell(p.now / p.sr, "pad")))
+                            + 0.2 * sc.weather["depth"] * sc.swell(p.now / p.sr, "pad") + sc.glow))
 
     def begin(self, p, sc, fade_s):
         self.hz = self._voicing(sc)
@@ -360,7 +366,8 @@ class TexturePart(Part):
         super().tick(p, sc)
         d = self.g
         t = p.now / p.sr
-        every = d["cloud_s"] * d["gap"] / max(0.3, sc.knob(t, "texture") ** 0.5)   # the weather: more often at its height
+        every = d["cloud_s"] * d["gap"] / max(0.3, sc.knob(t, "texture") ** 0.5) / sc.clouds   # the weather: more often at its
+        # height; live, a detailed picture brings them more often too
         if d["level"] <= 0 or t - self.cloud_at < every:
             return
         self.cloud_at = t

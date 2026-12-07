@@ -239,13 +239,16 @@ class Session:
             self.pump.osc.send(addr, args)
 
     def poll_td(self, now: float):
-        """~25 times a second: the picture's motion reaches the four nodes (it moves their activity)."""
+        """~25 times a second: the picture's motion, edges and brightness reach the four nodes
+        (nodes/group.py _picture: accents and drone, texture, pad)."""
         cp = self.coupling
         if cp is None or now - self._td_t < 0.04:
             return
         self._td_t = now
         cp.update(now, None)
         self.engine.picture = {"motion": float(cp.values.get("motion", 0.5)),
+                               "edges": float(cp.values.get("edges", 0.5)),
+                               "brightness": float(cp.values.get("brightness", 0.5)),
                                "weight": float(cp.effective) if cp.linked else 0.0}
         if now - self._td_announce > 2.0:            # a late-opened patch catches up
             self._td_announce = now
