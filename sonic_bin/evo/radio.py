@@ -309,7 +309,7 @@ def nursery_numbers(root: Path) -> dict:
         st = json.loads((Path(root) / "state.json").read_text())
     except (OSError, ValueError):
         st = {}
-    return {"living": len(st.get("living", [])), "births": st.get("counter", 0)}
+    return {"living": len(st.get("living", [])), "births": st.get("births", st.get("counter", 0))}
 
 
 class Answers:

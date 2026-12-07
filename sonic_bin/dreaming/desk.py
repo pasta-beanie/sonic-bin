@@ -189,15 +189,20 @@ def _root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def page_path() -> str:
+    """Where the Pi's dream page keeps its dreams and decided.json, from its repo ([dreams] page)."""
+    from ..config import load
+    return load().get("dreams", {}).get("page", "renders/dreams-page")
+
+
 def send_dreams(folders: list, stamp: str | None = None) -> str:
     """Package dream folders and copy them to the Pi's dream page ([dreams] page): the MP3 first, then
     its dream, each under a temporary name moved into place, so the page never lists half of one."""
     import subprocess
     import tempfile
-    from ..config import load
     from ..tools.pi_sync import Failed, _q, _ssh, _where
     host, repo, _pop, _local = _where()
-    dest = f"{repo.rstrip('/')}/{load().get('dreams', {}).get('page', 'renders/dreams-page')}"
+    dest = f"{repo.rstrip('/')}/{page_path()}"
     with tempfile.TemporaryDirectory() as tmp:
         js = package(folders, Path(tmp), stamp)
         sent = []

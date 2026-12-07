@@ -1,7 +1,7 @@
 """Steering synth-dream batches by Ben's votes (7 Dec: "steer them").
 
 Every vote he has cast on a dream counts: the blind sets on the Mac (ears/dreams/listening/*/votes.json)
-and the Pi's dream page (renders/dreams-page/decided.json, fetched over ssh and kept in PI_VOTES so a
+and the Pi's dream page (decided.json in [dreams] page, fetched over ssh and kept in PI_VOTES so a
 batch still steers when the Pi can't be reached). Each voted dream is placed by Ears' measures
 (spread.profile, the same map that keeps a batch varied). Two uses, one mechanism:
 
@@ -33,7 +33,7 @@ SECOND_CHANCE = 1
 
 _PI_SCRIPT = r'''
 import json, pathlib
-p = pathlib.Path("renders/dreams-page")
+p = pathlib.Path(__PAGE__)
 try:
     dec = json.loads((p / "decided.json").read_text())
 except Exception:
@@ -48,6 +48,12 @@ for did, x in dec.items():
                 "mechanism": d.get("mechanism") or ("baseline" if (d.get("spec") or {}).get("kind") != "synth" else "?")})
 print(json.dumps(out))
 '''
+
+
+def pi_script() -> str:
+    """The script the Pi runs to list its dream page's decisions, pointed at the desk's folder."""
+    from .desk import page_path
+    return _PI_SCRIPT.replace("__PAGE__", json.dumps(page_path()))
 
 
 def _mac_votes() -> list[dict]:
@@ -73,7 +79,7 @@ def _pi_votes(fetch: bool = True) -> list[dict]:
         try:
             from ..tools.pi_sync import SSH, _where
             host, repo, _p, _l = _where()
-            r = subprocess.run([*SSH, host, f"cd {repo} && .venv/bin/python -"], input=_PI_SCRIPT.encode(),
+            r = subprocess.run([*SSH, host, f"cd {repo} && .venv/bin/python -"], input=pi_script().encode(),
                                capture_output=True, timeout=30)
             if r.returncode == 0:
                 got = json.loads(r.stdout.decode() or "[]")

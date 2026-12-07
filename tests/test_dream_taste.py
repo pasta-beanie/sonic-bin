@@ -88,5 +88,13 @@ class Gathering(unittest.TestCase):
         self.assertEqual(got, {"a": (1, "rain"), "b": (-1, "baseline"), "d": (-1, "crackle")})
 
 
+class PiPage(unittest.TestCase):
+    def test_the_pi_script_reads_the_desks_folder_from_config(self):
+        with mock.patch("sonic_bin.config.load", return_value={"dreams": {"page": "renders/elsewhere"}}):
+            script = taste.pi_script()
+        self.assertIn('pathlib.Path("renders/elsewhere")', script)
+        compile(script, "pi", "exec")
+
+
 if __name__ == "__main__":
     unittest.main()

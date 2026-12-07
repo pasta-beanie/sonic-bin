@@ -108,6 +108,15 @@ class TestLedger(Base):
         self.assertNotIn("203.0.113.7", (self.page / "verdicts.jsonl").read_text())
 
 
+class TestNumbers(Base):
+    def test_births_are_the_breeders_births_not_every_id_given(self):
+        (self.root / "state.json").write_text(json.dumps({"living": ["a1", "a2"], "counter": 3096, "births": 3049}))
+        self.assertEqual(R.nursery_numbers(self.root), {"living": 2, "births": 3049})
+
+    def test_an_old_state_without_births_falls_back_to_the_counter(self):
+        self.assertEqual(R.nursery_numbers(self.root)["births"], 42)
+
+
 class TestRefill(Base):
     def test_keeps_the_newest_and_drops_the_rest(self):
         from unittest import mock
