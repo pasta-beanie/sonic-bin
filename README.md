@@ -92,7 +92,7 @@ Three commands to type in a Claude Code session in this folder. None of them bre
 
 - **`/sound <words>`**: three 10-second clips from your description ("cold glassy rain at night"), made from sonic-bin's own organisms and world, each heard by Ears and described in one line. Vote + or − on each; the log is `docs/describe-log.md`, the clips `renders/describe/`.
 - **`/dream [an Ears session]`**: Dreaming Ears (below).
-- **`/notes`**: reads what you wrote under organisms on the habitat page and what you kicked out, finds the patterns, and proposes changes in plain words. Nothing changes until you say yes.
+- **`/notes`**: reads what you wrote under organisms on the habitat page and what you kicked out, finds the patterns, and proposes changes in plain words. Since 7 December it also shows what listeners on the bnsh.io radio wrote and kicked, in a section of its own, never mixed with yours. Nothing changes until you say yes.
 
 ## Dreaming Ears
 

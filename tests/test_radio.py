@@ -192,3 +192,29 @@ class TestTaste(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestNotesReport(Base):
+    """/notes shows listeners' notes in a section of their own, after Ben's, quoted, never as his."""
+
+    def test_listeners_notes_have_their_own_section(self):
+        from sonic_bin.evo import notes as N
+        N.add(self.root, "a00001", "lovely low hum", "good", "drone", "ambient")
+        L = R.Ledger(self.page, self.root)
+        L.give("v1", FOUR, "pad", "a00002", "note", text="the wash sounds like rain")
+        L.give("v1", FOUR, "texture", "a00003", "kick")
+        (self.root / "lineage.json").write_text(json.dumps({"a00003": {"generation": 2, "fitness": [
+            {"t": 4e9, "kind": "vote", "value": R.VISITOR_KICK, "by": "visitor", "why": R.KICK_WHY}]}}))
+        text = N.report(self.root, moments=self.tmp / "no-moments")
+        ben, _, listeners = text.partition("# Listeners on the bnsh.io radio (not Ben)")
+        self.assertIn("lovely low hum", ben)
+        self.assertNotIn("rain", ben)
+        self.assertIn('LISTENER (pad, listener v1): "the wash sounds like rain"', listeners)
+        self.assertIn("## Kicked by listeners, no note", listeners)
+        self.assertIn("a00003 ×1", listeners)
+
+    def test_reviewed_covers_listeners_too(self):
+        from sonic_bin.evo import notes as N
+        R.Ledger(self.page, self.root).give("v1", FOUR, "pad", "a00002", "note", text="old")
+        N.mark_reviewed(self.root)
+        self.assertIn("Nothing new", N.report(self.root, new_only=True, moments=self.tmp / "no-moments"))
