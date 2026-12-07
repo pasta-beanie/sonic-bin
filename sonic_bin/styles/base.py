@@ -40,11 +40,15 @@ config.toml can change any of it:
 """
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, field, fields, replace
 from types import MappingProxyType
 from typing import get_args, get_type_hints
 
 COMPONENTS = ("drone", "pad", "texture", "accents")
+
+
+SILENT_DB = -50.0           # a part the world turns this far down is not heard (the ambient pad: -60)
 
 
 def _freeze(obj) -> None:
@@ -126,6 +130,15 @@ class Couple:
     hi_db: float = -30.0
     attack_s: float = 6.0
     release_s: float = 16.0
+
+    def step(self, cur: float, drone_db: float | None, dt: float) -> tuple:
+        """One bar: (wanted 0-1, smoothed strength, the texture's density scale) from the strength so far
+        and the drone's level over the bar just played (None: no reading, or the drone not in: no
+        pressure), dt seconds later."""
+        want = 0.0 if drone_db is None else min(1.0, max(0.0, (drone_db - self.lo_db) / max(1e-6, self.hi_db - self.lo_db)))
+        tau = self.attack_s if want > cur else self.release_s
+        cur += (want - cur) * (1.0 - math.exp(-dt / max(1e-3, tau)))
+        return want, cur, max(self.floor, 1.0 - self.amount * cur)
 
 
 @dataclass(frozen=True)
@@ -255,6 +268,37 @@ class Style:
         put("stretch", tuple(_record(Wash, s, n, "stretch") for s in (self.stretch or ())))
         put("couple", _record(Couple, self.couple, n, "couple"))
         _freeze(self)
+
+    @property
+    def wash_by_pad(self) -> bool:
+        """A wash of this world is stretched from the pad's own voice (Wash voice "pad")."""
+        return any(getattr(w, "voice", "world") == "pad" for w in self.stretch or ())
+
+    def silent(self, role: str, genome: dict, extra_db: float = 0.0) -> str | None:
+        """None while this organism is heard playing part `role` here; when this world gives it no sound
+        (its gain, with config.toml's extra_db, at SILENT_DB or under, or the organism's own level 0),
+        what plays in its place, in plain words: a vote there would judge something nobody hears."""
+        own = genome.get(role, {})
+        world_db = self.gains_db.get(role, 0.0) + extra_db
+        own_field = role == "texture" and bool(own.get("field")) and float(own.get("field_level", 0.0)) > 0.0
+        if world_db > SILENT_DB and (float(own.get("level", 1.0)) > 0.0 or own_field):
+            return None
+        instead = []
+        if role == "pad" and self.wash_by_pad:
+            instead.append("the world's wash on the drone's note, stretched from this pad's voice (its colour, not its chords)")
+        elif role == "pad" and any(w.with_ == "pad" for w in self.stretch or ()):
+            instead.append("the world's wash on the drone's note")
+        if role == "texture" and self.bed is not None and not own_field:
+            instead.append(f"the world's {self.bed.name} recording")
+        return " and ".join(instead) or "nothing"
+
+    def influence(self, role: str, genome: dict, extra_db: float = 0.0) -> str:
+        """How the organism playing `role` reaches what is heard: "direct" (its own sound plays),
+        "indirect" (no sound of its own, but it shapes one that does: the pad colouring the world's
+        wash) or "none". Only "direct" earns votes."""
+        if self.silent(role, genome, extra_db) is None:
+            return "direct"
+        return "indirect" if role == "pad" and self.wash_by_pad else "none"
 
     def for_part(self, role: str, extra_db: float = 0.0) -> PartWorld:
         """What a part (drone, pad, texture, accents) hears of this world; extra_db: config.toml's

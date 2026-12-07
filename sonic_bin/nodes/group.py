@@ -37,13 +37,12 @@ from ..evo.population import EVO  # noqa: F401  (nodes/combos.py's)
 from ..evo.view import find_genome
 from ..evo.organism import BPM, LAYERS, PARTS, STEPS_PER_BAR, Soundscape, set_space
 from ..styles import REGISTRY
-from ..styles.base import db as base_db
+from ..styles.base import SILENT_DB, db as base_db  # noqa: F401  (SILENT_DB: tests')
 from .beds import WorldBeds, prepare as prepare_washes
 from .key import on_grid, related_root, with_root
 
 
 ROLES = NODES = ("drone", "pad", "texture", "accents")
-SILENT_DB = -50.0           # a part the world turns this far down is not heard (the ambient pad: -60)
 SLOTS = {r: LAYERS[r] for r in ROLES}                # the layers each node sounds on
 XFADE_S = 8.0               # a newcomer crossfades with the one it replaces over this long
 OPEN_S = 6.0                # the opening parts rise over this long
@@ -277,18 +276,13 @@ class Group:
         p = self.p
         e = p.layer_energy() if hasattr(p, "layer_energy") else None
         n = STEPS_PER_BAR * p.sr * 60.0 / BPM
-        dt = n / p.sr
         if e is None or not self.seats["drone"].playing:
-            want, dbv = 0.0, None                       # no reading yet, or the drone not in: no pressure
+            dbv = None                                  # no reading yet, or the drone not in: no pressure
         else:
             idx = [self.slot_index[name] for name in SLOTS["drone"]]
             power = sum(float(e[i]) for i in idx) / max(1.0, n)
             dbv = 10 * math.log10(max(1e-12, power))
-            want = min(1.0, max(0.0, (dbv - c.lo_db) / max(1e-6, c.hi_db - c.lo_db)))
-        cur = self.couple["strength"]
-        tau = c.attack_s if want > cur else c.release_s
-        cur += (want - cur) * (1.0 - math.exp(-dt / max(1e-3, tau)))
-        scale = max(c.floor, 1.0 - c.amount * cur)
+        want, cur, scale = c.step(self.couple["strength"], dbv, n / p.sr)
         tex.density_scale = scale
         self.couple = {"strength": round(cur, 4), "scale": round(scale, 4)}
         self.couple_log = (self.couple_log + [(round(p.now / p.sr, 2), None if dbv is None else round(dbv, 2),
@@ -313,31 +307,13 @@ class Group:
         self._publish()
 
     def silent(self, r: str) -> str | None:
-        """None while part r's organism is heard; when this world gives it no sound (its gain at
-        SILENT_DB or under, or the organism's own level 0), what plays in its place, in plain words:
-        a vote there would judge something nobody hears (goal loop, 6-7 Dec)."""
-        s = self.seats[r]
-        own = s.node.genome.get(r, {})
-        world_db = self.style.gains_db.get(r, 0.0) + self.spec.gains_db.get(r, 0.0)
-        own_field = r == "texture" and bool(own.get("field")) and float(own.get("field_level", 0.0)) > 0.0
-        if world_db > SILENT_DB and (float(own.get("level", 1.0)) > 0.0 or own_field):
-            return None
-        instead = []
-        if r == "pad" and self._wash_by_pad():
-            instead.append("the world's wash on the drone's note, stretched from this pad's voice (its colour, not its chords)")
-        elif r == "pad" and any(w.with_ == "pad" for w in self.style.stretch or ()):
-            instead.append("the world's wash on the drone's note")
-        if r == "texture" and self.style.bed is not None and not own_field:
-            instead.append(f"the world's {self.style.bed.name} recording")
-        return " and ".join(instead) or "nothing"
+        """None while part r's organism is heard; else what plays in its place (the world says:
+        Style.silent). A vote there would judge something nobody hears (goal loop, 6-7 Dec)."""
+        return self.style.silent(r, self.seats[r].node.genome, self.spec.gains_db.get(r, 0.0))
 
     def influence(self, r: str) -> str:
-        """How part r's organism reaches what is heard: "direct" (its own sound plays), "indirect" (it
-        makes no sound of its own but shapes one that does: the pad colouring the world's wash) or
-        "none". Only "direct" earns votes (silent() refuses the others)."""
-        if self.silent(r) is None:
-            return "direct"
-        return "indirect" if r == "pad" and self._wash_by_pad() else "none"
+        """direct, indirect or none (Style.influence): only "direct" earns votes."""
+        return self.style.influence(r, self.seats[r].node.genome, self.spec.gains_db.get(r, 0.0))
 
     def level(self, r: str) -> float:
         """The node's level now (its world gain x the weather), 1 = as bred; 0 while it waits to come in."""
@@ -417,12 +393,8 @@ class Group:
                     s.node.part.chord(p, self.sc, XFADE_S)
         else:
             node.part.begin(p, self.sc, XFADE_S)
-        if r in ("texture", "drone") or (r == "pad" and self._wash_by_pad()):
+        if r in ("texture", "drone") or (r == "pad" and self.style.wash_by_pad):
             self._beds()
-
-    def _wash_by_pad(self) -> bool:
-        """A world wash here is stretched from the pad's own voice (styles/base.Wash voice "pad")."""
-        return any(getattr(w, "voice", "world") == "pad" for w in self.style.stretch or ())
 
     def key_move(self, node) -> None:
         """A drone newcomer plays in the key nearest its own that is related to the current one. Done
@@ -470,7 +442,7 @@ class Group:
         if r == "drone":
             self.key_move(node)
             prepare_washes(self.spec.styles, node.genome, self.p.sr, self.spec.seed)
-        elif r == "pad" and self._wash_by_pad():    # the wash stretched from its voice, built now (main thread)
+        elif r == "pad" and self.style.wash_by_pad:    # the wash stretched from its voice, built now (main thread)
             prepare_washes(self.spec.styles, self.seats["drone"].node.genome, self.p.sr, self.spec.seed, node.genome)
         elif r == "texture":                        # its bed's filter, designed now and not at the bar line
             node.part.world = self.style.for_part(r, self.spec.gains_db.get(r, 0.0))

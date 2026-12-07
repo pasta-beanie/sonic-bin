@@ -1,42 +1,28 @@
-"""The drone making room in the texture (Group._couple, 7 Dec day session): off by default and at
-amount 0; bounded by the floor; faster to respond than to let go; from the bred density each bar
-(never cumulative); silence and a missing reading are no pressure."""
+"""The drone making room in the texture (the world's Couple, 7 Dec day session; Couple.step since the
+deepening of 7 Dec): off by default and at amount 0; bounded by the floor; faster to respond than to let
+go; from the bred density each bar (never cumulative); silence and a missing reading are no pressure.
+Tested on the world alone: no Group, no audio."""
 import math
-import types
 import unittest
 
-import numpy as np
-
-from sonic_bin.nodes.group import BPM, STEPS_PER_BAR, Group
+from sonic_bin.nodes.group import BPM, STEPS_PER_BAR
 from sonic_bin.styles.base import Couple
 
 SR = 48000
-BAR_N = STEPS_PER_BAR * SR * 60.0 / BPM
+BAR_S = STEPS_PER_BAR * 60.0 / BPM
 
 
 def group(couple, energies_db):
-    """A Group with only what _couple reads; the drone's layer reads each of energies_db (None: no reading)."""
-    g = Group.__new__(Group)
-    it = iter(energies_db)
-
-    def energy():
-        e = next(it)
-        if e is None:
-            return None
-        arr = np.zeros(8)
-        arr[0] = 10 ** (e / 10) * BAR_N
-        return arr
-    g.p = types.SimpleNamespace(sr=SR, now=0, layer_energy=energy)
-    g.style = types.SimpleNamespace(couple=couple)
-    g.slot_index = {"drone": 0}
-    tex = types.SimpleNamespace(density_scale=1.0)
-    g.seats = {"drone": types.SimpleNamespace(playing=True), "texture": types.SimpleNamespace(node=types.SimpleNamespace(part=tex))}
-    g.couple, g.couple_log = {"strength": 0.0, "scale": 1.0}, []
-    out = []
-    for _ in energies_db:
-        g._couple()
-        out.append(tex.density_scale)
-    return out, g
+    """The texture's density scale, bar by bar, as the group applies it: the drone at each of
+    energies_db (None: no reading). (scales, final strength)."""
+    cur, out = 0.0, []
+    for e in energies_db:
+        if couple is None or couple.amount <= 0.0:
+            out.append(1.0)
+            continue
+        _, cur, scale = couple.step(cur, e, BAR_S)
+        out.append(scale)
+    return out, cur
 
 
 C = Couple(amount=0.2, floor=0.3, lo_db=-40.0, hi_db=-30.0, attack_s=6.0, release_s=16.0)
