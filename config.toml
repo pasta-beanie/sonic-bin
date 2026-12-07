@@ -77,6 +77,8 @@ interval_s = 2         # at least this long between starting offspring
 crossover = 0.35       # share of offspring with two parents
 adaptive_mutation = true  # a top-third parent's child changes a little, a bottom-third parent's a lot (PyGAD)
 fresh_blood_every = 50 # every Nth offspring is a mutated founder from the smallest family (0 = off)
+curious_every = 0      # every Nth offspring is bred from the best ever heard in a corner of the map nothing lives in now
+                       # (0 = off, the default; trialled at 5 on a copy, 7 Dec: docs/ecology.md). Ben decides when it goes on
 seed = 1
 prelisten_s = 70       # length of each offspring's offline pre-listen
 
