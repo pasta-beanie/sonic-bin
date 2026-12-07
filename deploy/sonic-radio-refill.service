@@ -1,6 +1,6 @@
-# New fours for the bnsh.io radio, started by sonic-radio-refill.timer every 2 hours: [radio] per_run
-# fours of the living (about 2 minutes of one core each), keeping the newest [radio] target. Nothing
-# is rendered above 72 °C. It never breeds or writes the population.
+# New fours for the bnsh.io radio, started by sonic-radio-refill.timer every 40 minutes: [radio] per_run
+# four of the living (about 1.5 minutes of one core), keeping the newest [radio] target. Nothing
+# is rendered above 68 °C. It never breeds or writes the population.
 #   systemctl --user link ~/sonic-bin/deploy/sonic-radio-refill.service
 #   systemctl --user enable --now ~/sonic-bin/deploy/sonic-radio-refill.timer
 

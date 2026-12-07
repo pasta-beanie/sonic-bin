@@ -1,11 +1,11 @@
-# Every 2 hours, an hour out of step with the clip page's refill, so the two never render together.
+# Every 40 minutes, one four at a time (7 Dec: two in a row took the Pi to 78.5 °C, near the nursery's 80 °C pause).
 
 [Unit]
 Description=refill the sonic-bin radio every 2 hours
 
 [Timer]
 OnBootSec=70min
-OnUnitActiveSec=2h
+OnUnitActiveSec=40min
 
 [Install]
 WantedBy=timers.target

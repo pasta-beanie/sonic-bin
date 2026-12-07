@@ -106,7 +106,7 @@ host = "127.0.0.1"     # only the Cloudflare tunnel on the Pi reaches it; never 
 port = 8771
 page = "renders/radio" # the fours, their list and the visitors' verdicts (on the Pi)
 target = 10            # fours on air
-per_run = 3            # fours made every 2 hours (sonic-radio.timer); ~2 min of one core each
+per_run = 1            # fours made every 40 minutes (sonic-radio-refill.timer); ~1.5 min of one core each, never above 68 °C
 
 [web]                  # the habitat page
 port = 8765            # http://127.0.0.1:8765/ (this Mac only; the next free port if it is taken)
