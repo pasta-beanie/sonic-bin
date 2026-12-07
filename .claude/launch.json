@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {"name": "vote-page", "runtimeExecutable": ".venv/bin/python",
+     "runtimeArgs": ["-m", "sonic_bin.dreaming", "vote-page", "--no-browser"], "port": 8772}
+  ]
+}

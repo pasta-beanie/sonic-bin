@@ -128,6 +128,8 @@ by gain. 8 short (one per idea: cut, noise rhythm, motif, rhythm into pitch, dee
 rain), 2 at 60 s (chaos clock twin, FM bloom), 2 hidden baselines (the 0.9 dream of each current dreamer). 12 of 12
 distinct, closest pair 1.94. `KEY.md` (identities, words, seeds, specs, Ears, why each is in) and `VOTES.md` (blank).
 
+To vote: `.venv/bin/python -m sonic_bin.dreaming vote-page` opens the newest set at http://127.0.0.1:8772/: play each clip, press + or −, add a comment if you like. Each press saves into the set's `VOTES.md` (and `votes.json`); the page never shows what a clip is, and a Reveal button opens the key once every clip has a vote.
+
 Picked by hand with the map, not by the farthest-apart rule alone: that rule took 5 of 8 mostly-silent clips
 (silence reads as far from everything) and left out melody, rhythm into pitch and tone into noise. `batch` now
 caps mostly-silent picks at three. 60 s versions: the chaos clock developed most by both measure and spectrogram;
