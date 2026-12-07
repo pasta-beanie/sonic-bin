@@ -1,0 +1,71 @@
+id = "dream_12071202_t5"
+kind = "ambient"
+about = "dream-born (0.5 drifting): misheard the material: water, steel pipes and a ship instead of a radio; the birds became ocean swells; the thumps became a drowned bell [the dream also had the world's ceiling, bell]"
+family = "dream"
+seed = 3
+
+[tuning]
+root_hz = 43.7
+mode = "dorian"
+
+[drone]
+level = 0.36
+fifth = 0.8
+octave = 1
+warmth = 0.8
+drift_cents = 12.0
+drift_s = 70.0
+attack_s = 10.0
+
+[pad]
+level = 0.3
+wave = "saw"
+bright = 0.55
+detune_cents = 14.0
+copies = 3
+attack_s = 7.0
+release_s = 10.0
+lfo_s = 45.0
+lfo_depth = 0.6
+width = 1.0
+voicing = "spread"
+octave = 0
+colour = "sus2"
+
+[texture]
+level = 0.22
+grain_ms = 160.0
+density_hz = 22.0
+scan_jitter = 0.2
+reverse = true
+shimmer = 0.5
+pitch_ratios = [1.0, 1.0, 1.5, 2.0]
+cloud_s = 10.0
+gap = 0.9
+octave = 1
+field = "wave_swells"
+field_level = 0.35
+field_band = [200.0, 5000.0]
+
+[accents]
+level = 0.22
+timbre = "bell"
+per_min = 5.0
+decay_s = 2.5
+octave = 3
+delay_send = 0.6
+reverb_send = 0.8
+
+[space]
+reverb_s = 14.0
+delay_l_ms = 550.0
+delay_r_ms = 800.0
+feedback = 0.5
+delay_to_reverb = 0.6
+reverb_hpf_hz = 180.0
+wet = 0.65
+
+[weather]
+swell_s = [220.0, 420.0]
+depth = 0.75
+chord_s = [50.0, 90.0]

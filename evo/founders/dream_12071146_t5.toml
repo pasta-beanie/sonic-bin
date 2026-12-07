@@ -1,0 +1,71 @@
+id = "dream_12071146_t5"
+kind = "ambient"
+about = "dream-born (0.5 drifting): misheard waves_crashing_on_rocks; moth_wings; dropped_coins; one_pipe [the dream also had the world's ceiling, bell, stretch]"
+family = "dream"
+seed = 3
+
+[tuning]
+root_hz = 41.2
+mode = "lydian"
+
+[drone]
+level = 0.28
+fifth = 0.5
+octave = 1
+warmth = 0.2
+drift_cents = 6.0
+drift_s = 90.0
+attack_s = 12.0
+
+[pad]
+level = 0.3
+wave = "saw"
+bright = 0.55
+detune_cents = 14.0
+copies = 3
+attack_s = 7.0
+release_s = 10.0
+lfo_s = 45.0
+lfo_depth = 0.6
+width = 1.0
+voicing = "spread"
+octave = 0
+colour = "sus2"
+
+[texture]
+level = 0.24
+grain_ms = 50.0
+density_hz = 48.0
+scan_jitter = 0.3
+reverse = false
+shimmer = 0.7
+pitch_ratios = [1.0, 1.5, 2.0, 3.0]
+cloud_s = 5.0
+gap = 0.9
+octave = 0
+field = "waves_crashing_on_rocks"
+field_level = 0.4
+field_band = [200.0, 5000.0]
+
+[accents]
+level = 0.391221
+timbre = "bell"
+per_min = 5.0
+decay_s = 2.5
+octave = 3
+delay_send = 0.6
+reverb_send = 0.8
+
+[space]
+reverb_s = 14.0
+delay_l_ms = 600.0
+delay_r_ms = 900.0
+feedback = 0.55
+delay_to_reverb = 0.7
+reverb_hpf_hz = 240.0
+wet = 0.8
+
+[weather]
+swell_s = [240.0, 420.0]
+depth = 0.7
+chord_s = [50.0, 90.0]

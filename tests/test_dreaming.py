@@ -102,5 +102,114 @@ class Dreams(unittest.TestCase):
                 style_objects(plan(v, cfg)["styles"])        # raises on a misspelt setting
 
 
+def claude_dreams(source: str) -> dict:
+    words = "A long concrete dream about a felt mallet knocking on a wooden crate in a wide hall at night."
+    return {"source": source, "seconds": 3,
+            "dreams": [{"temperature": t, "text": words, "misheard": ["the events"],
+                        "spec": {"world": "ambient", "donors": {"accents": "prism"}, "seed": 3},
+                        "expect": [["width", "about"]]} for t in sorted(bank.TEMPERATURES)]}
+
+
+class ClaudeAsDreamer(unittest.TestCase):
+    """Step 2: dreams Claude writes into a file (the /dream command)."""
+
+    def write(self, tmp: Path, f: dict) -> Path:
+        p = tmp / "_dreams.json"
+        p.write_text(json.dumps(f))
+        return p
+
+    def test_bad_files_are_refused_before_any_render(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            good = claude_dreams("/x")
+            D.load_dreams(self.write(tmp, good))
+            for broken in (
+                    {**good, "dreams": good["dreams"][:4]},                                  # a temperature missing
+                    {**good, "dreams": [{**good["dreams"][0], "text": "too short"}] + good["dreams"][1:]},
+                    {**good, "dreams": [{**good["dreams"][0], "spec": {"world": "chip"}}] + good["dreams"][1:]},
+                    {**good, "dreams": [{**good["dreams"][0], "expect": [["sparkle", "higher"]]}] + good["dreams"][1:]},
+                    {**good, "source": ""}):
+                with self.assertRaises(ValueError):
+                    D.load_dreams(self.write(tmp, broken))
+
+    def test_claudes_run_writes_only_into_its_dreams_folder(self):
+        before = sessions_now()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            src = tmp / "20261206-000000_source"
+            src.mkdir()
+            (src / "features.json").write_text(json.dumps(SOURCE_FEATURES))
+            dreams = tmp / "dreams"
+
+            def fake_render(spec, seconds, wav, cfg):
+                write_sine(D.guard(wav))
+                return {"lufs": -18.8, "true_peak_db": -1.0, "donors": {}}
+
+            with mock.patch.object(D, "DREAMS", dreams), mock.patch.object(D, "render", fake_render), \
+                    mock.patch.object(D, "from_liked", lambda wav: None):
+                run = D.cmd_render(str(self.write(tmp, claude_dreams(str(src)))))
+            self.assertEqual(sessions_now(), before, "a dream reached ears/sessions")
+            info = json.loads((run / "run.json").read_text())
+            self.assertEqual(info["dreamer"], "claude")
+            self.assertEqual(len(info["dreams"]), 5)
+            for d in info["dreams"]:
+                self.assertEqual(len(d["checks"]), 1)
+                self.assertTrue((ROOT_OF(d) / "dream.md").read_text().startswith("# DREAM"))
+
+
+class DreamFounders(unittest.TestCase):
+    """A + dream becomes a founder genome: each component from the organism that played it, the dream's
+    settings laid on where a gene can hold them, validated; nothing is sent to the Pi."""
+
+    def dream(self, temp=0.5):
+        return {"temperature": temp, "name": "drifting", "text": "Waves on rocks under a drowned organ pipe.",
+                "misheard": ["the high layer"],
+                "render": {"donors": {"drone": "abyss", "pad": "lumen", "texture": "nebula", "accents": "prism"}},
+                "spec": {"donors": {}, "gains_db": {"drone": -6.0}, "seed": 9,
+                         "settings": {"mode": "dorian", "bed": {"name": "wave_swells", "level": 0.35},
+                                      "space": {"reverb_seconds": 15.0, "delay_feedback": 0.7},
+                                      "throb": None}}}
+
+    def find(self, gid):
+        from sonic_bin.evo import genome as G
+        return G.load(D.ROOT / "evo" / "founders" / f"{gid}.toml")
+
+    def test_built_from_the_dream(self):
+        from sonic_bin.dreaming import founder
+        g = founder.build(self.dream(), "20261207-114631_from-x", self.find)
+        abyss, nebula = self.find("abyss"), self.find("nebula")
+        self.assertEqual(g["id"], "dream_12071146_t5")
+        self.assertEqual(g["family"], "dream")
+        self.assertEqual(g["tuning"]["mode"], "dorian")
+        self.assertEqual(g["tuning"]["root_hz"], abyss["tuning"]["root_hz"])      # the key: the drone's
+        self.assertAlmostEqual(g["drone"]["level"], abyss["drone"]["level"] * 10 ** (-6 / 20), places=3)
+        self.assertEqual(g["texture"]["grain_ms"], nebula["texture"]["grain_ms"])
+        self.assertEqual((g["texture"]["field"], g["texture"]["field_level"]), ("wave_swells", 0.35))
+        self.assertEqual((g["space"]["reverb_s"], g["space"]["feedback"]), (15.0, 0.7))
+        self.assertIn("throb", g["about"])
+
+    def test_only_plus_dreams_and_only_into_the_given_folder(self):
+        from sonic_bin.dreaming import founder
+        run = {"dreams": [self.dream(0.1), self.dream(0.5), self.dream(0.9)], "votes": ["+", "−", "+"]}
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = founder.make(run, "20261207-114631_from-x", Path(tmp), self.find)
+            self.assertEqual(sorted(p.name for p in paths), ["dream_12071146_t1.toml", "dream_12071146_t9.toml"])
+            from sonic_bin.evo import genome as G
+            for p in paths:
+                G.validate(G.load(p))
+
+    def test_send_refuses_anything_but_dream_founders(self):
+        from sonic_bin.dreaming import founder
+        with mock.patch("sonic_bin.tools.pi_sync._ssh") as ssh, \
+                mock.patch("sonic_bin.tools.pi_sync._where", return_value=("pi", "~/r", "~/r/evo/styles/ambient", None)):
+            with self.assertRaises(ValueError):
+                founder.send([D.ROOT / "evo" / "founders" / "abyss.toml"])
+            ssh.assert_not_called()
+
+
+def ROOT_OF(d: dict) -> Path:
+    return Path(d["folder"]) if Path(d["folder"]).is_absolute() else D.ROOT / d["folder"]
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,7 +15,8 @@ unchanged Ears listen to each render. Everything goes under ears/dreams/, never 
       ears-heard-the-dream/       real Ears on dream.wav: summary.md, features.json, images
     t0.3-nudged/ ...
 
-    python -m sonic_bin.dreaming dream <ears session folder> [--seconds 20] [--seed 7] [--source-spec spec.json]
+    python -m sonic_bin.dreaming dream <ears session folder> [--seconds 20] [--seed 7]   step 1: from the fixed bank
+    python -m sonic_bin.dreaming render <dreams.json>                                     step 2: Claude's own dreams (/dream)
     python -m sonic_bin.dreaming vote <ears/dreams/run folder> --votes "+ - + - +" [--note "..."]
 
 Nothing is bred, saved to the population or sent to the Pi: organisms are only read.
@@ -217,7 +218,8 @@ def dream_md(d: dict, src: dict, made: str) -> str:
              f"**Temperature {d['temperature']} ({d['name']})**, dreamed {made} from the Ears session "
              f"`{src['name']}`.", "",
              "> " + d["text"], "",
-             f"Misheard: {', '.join(d['misheard'])}. Everything else is what the source really had.", "",
+             (f"Dreamed by Claude. Misheard on purpose: {', '.join(d['misheard']) or 'not said'}." if d.get("dreamer") == "claude"
+              else f"Misheard: {', '.join(d['misheard'])}. Everything else is what the source really had."), "",
              "## What the real Ears heard in the render", "",
              f"{d['ears']['one_breath']}", "",
              "| measure | source session | this render |", "|---|---|---|"]
@@ -233,7 +235,8 @@ def dream_md(d: dict, src: dict, made: str) -> str:
 
 def run_md(run: dict) -> str:
     src = run["source"]
-    out = [f"# DREAMS: Dreaming Ears run, {run['made']}", "",
+    who = "Claude, in its own words" if run.get("dreamer") == "claude" else "the fixed bank of readings"
+    out = [f"# DREAMS: Dreaming Ears run, {run['made']} (dreamed by {who})", "",
            f"Invented descriptions of the Ears session `{src['name']}`, rendered and then heard by the real Ears. "
            "The words are dreams, not measurements; the numbers under each are real Ears measurements of the render.",
            "", f"Source, as Ears measured it: " + ", ".join(f"{WORDS[k]} {v:g}" for k, v in src["measures"].items()),
@@ -253,19 +256,19 @@ def run_md(run: dict) -> str:
     return "\n".join(out)
 
 
-def cmd_dream(session: str, seconds: float = 20.0, seed: int = 7) -> Path:
+def realise(session: str, dreams: list[dict], seconds: float, dreamer: str, extra: dict | None = None) -> Path:
+    """Render five dreams, let the real Ears hear each, write it all under ears/dreams/."""
     from ..config import load
+    from ..nodes.group import style_objects
+    from ..tools.describe_render import plan
     session_dir = Path(session).resolve()
     src = read_source(session_dir)
+    cfg = load()
+    for d in dreams:                                # check every spec before the first render
+        style_objects(plan(d["spec"], cfg)["styles"])
     made = datetime.now().strftime("%Y-%m-%d %H:%M")
     run_dir = guard(DREAMS / f"{time.strftime('%Y%m%d-%H%M%S')}_from-{src['name']}")
     run_dir.mkdir(parents=True)
-    cfg = load()
-    dreams = dream_all(src, seed)
-    for d in dreams:                                # check every spec before the first render
-        from ..nodes.group import style_objects
-        from ..tools.describe_render import plan
-        style_objects(plan(d["spec"], cfg)["styles"])
     src["from_liked"] = from_liked(session_dir / "audio.wav") if (session_dir / "audio.wav").exists() else None
     for d in dreams:
         folder = guard(run_dir / f"t{d['temperature']}-{d['name']}")
@@ -276,19 +279,72 @@ def cmd_dream(session: str, seconds: float = 20.0, seed: int = 7) -> Path:
         d["checks"] = check(d["expect"], src["measures"], d["ears"]["measures"])
         d["from_liked"] = from_liked(folder / "dream.wav")
         d["folder"] = rel(folder)
-        d["made"], d["source"], d["kind"] = made, src["name"], LABEL
+        d["made"], d["source"], d["kind"], d["dreamer"] = made, src["name"], LABEL, dreamer
         (folder / "dream.json").write_text(json.dumps(d, indent=1))
         (folder / "dream.md").write_text(dream_md(d, src, made))
         print(f"{d['temperature']} {d['name']} ({time.perf_counter() - t:.0f} s): {d['text']}\n"
               f"   Ears: {d['ears']['one_breath']}\n   {json.dumps(d['ears']['measures'])}  "
               f"from liked {d['from_liked']}\n   " + "\n   ".join(heard_line(c) for c in d["checks"]), flush=True)
-    run = {"kind": LABEL, "made": made, "seconds": seconds, "seed": seed,
+    run = {"kind": LABEL, "made": made, "seconds": seconds, "dreamer": dreamer, **(extra or {}),
            "source": {k: src[k] for k in ("name", "path", "measures", "truth", "seed")},
            "source_from_liked": src["from_liked"], "dreams": dreams}
     (run_dir / "run.json").write_text(json.dumps(run, indent=1))
     (run_dir / "DREAMS.md").write_text(run_md(run))
     print(f"run: {rel(run_dir)}")
     return run_dir
+
+
+def cmd_dream(session: str, seconds: float = 20.0, seed: int = 7) -> Path:
+    """Five dreams picked from the fixed bank (step 1)."""
+    src = read_source(Path(session).resolve())
+    return realise(session, dream_all(src, seed), seconds, "bank", {"seed": seed})
+
+
+ROLES = ("drone", "pad", "texture", "accents")
+
+
+def load_dreams(path) -> dict:
+    """A dreams file Claude wrote (the /dream command, step 2), checked before anything renders.
+
+    {"source": "<Ears session folder>", "seconds": 20,
+     "dreams": [{"temperature": 0.1, "name": "true-ish", "text": "...", "misheard": ["the room", ...],
+                 "spec": {"world": "ambient", "donors": {...}, "gains_db": {...}, "settings": {...}, "seed": 3},
+                 "expect": [["brightness_hz", "lower"], ...]}, ... five, one per temperature]}
+    """
+    f = json.loads(Path(path).read_text())
+    ds = f.get("dreams") or []
+    temps = sorted(d.get("temperature") for d in ds)
+    if temps != sorted(bank.TEMPERATURES):
+        raise ValueError(f"dreams: one dream per temperature {sorted(bank.TEMPERATURES)}, got {temps}")
+    for d in ds:
+        t = d["temperature"]
+        if len((d.get("text") or "").split()) < 12:
+            raise ValueError(f"dream {t}: the text is missing or too short to be a dream")
+        d.setdefault("name", bank.TEMPERATURES[t]["name"])
+        d.setdefault("misheard", [])
+        spec = d.get("spec") or {}
+        if spec.get("world", "ambient") != "ambient":
+            raise ValueError(f"dream {t}: dreams stay in the ambient world")
+        if set(spec.get("donors") or {}) - set(ROLES):
+            raise ValueError(f"dream {t}: donors only for {', '.join(ROLES)}")
+        spec.setdefault("label", f"t{t} {d['name']}")
+        d["spec"] = spec
+        exp = []
+        for e in d.get("expect") or []:
+            m, way = e[0], e[1]
+            if m not in MARGIN or way not in ("higher", "lower", "about"):
+                raise ValueError(f"dream {t}: can't check {e!r} (measures: {', '.join(MARGIN)}; higher, lower, about)")
+            exp.append(("claude", m, way))
+        d["expect"] = exp
+    if not f.get("source"):
+        raise ValueError("dreams: say which Ears session they dream from (source)")
+    return {"source": f["source"], "seconds": float(f.get("seconds", 20.0)), "dreams": sorted(ds, key=lambda d: d["temperature"])}
+
+
+def cmd_render(path: str) -> Path:
+    """Five dreams Claude wrote: checked, rendered, heard."""
+    f = load_dreams(path)
+    return realise(f["source"], f["dreams"], f["seconds"], "claude")
 
 
 VOTES = {"+": "+", "-": "−", "−": "−", "0": "0"}
@@ -318,4 +374,27 @@ def cmd_vote(folder: str, votes: str, note: str = "") -> int:
             f"Claims heard {sum(c['heard'] for c in d['checks'])}/{len(d['checks'])}; from liked {d['from_liked']}."
             for d, v in zip(run["dreams"], run["votes"])) + (f"\n\n**Ben's note:** {note}\n" if note else "\n"))
     print(f"logged {f.name} in {LOG.relative_to(ROOT)}: {' '.join(run['votes'])}")
+    cmd_founders(str(f))
     return 0
+
+
+def cmd_founders(folder: str, out: Path | None = None) -> list:
+    """Every + dream of a voted run as a founder genome in evo/founders/ (the Pi isn't touched)."""
+    from . import founder
+    f = Path(folder)
+    f = f if f.is_absolute() else ROOT / f
+    run = json.loads((f / "run.json").read_text())
+    if not run.get("votes"):
+        print("dreaming: this run has no votes yet")
+        return []
+    paths = founder.make(run, f.name, out or founder.FOUNDERS)
+    for d, v in zip(run["dreams"], run["votes"]):
+        if v == "+":
+            d["founder"] = founder.founder_id(f.name, d["temperature"])
+    (f / "run.json").write_text(json.dumps(run, indent=1))
+    for p in paths:
+        print(f"founder: {rel(p)}")
+    if paths:
+        print("these stay on the Mac; to breed from them on the Pi: python -m sonic_bin.dreaming send-founders "
+              + " ".join(rel(p) for p in paths))
+    return paths
