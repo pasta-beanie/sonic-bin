@@ -186,3 +186,21 @@ breeds), a + makes a founder at once, and the organism clips stop.
   founder is bred from within minutes, pre-listened and kept only if it holds its own.
 - On the Pi this needs: `git pull`; a restart of `sonic-nursery` (the breeder must know the synth gene, or it would
   strip the dream from the founder) and of `sonic-clip-page`; `sonic-clips.timer` stopped and disabled.
+
+## Batches steered by Ben's votes (7 Dec, evening)
+
+`batch` now reads every vote Ben has cast on a dream: the blind sets on the Mac and the Pi page's decisions (kept in
+`ears/dreams/pi-votes.json` when the Pi can't be reached). `sonic_bin/dreaming/taste.py`, one mechanism:
+
+- Kinds: each archetype is dreamed with weight (likes + 1) / (votes + 2): liked kinds twice as often as dropped
+  ones, unvoted kinds in between, none ruled out. Chains use the same weights among the kinds that fit the
+  mishearing equally. Only kinds weighted 0.5 or more get a 60 s version.
+- Picks: a near-copy of a dropped dream (within 1.5 on the spread map, nearer it than any like) is left out, and a
+  set shows at most one dream of a kind dropped more than liked (a second chance). Unvoted ground stays in: the
+  surprises.
+
+Measured on the first 12 votes: the spread map does not separate likes from drops (each dropped dream's nearest
+neighbours were liked ones), so for now the kinds carry the steering; at a wider threshold (3.0) the map cut a rain
+and a motif. The first steered batch (seed 4): its fresh dreams had none of cut, rhythm to pitch, FM bloom or noise
+rhythm, its 60 s versions were rain and a hybrid (batch 3: chaos clock and rhythm to pitch), and the set's eight
+dreams, re-picked under the final rule, hold no dropped kind. `--no-steer` makes a batch as before.

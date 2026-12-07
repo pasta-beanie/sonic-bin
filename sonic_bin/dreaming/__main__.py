@@ -47,6 +47,7 @@ def main(argv=None) -> int:
     ba.add_argument("--temp", type=float, default=0.9)
     ba.add_argument("--out", default=None)
     ba.add_argument("--send", action="store_true", help="then send the set's dreams to the Pi's dream page")
+    ba.add_argument("--no-steer", action="store_true", help="ignore Ben's votes (the batch as before 7 Dec evening)")
     sd = sub.add_parser("send-dreams", help="send dreams to the Pi's dream page, where Ben votes + (founder) or - (drop)")
     sd.add_argument("folders", nargs="+", help="dream folders, or a listening set / batch folder (its key.json lists them)")
     fs = sub.add_parser("set-founders", help="the + clips of a voted blind set as founder genomes in evo/founders/ "
@@ -86,7 +87,7 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "batch":
         from .sketch import cmd_batch
-        got = cmd_batch(a.seed, a.temp, a.out)
+        got = cmd_batch(a.seed, a.temp, a.out, steer=not a.no_steer)
         if a.send:
             import json as _j
             from .desk import send_dreams

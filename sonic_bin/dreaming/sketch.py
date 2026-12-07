@@ -621,8 +621,10 @@ FLIP = {"tone": {"pitched": "noisy", "noisy": "pitched", "mixed": "pitched"},
         "motion": {"steady": "transforming", "transforming": "steady"}}
 
 
-def mishear(h: dict, rng: np.random.Generator, temp: float, last: str | None) -> tuple[str, list[str]]:
-    """Which archetype the next dream becomes: keep some of what was heard, flip 1-3 qualities (more when hot)."""
+def mishear(h: dict, rng: np.random.Generator, temp: float, last: str | None,
+            weights: dict | None = None) -> tuple[str, list[str]]:
+    """Which archetype the next dream becomes: keep some of what was heard, flip 1-3 qualities (more when hot).
+    weights (Ben's taste, taste.py): among the archetypes that fit equally, the liked kinds are likelier."""
     k = 1 + int(round((temp - 0.4) / 0.25))
     flips = list(rng.permutation(QUALITIES)[:min(3, max(1, k))])
     want = {q: (FLIP[q][h["qualities"][q]] if q in flips else h["qualities"][q]) for q in QUALITIES}
@@ -635,7 +637,12 @@ def mishear(h: dict, rng: np.random.Generator, temp: float, last: str | None) ->
             best, score = [name], s
         elif s == score:
             best.append(name)
-    return best[int(rng.integers(len(best)))], [f"{q}: heard {h['qualities'][q]}, dreamed {want[q]}" for q in flips]
+    if weights:
+        w = np.array([weights.get(b, 0.5) for b in best])
+        pick = best[int(rng.choice(len(best), p=w / w.sum()))]
+    else:
+        pick = best[int(rng.integers(len(best)))]
+    return pick, [f"{q}: heard {h['qualities'][q]}, dreamed {want[q]}" for q in flips]
 
 
 # ---------- rendering, listening, writing ----------
@@ -698,13 +705,16 @@ def realise(dreams: list[dict], run_dir: Path, note: str = "", start: int = 0, m
 
 
 def cmd_sketch(temps: list[float], per: int, seed: int, seconds: float, mechanisms: list[str] | None = None,
-               tag: str = "", chain: bool = False) -> Path:
+               tag: str = "", chain: bool = False, weights: dict | None = None) -> Path:
     """A batch: `per` dreams at each temperature, each mechanism used in turn so a batch covers them all.
     chain=True: only the first is dreamed fresh; each next one is misheard from Ears' account of the one
     before (round 5: chains reached new sounds 5 times in 6, fresh dreams 2 in 6)."""
     rng = np.random.default_rng(seed)
     names = list(mechanisms or ARCHETYPES)
     order = list(rng.permutation(names))
+    if weights:                                         # steered (taste.py): kinds drawn by Ben's votes, none ruled out
+        w = np.array([weights.get(n, 0.5) for n in names])
+        order = [str(x) for x in rng.choice(names, size=max(per * len(temps), 1), p=w / w.sum())]
     run = SKETCHES / f"{time.strftime('%Y%m%d-%H%M%S')}_sketch{('-' + tag) if tag else ''}"
     note = f"seed {seed}, temperatures {temps}, {per} each, {seconds:g} s" + (", chained (each from the last one's Ears)" if chain else "")
     plan = [t for t in temps for _ in range(per)]
@@ -718,7 +728,7 @@ def cmd_sketch(temps: list[float], per: int, seed: int, seconds: float, mechanis
             d = dream(np.random.default_rng([seed, k]), t, seed * 1000 + k, seconds, order[0])
         else:
             h = heard(prev)
-            name, flips = mishear(h, rng, t, last)
+            name, flips = mishear(h, rng, t, last, weights)
             if name not in names:                       # stay inside the mechanisms asked for
                 name = order[k % len(order)]
             d = dream(np.random.default_rng([seed, k]), t, seed * 1000 + k, seconds, name,
@@ -793,21 +803,49 @@ def longer(folders: list, seconds: float = 60.0, tag: str = "long") -> list[Path
     return sorted(p for p in run.iterdir() if (p / "dream.wav").exists())
 
 
-def cmd_batch(seed: int, temp: float = 0.9, out: str | None = None, baselines: list | None = None) -> Path:
+def cmd_batch(seed: int, temp: float = 0.9, out: str | None = None, baselines: list | None = None,
+              steer: bool = True) -> Path:
     """One command for a new listening batch: fresh and chained dreams at `temp`, the eight farthest apart, two of
     the growing kinds again at 60 s (the two that develop most), two current Dreaming Ears renders hidden as
     baselines, shuffled and level-matched into ears/dreams/listening/."""
     from .blind import make, most_distinct
     from .spread import profile
     names = [m for m in ARCHETYPES if m != "grain_field"]
-    a = cmd_sketch([temp], 10, seed, 16.0, names, f"batch{seed}-fresh")
-    b = cmd_sketch([temp], 10, seed + 1, 16.0, names, f"batch{seed}-chain", chain=True)
+    T, w = None, None
+    if steer:                                           # Ben's votes so far (taste.py), Mac and Pi
+        from .taste import Taste, gather
+        T = Taste(gather())
+        w = {m: T.weight(m) for m in names}
+        print(T.summary())
+    a = cmd_sketch([temp], 10, seed, 16.0, names, f"batch{seed}-fresh", weights=w)
+    b = cmd_sketch([temp], 10, seed + 1, 16.0, names, f"batch{seed}-chain", chain=True, weights=w)
     cands = sorted(p for r in (a, b) for p in r.iterdir() if (p / "dream.wav").exists())
+    mech = {c: json.loads((c / "dream.json").read_text())["mechanism"] for c in cands}
+    if T is not None:
+        kept = []
+        for c in cands:
+            why = T.why_out(c)
+            if why:
+                print(f"left out {c.name}: {why}")
+            else:
+                kept.append(c)
+        cands = kept if len(kept) >= 8 else cands       # too few left: show the batch unsteered rather than short
+        from .taste import DOUBT, SECOND_CHANCE
+        doubt = [c for c in cands if w[mech[c]] < DOUBT]
+        sure = [c for c in cands if w[mech[c]] >= DOUBT]
+        if len(sure) >= 8:                              # the dropped kinds: at most a second chance each set
+            chance = [doubt[int(i)] for i in np.random.default_rng(seed).permutation(len(doubt))[:SECOND_CHANCE]]
+            cands = sorted(sure + chance)
+            if doubt:
+                print(f"second chance: {', '.join(c.name for c in chance) or 'none'}; held back: "
+                      f"{', '.join(c.name for c in doubt if c not in chance)}")
     base = baselines or default_baselines()
     short = most_distinct(cands, 8, base)
-    grow = [c for c in cands if c not in short and json.loads((c / "dream.json").read_text())["mechanism"] in GROWS]
+    grow = [c for c in cands if c not in short and mech[c] in GROWS and (w is None or w[mech[c]] >= 0.5)]
     grow = sorted(grow, key=lambda c: -profile(c)["move"])[:4]
-    longs = longer(grow, 60.0, f"batch{seed}-long")
+    longs = longer(grow, 60.0, f"batch{seed}-long") if grow else []
+    if T is not None:
+        longs = [c for c in longs if not T.why_out(c)]
     longs = sorted(longs, key=lambda c: -profile(c)["move"])[:2]
     dest = out or str(DREAMS / "listening" / f"{time.strftime('%Y%m%d-%H%M')}_batch{seed}")
     return make([str(p) for p in short + longs + list(base)], dest, seed)
