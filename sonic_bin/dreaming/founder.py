@@ -88,8 +88,61 @@ def make(run: dict, run_name: str, folder: Path = FOUNDERS, find=None) -> list[P
     """Founders for every dream of a run voted +, written to evo/founders/ (re-running replaces them)."""
     out = []
     for d, v in zip(run["dreams"], run.get("votes") or []):
-        if v == "+" and d.get("spec", {}).get("kind") != "synth":   # a synth dream has no organisms to breed from
+        if v == "+" and d.get("spec", {}).get("kind") != "synth":   # synth dreams: from_set() (they need a host)
             out.append(write(build(d, run_name, find), folder))
+    return out
+
+
+SYNTH_LEVEL = 0.3              # a synth dream's bed in its host (evo/synth_gene.py): heard, not on top
+
+
+def best_host() -> str:
+    """The id of the fittest living organism in the home population (the Mac's pulled copy of the Pi's)."""
+    from ..evo.clips import EVO
+    from ..evo.population import Population
+    pop = Population(EVO)
+    if not pop.state["living"]:
+        raise SystemExit(f"no living organism in {EVO} to host a synth dream")
+    return max(pop.state["living"], key=pop.fitness)
+
+
+def synth_founder(dream: dict, fid: str, host: dict, level: float = SYNTH_LEVEL) -> dict:
+    """A synth dream as a founder: the host organism's genes, with the dream's recipe as its [synth] bed."""
+    from ..evo import genome as G
+    g = copy.deepcopy(host)
+    for k in ("generation", "parents"):
+        g.pop(k, None)
+    g.update(id=fid, kind="ambient", family="dream", synth={"level": level, "spec": copy.deepcopy(dream["spec"])},
+             about=f"dream-born synth ({dream.get('temperature')} {dream.get('mechanism', '?')}) over "
+                   f"{host.get('id', '?')}: {dream.get('text', '')[:110]}")
+    return G.validate(g)[0]
+
+
+def from_set(set_folder: Path, folder: Path = FOUNDERS, host_id: str | None = None, find=None) -> list[Path]:
+    """Founders for every clip of a blind listening set that Ben voted + (its votes.json or VOTES.md):
+    a synth dream rides on a host organism (host_id, default the fittest living one); a baseline,
+    a donor dream, is built from its donors as before. Writes to evo/founders/ only: nothing is sent."""
+    import json
+    from .vote_page import load_votes
+    if find is None:
+        from ..evo.view import find_genome as find
+    set_folder = Path(set_folder)
+    key = json.loads((set_folder / "key.json").read_text())
+    votes = load_votes(set_folder)
+    stamp = re.sub(r"[^0-9]", "", set_folder.name)[4:8] or "0000"
+    out, host = [], None
+    for c in key["clips"]:
+        if votes.get(c["clip"], {}).get("vote") != "+":
+            continue
+        d = json.loads((ROOT / c["folder"] / "dream.json").read_text())
+        fid = f"dream_{stamp}_set{c['clip']}"
+        if d.get("spec", {}).get("kind") == "synth":
+            host = host or find(host_id or best_host())
+            g = synth_founder(d, fid, host)
+        else:
+            g = build(d, Path(c["folder"]).name, find)
+            g["id"] = fid
+        out.append(write(g, folder))
     return out
 
 

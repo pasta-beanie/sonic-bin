@@ -148,3 +148,23 @@ ambient cluster.
 About 3.5 minutes on the Mac, renders one at a time: 10 fresh and 10 chained dreams at 0.9, the 8 farthest apart
 (one per mechanism, at most 3 mostly silent, none near a baseline), the 4 most developing growers again at 60 s
 (keeps 2), two current-dreamer baselines hidden, into `ears/dreams/listening/<time>_batch2/`.
+
+## From dream to founder: the synth gene (7 Dec, evening)
+
+A liked synth dream can now join the population. A genome may carry a `[synth]` table: the dream's recipe and a
+level (0 to 0.6). The organism renders the recipe once (0.1 to a few seconds, cached by its contents in
+`renders/.synth-cache/`) and loops it as a bed on the texture's layer, in its own room, with the weather. Children
+change it: one number of the recipe moves a small step inside synth.py's own ranges (a glide's one end, a count by
+one, a frequency or time by a share of its octaves), or the seed or the level; every step is checked again and one
+the recipe refuses is not taken. Crossover passes it on with the texture. Genomes without one are untouched (the
+same random draws), so the Pi's population breeds exactly as before.
+
+Measured (not auditioned): the Pi's fittest-ranked local organism with a struck dream at level 0.3 keeps its
+pre-listen fitness (0.62 to 0.63, gate passed), and Ears hears the strikes (0.1 to 0.5 note starts a second; the
+spectrogram shows about 25 strikes reaching 10 kHz over the unchanged drone and pad). So the breeder won't cull a
+dream for being there, and it is audible. Open: the dream plays at its own pitch, not in the organism's key.
+
+After voting: `.venv/bin/python -m sonic_bin.dreaming set-founders ears/dreams/listening/20261207_synth-dreams`
+writes a founder to `evo/founders/` for every clip voted +: a synth dream rides on the fittest living organism
+(`--host ID` to choose), a baseline is built from its donors as before. Nothing is sent; `send-founders` (Ben's yes)
+copies founders to the Pi, and the Pi needs this code first.

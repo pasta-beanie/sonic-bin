@@ -24,7 +24,8 @@ The words the code and its docs use for the musical ecosystem. Keep to them.
 - **Console**: the main thread's one way to reach the group (`nodes/console.py`).
 - **Mailbox**: the one way to send the breeder messages (`evo/mailbox.py`).
 - **Breeder**: what breeds the population, the Pi by default (`evo/breeder.py`).
-- **Synth dream**: a Dreaming Ears dream that brings its own temporary instrument instead of organisms and a world (`dreaming/synth.py`): source (how it's excited) → body (what it's pushed through) → time (when it sounds), voices meeting in one room or none. Never a founder: it has no genome.
+- **Synth dream**: a Dreaming Ears dream that brings its own temporary instrument instead of organisms and a world (`dreaming/synth.py`): source (how it's excited) → body (what it's pushed through) → time (when it sounds), voices meeting in one room or none. It becomes a founder only by riding on a host organism as a **synth gene**.
+- **Synth gene**: an organism's optional `[synth]` table (`evo/synth_gene.py`): a synth dream's recipe and a level. The organism renders it once (cached) and loops it as a bed on the texture's layer; the breeder nudges the recipe's numbers inside synth.py's ranges, and crossover passes it on with the texture. Genomes without one play as before.
 - **Archetype**: one way for a synth dream's sound to exist (a struck object, a bowed wire, a breaking clock, rhythm into pitch, a howl, a motif, a hybrid of three others...), whose settings widen with temperature (`dreaming/sketch.py`).
 - **Chain**: synth dreams where each is misheard from Ears' account of the one before (`sketch --chain`).
 - **Spread**: how many distinct sounds a set of renders holds, from level-free Ears profiles; closer than 1.5 counts as one sound (`dreaming/spread.py`).

@@ -42,7 +42,7 @@ PROGRESSION = (0, 3, 4, 5, 1)   # degrees a chord may move to (I, IV, V, vi, ii 
 # each part's loudness at the same genome level, balanced by ear and meter (5 Dec: solo renders at
 # level 0.3 measured drone -17, pad -24, clouds -30, field -29, accents -31 LUFS, the drone 81 % of the
 # energy below 60 Hz; the reference tracks have ~16 %): these bring them to about -26, -24, -25, -27, -28
-CALIBRATE = {"drone": 0.35, "pad": 1.0, "texture": 1.8, "field": 1.25, "accents": 1.4}
+CALIBRATE = {"drone": 0.35, "pad": 1.0, "texture": 1.8, "field": 1.25, "accents": 1.4, "synth": 1.25}
 REGISTER = {"drone": 1, "pad": 4, "texture": 8, "accents": 8}   # x root_hz: where each part's octave 0 sits
 
 
@@ -304,6 +304,9 @@ FIELD_TOP_HZ = 3500.0   # the field bed's top, whatever the genome asks (goal lo
                         # 5 Dec: the forest's insects at 4.5-7 kHz made a thin, steady whistle over the soundscape)
 
 
+SYNTH_BAND = (35.0, 9000.0)   # a synth dream bed: its own recipe already shapes it (synth.render ends at 9 kHz)
+
+
 class TexturePart(Part):
     role = "texture"
 
@@ -312,6 +315,10 @@ class TexturePart(Part):
         if self.g["field"] and self.g["field_level"] > 0:
             from ..dsp.field import load
             load(self.g["field"])                   # decoded and cached now, while the piece is built
+        self.synth = g.get("synth")                 # a synth dream's recipe (evo/synth_gene.py), rendered now too
+        if self.synth and self.synth["level"] > 0:
+            from .synth_gene import buffer
+            buffer(self.synth["spec"])
         self.cloud_at = -1e9
         self.n = 0
         self.density_scale = 1.0                    # another part making room (nodes/group.py Group._couple): x this
@@ -328,6 +335,11 @@ class TexturePart(Part):
         if self.g["field"] and self.g["field_level"] > 0:
             from ..dsp.field import band_sos
             band_sos(*self.field_band(), int(sr))
+        if self.synth and self.synth["level"] > 0:
+            from ..dsp.field import band_sos
+            from .synth_gene import buffer
+            buffer(self.synth["spec"], int(sr))
+            band_sos(*SYNTH_BAND, int(sr))
 
     def begin(self, p, sc, fade_s):
         d = self.g
@@ -335,6 +347,13 @@ class TexturePart(Part):
         if d["field"] and d["field_level"] > 0:
             self.held = [p.field(self.layers[1], d["field"], amp=d["field_level"] * CALIBRATE["field"], band=self.field_band(),
                                  attack_ms=max(fade_s, 6.0) * 1000.0, level=self.level(p, sc))]
+        if self.synth and self.synth["level"] > 0:
+            from .synth_gene import buffer
+            buf = buffer(self.synth["spec"], int(p.sr))
+            if buf is not None:
+                self.held.append(p.held_buffer(self.layers[1], buf, amp=self.synth["level"] * CALIBRATE["synth"],
+                                               band=SYNTH_BAND, attack_ms=max(fade_s, 6.0) * 1000.0,
+                                               level=self.level(p, sc), drift=0.2))
         self.cloud_at = p.now / p.sr - self.g["cloud_s"] * self.g["gap"] * 0.6      # the first cloud soon
 
     def tick(self, p, sc):

@@ -46,11 +46,23 @@ def main(argv=None) -> int:
     ba.add_argument("--seed", type=int, default=1)
     ba.add_argument("--temp", type=float, default=0.9)
     ba.add_argument("--out", default=None)
+    fs = sub.add_parser("set-founders", help="the + clips of a voted blind set as founder genomes in evo/founders/ "
+                        "(a synth dream rides on a host organism as its bed); sends nothing")
+    fs.add_argument("folder", help="the listening set, e.g. ears/dreams/listening/20261207_synth-dreams")
+    fs.add_argument("--host", default=None, help="the organism a synth dream rides on (default: the fittest living)")
     vp = sub.add_parser("vote-page", help="a page to play a blind set and vote + or - on each clip (saves into VOTES.md)")
     vp.add_argument("folder", nargs="?", default=None, help="a listening set (default: the newest)")
     vp.add_argument("--port", type=int, default=8772)
     vp.add_argument("--no-browser", action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd == "set-founders":
+        from pathlib import Path
+        from .dream import ROOT as _R
+        from .founder import from_set
+        f = Path(a.folder)
+        for p in from_set(f if f.is_absolute() else _R / f, host_id=a.host):
+            print(p)
+        return 0
     if a.cmd == "vote-page":
         from .vote_page import serve
         serve(a.folder, a.port, not a.no_browser)

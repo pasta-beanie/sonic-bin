@@ -218,10 +218,20 @@ def validate(genome: dict) -> tuple[dict, list[str]]:
             g.pop("source")
         else:
             g["source"] = src
-    if sum(g[c]["level"] for c in COMPONENTS) + g["texture"]["field_level"] <= 0.02:
+    if "synth" in g:                     # a synth dream's recipe played as a bed (7 Dec, evo/synth_gene.py): absent = none
+        from .synth_gene import SynthGeneError, validate_synth
+        try:
+            syn = validate_synth(g["synth"], rep)
+        except SynthGeneError as e:
+            raise GenomeError(str(e)) from None
+        if syn is None:
+            g.pop("synth")
+        else:
+            g["synth"] = syn
+    if sum(g[c]["level"] for c in COMPONENTS) + g["texture"]["field_level"] + (g.get("synth") or {}).get("level", 0.0) <= 0.02:
         raise GenomeError("silent: every component's level is 0")
     for k in list(g):
-        if k not in SCHEMA and k not in ("id", "kind", "seed", "generation", "parents", "about", "family", "source"):
+        if k not in SCHEMA and k not in ("id", "kind", "seed", "generation", "parents", "about", "family", "source", "synth"):
             g.pop(k)
             rep.append(f"dropped unknown {k}")
     return g, rep
@@ -261,6 +271,8 @@ def describe(g: dict) -> str:
     """One line: what kind of soundscape this is."""
     t, p, x, a = g.get("tuning", {}), g.get("pad", {}), g.get("texture", {}), g.get("accents", {})
     field = f" + {x.get('field')} bed" if x.get("field") and x.get("field_level", 0) > 0 else ""
+    if g.get("synth"):
+        field += " + synth dream bed"
     return (f"{g['id']} gen {g.get('generation', 0)}: {t.get('mode')} on {t.get('root_hz', 0):.0f} Hz; "
             f"{p.get('wave')} pad ({p.get('colour')}), {'reversed ' if x.get('reverse') else ''}clouds{field}, "
             f"{a.get('timbre')} accents {a.get('per_min', 0):.1f}/min; {g.get('space', {}).get('reverb_s', 0):.0f} s room")

@@ -107,6 +107,7 @@ def op_seed(g, rng):
 # the pad's sound source mutates only in a genome that already carries one (7 Dec): the population as
 # bred today (no [source]) keeps the operators and random draws it always had
 SOURCE_WEIGHT = 0.15
+SYNTH_WEIGHT = 0.25                # a genome carrying a synth dream (7 Dec, evo/synth_gene.py): its recipe mutates too
 OPERATORS = [(op_nudge, 0.62), (op_choice, 0.16), (op_root, 0.06), (op_ratios, 0.04), (op_pair, 0.08), (op_seed, 0.04)]
 
 
@@ -115,6 +116,8 @@ def mutate(parent: dict, rng, n_ops: int | None = None) -> tuple[dict, list[str]
     g = copy.deepcopy(validate(parent)[0])
     n = int(n_ops) if n_ops else int(rng.choice([1, 1, 2, 2, 3]))
     table = OPERATORS + [(op_source, SOURCE_WEIGHT)] if (SOURCE_WEIGHT and "source" in g) else OPERATORS
+    if SYNTH_WEIGHT and "synth" in g:
+        table = table + [(op_synth, SYNTH_WEIGHT)]
     ops, w = zip(*table)
     w = np.array(w) / sum(w)
     notes = []
@@ -133,6 +136,12 @@ def op_source(g, rng):
     return mutate_source(g, rng)
 
 
+def op_synth(g, rng):
+    """The genome's synth dream (evo/synth_gene.py): one number of its recipe, its seed or its level."""
+    from .synth_gene import mutate_synth
+    return mutate_synth(g, rng)
+
+
 def crossover(a: dict, b: dict, rng) -> tuple[dict, list[str]]:
     """Whole sections from either parent: at least one from each."""
     a, b = validate(a)[0], validate(b)[0]
@@ -147,6 +156,10 @@ def crossover(a: dict, b: dict, rng) -> tuple[dict, list[str]]:
                 g.pop("source", None)
                 if "source" in b:
                     g["source"] = copy.deepcopy(b["source"])
+            if sec == "texture":                    # the synth dream plays on the texture's bed layer (7 Dec)
+                g.pop("synth", None)
+                if "synth" in b:
+                    g["synth"] = copy.deepcopy(b["synth"])
     g["seed"] = int(rng.integers(1, 2 ** 31 - 1))
     g, rep = validate(g)
     got = [s for s, t in zip(SECTIONS, take) if t]
