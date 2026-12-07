@@ -42,7 +42,15 @@ def main(argv=None) -> int:
     bl.add_argument("folders", nargs="+", help="dream folders, in any order")
     bl.add_argument("--out", required=True)
     bl.add_argument("--seed", type=int, default=1)
+    ba = sub.add_parser("batch", help="one command: synth dreams at 0.9, the most distinct picked, a blind listening set")
+    ba.add_argument("--seed", type=int, default=1)
+    ba.add_argument("--temp", type=float, default=0.9)
+    ba.add_argument("--out", default=None)
     a = ap.parse_args(argv)
+    if a.cmd == "batch":
+        from .sketch import cmd_batch
+        cmd_batch(a.seed, a.temp, a.out)
+        return 0
     if a.cmd == "sketch":
         from .sketch import cmd_sketch
         cmd_sketch([float(t) for t in a.temps.split(",")], a.per, a.seed, a.seconds,

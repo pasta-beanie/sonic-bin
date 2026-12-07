@@ -68,6 +68,15 @@ ceiling, bed, stretch, swell_s, depth, chord_s; seed). Things learned in step 1:
 `[measure, "higher" | "lower" | "about"]`, measures `brightness_hz`, `onsets_per_s`, `width`,
 `bass_share`, `noisiness`. Only claims the spec should really deliver.
 
+**A synth dream** (a temporary instrument, no organisms): give the dream a spec with `"kind": "synth"`
+instead of world and donors. Write it like the example in `sonic_bin/dreaming/synth.py`'s docstring (sources:
+impulse, noise, scrape, osc, chaos, dust; bodies: modes, string, echo, filter, fold, crush, ring, granulate,
+freeze, howl, formant; time: single, held, pattern, scatter, punctuate, swarm, bounce; any number may be a glide
+`[start, end]`). It is checked before anything renders. Use one when the dream's sound can't come from the
+ambient world's parts (a tune that breaks, a click train turning into a pitch, a hard stop into silence).
+For whole batches of these, without writing each, see `docs/dream-synth-rounds.md`
+(`python -m sonic_bin.dreaming batch --seed N`).
+
 ## 3. Render and hear
 
 Write the file to `ears/dreams/_dreams.json`:
