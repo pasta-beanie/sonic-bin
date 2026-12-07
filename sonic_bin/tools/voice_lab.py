@@ -63,22 +63,9 @@ def with_source(g: dict, src: dict | None, new_id: str) -> dict:
 def render(four: dict, gmap: dict, seconds: float, world: dict | None = None, solo=None, seed: int = SEED):
     """(audio, sr, group, block times): the four (part -> id) from gmap in the ambient world with `world`
     laid over it, rendered offline as live (room and echo)."""
-    from sonic_bin.config import load
-    from sonic_bin.engine.piece import PieceInstance
-    from sonic_bin.evo.audition import live_settings
-    from sonic_bin.nodes.group import ROLES, build_group
-    from sonic_bin.tools.offline import render as off
-    cfg = load()
-    live = live_settings(cfg)
-    styles = {k: dict(v) for k, v in (live["styles"] or {}).items()}
-    styles["ambient"] = {**styles.get("ambient", {}), **(world or {})}
-    m = build_group(dict(four), style="ambient", seed=seed, gains_db=live["gains_db"], styles=styles,
-                    candidates={r: [] for r in ROLES}, rate=0.0, genomes=gmap)
-    sr = cfg["audio"]["samplerate"]
-    inst = PieceInstance(m, seed, sr, cfg["safety"])
-    r = off(inst, seconds, seed=seed, sr=sr, capture_pre=False, cfg=cfg, depth=True, solo=solo)
-    group = getattr(inst.ctx.state, "group", None)
-    return np.asarray(r.audio, np.float64), sr, group, r.block_times
+    from sonic_bin.evo.audition import hear_four
+    h = hear_four(four, seconds, "ambient", seed, settings=world, genomes=gmap, solo=solo)
+    return h.audio, h.sr, h.group, h.render.block_times
 
 
 def ears(x: np.ndarray, sr: int, skip_s: float = 0.0) -> dict:

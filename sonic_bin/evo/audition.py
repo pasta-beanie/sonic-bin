@@ -18,7 +18,13 @@ Any four (part -> organism id), as a world render or a /sound clip hears them: t
 live set brings them in (the world's entry order), no newcomers, at config.toml's sample rate and
 safety, from the first sample (no preroll):
 
-  hear_four(four, seconds, world, seed, ...)
+  hear_four(four, seconds, world, seed, ...)     with `settings` laid over the world, `genomes` not on
+                                                disk yet, `solo` parts; Heard.group is the Group heard
+  four_instance(four, world, seed, ...)         the same four, ready for an engine of your own (block by
+                                                block, as tools/steward_run does)
+
+Nothing else builds a group offline: the rules "no newcomers offline" and "the world's overrides are
+laid over config.toml's" live here only.
 
 and the level a finished render of a world is mastered to (GLOSSARY: world loudness):
 
@@ -75,10 +81,17 @@ class Heard:
     sr: int
     muted: bool                  # the safety muted it
     render: object               # tools/offline.Render, for the engine and its events
+    instance: object = None      # the PieceInstance heard
 
     @property
     def healthy(self) -> bool:
         return bool(np.isfinite(self.audio).all()) and not self.muted
+
+    @property
+    def group(self):
+        """The Group that played (nodes/group.py): its seats, swaps and view, after the render."""
+        st = getattr(getattr(self.instance, "ctx", None), "state", None)
+        return getattr(st, "group", None)
 
 
 def hear(genome: dict, seconds: float, role: str | None = None, seed=None, world: str = JUDGE_WORLD,
@@ -87,30 +100,53 @@ def hear(genome: dict, seconds: float, role: str | None = None, seed=None, world
     from ..config import defaults
     from ..tools.offline import render
     from .organism import LAYERS
-    r = render(instance(genome, seed, world, cfg), seconds, capture_pre=False, preroll=PREROLL_S, cfg=defaults(),
+    inst = instance(genome, seed, world, cfg)
+    r = render(inst, seconds, capture_pre=False, preroll=PREROLL_S, cfg=defaults(),
                depth=True, solo=list(LAYERS[role]) if role else None)
     audio = np.asarray(r.audio[int(PREROLL_S * SR):], np.float64)
-    return Heard(audio, SR, bool(r.engine.bus.muted), r)
+    return Heard(audio, SR, bool(r.engine.bus.muted), r, inst)
 
 
-def hear_four(four: dict, seconds: float, world: str = JUDGE_WORLD, seed: int = 1, cfg: dict | None = None,
-              gains_db: dict | None = None, styles: dict | None = None) -> Heard:
-    """Four organisms (part -> id) in a world, as the live set brings them in, with the room and echo.
-    gains_db, styles: in place of config.toml's [nodes] gains_db and [nodes.styles] (/sound's variations)."""
+def world_table(styles: dict | None, world: str, settings: dict | None = None) -> dict:
+    """The worlds' table ([nodes.styles] form) with `settings` laid over `world`'s own entry."""
+    out = {k: dict(v) for k, v in (styles or {}).items()}
+    if settings:
+        out[world] = {**out.get(world, {}), **settings}
+    return out
+
+
+def four_instance(four: dict, world: str = JUDGE_WORLD, seed: int = 1, cfg: dict | None = None,
+                  gains_db: dict | None = None, styles: dict | None = None, settings: dict | None = None,
+                  genomes: dict | None = None):
+    """Four organisms (part -> id) as a PieceInstance, as the live set brings them in, no newcomers.
+    gains_db, styles: in place of config.toml's [nodes] gains_db and [nodes.styles]; settings: laid over
+    the world on top of those; genomes: id -> genome for organisms not on disk. Raises on a misspelt
+    setting or an unknown organism, before anything plays."""
     from ..config import load
     from ..engine.piece import PieceInstance
     from ..nodes.group import ROLES, build_group
-    from ..tools.offline import render
     cfg = cfg if cfg is not None else load()
     live = live_settings(cfg)
     m = build_group(dict(four), style=world, seed=seed,
                     gains_db=live["gains_db"] if gains_db is None else gains_db,
-                    styles=live["styles"] if styles is None else styles,
-                    candidates={r: [] for r in ROLES}, rate=0.0)
+                    styles=world_table(live["styles"] if styles is None else styles, world, settings),
+                    candidates={r: [] for r in ROLES}, rate=0.0, genomes=genomes)
+    return PieceInstance(m, seed, cfg["audio"]["samplerate"], cfg["safety"])
+
+
+def hear_four(four: dict, seconds: float, world: str = JUDGE_WORLD, seed: int = 1, cfg: dict | None = None,
+              gains_db: dict | None = None, styles: dict | None = None, *, settings: dict | None = None,
+              genomes: dict | None = None, solo=None) -> Heard:
+    """Four organisms (part -> id) in a world, as the live set brings them in, with the room and echo.
+    gains_db, styles: in place of config.toml's [nodes] gains_db and [nodes.styles] (/sound's variations);
+    settings: laid over the world; genomes: organisms not on disk; solo: layer names heard alone."""
+    from ..config import load
+    from ..tools.offline import render
+    cfg = cfg if cfg is not None else load()
+    inst = four_instance(four, world, seed, cfg, gains_db, styles, settings, genomes)
     sr = cfg["audio"]["samplerate"]
-    r = render(PieceInstance(m, seed, sr, cfg["safety"]), seconds, seed=seed, sr=sr, capture_pre=False, cfg=cfg,
-               depth=True)
-    return Heard(np.asarray(r.audio, np.float64), sr, bool(r.engine.bus.muted), r)
+    r = render(inst, seconds, seed=seed, sr=sr, capture_pre=False, cfg=cfg, depth=True, solo=solo)
+    return Heard(np.asarray(r.audio, np.float64), sr, bool(r.engine.bus.muted), r, inst)
 
 
 def loudness(world: str, styles: dict | None = None, cfg: dict | None = None) -> float:

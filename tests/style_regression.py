@@ -22,14 +22,9 @@ FOUNDERS = {"drone": "nebula", "pad": "lumen", "texture": "frost", "accents": "p
 def render_style(style: str):
     """(audio fingerprint (n, 2) float32, events as JSON text)."""
     from sonic_bin.config import defaults
-    from sonic_bin.engine.piece import PieceInstance
-    from sonic_bin.nodes.group import ROLES, build_group
-    from sonic_bin.tools.offline import render
-    cfg = defaults()
-    m = build_group(FOUNDERS, style=style, seed=SEED, candidates={r: [] for r in ROLES},
-                    styles={style: {"chord_s": [8.0, 8.0]}})
-    inst = PieceInstance(m, SEED, SR, cfg["safety"])
-    r = render(inst, SECONDS, seed=SEED, sr=SR, capture_pre=False, cfg=cfg, depth=True)
+    from sonic_bin.evo.audition import hear_four
+    h = hear_four(FOUNDERS, SECONDS, style, SEED, defaults(), gains_db={}, styles={style: {"chord_s": [8.0, 8.0]}})
+    r = h.render
     ev = json.dumps([[x if isinstance(x, (int, float)) else str(x) for x in e] for e in r.events])
     return np.asarray(r.audio[::STRIDE], np.float32), ev
 

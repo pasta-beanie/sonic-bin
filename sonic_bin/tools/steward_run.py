@@ -59,24 +59,15 @@ def run(four: dict, seconds: float, steward=None, seed: int = SEED, world: dict 
     from sonic_bin.config import load
     from sonic_bin.engine.audio import Engine
     from sonic_bin.engine.depth import Depth
-    from sonic_bin.engine.piece import PieceInstance
-    from sonic_bin.evo.audition import live_settings
+    from sonic_bin.evo.audition import four_instance
     from sonic_bin.evo.view import find_genome
-    from sonic_bin.nodes.group import ROLES, build_group
     from sonic_bin.nodes.steward import WINDOW_S
     cfg = load()
     sr = cfg["audio"]["samplerate"]
-    live = live_settings(cfg)
-    styles = {k: dict(v) for k, v in (live["styles"] or {}).items()}
-    styles["ambient"] = {**styles.get("ambient", {}), **(world or {})}
-    gm = {}
-    for gid in four.values():
-        gm[gid] = find_genome(gid)
-    m = build_group(dict(four), style="ambient", seed=seed, gains_db=live["gains_db"], styles=styles,
-                    candidates={r: [] for r in ROLES}, rate=0.0, genomes=gm)
+    gm = {gid: find_genome(gid) for gid in four.values()}
+    inst = four_instance(four, "ambient", seed, cfg, settings=world, genomes=gm)
     eng = Engine(sr=sr, max_block=4096, safety=cfg["safety"], event_log_max=None)
     eng.set_depth(Depth(sr, eng.max_block, cfg.get("depth", {}), seed=seed, events=eng.events))
-    inst = PieceInstance(m, seed, sr, cfg["safety"])
     eng.commands.push("play", inst)
     total = int(seconds * sr)
     out = np.zeros((total, 2), np.float32)
