@@ -5,17 +5,17 @@ live set chooses its opening four), heard together in the world exactly as an au
 RADIO_S long from after the opening build. The page on bnsh.io/sonic-bin/ plays them one after
 another with a crossfade, like a radio, and shows which organism plays which part.
 
-Visitors can vote + or - on each organism they hear, write a note under it, and kick it. Each is
-counted on the Pi:
+Visitors can vote + or - on each organism they hear and write a note under it. Each is counted on
+the Pi:
 
   vote   one vote from a visitor (by "visitor"), straight into the nursery's inbox: the breeder
          counts it within a second, exactly as a clip-page rating
-  kick   a strong down-vote (VISITOR_KICK) from a visitor. It never retires anything: only Ben's own
-         kicks retire (Ben, 7 Dec)
+  kick   off since 7 Dec (Ben): the page has no kick button and the server refuses one. The kicks given
+         before stay counted (a strong down-vote, VISITOR_KICK, that never retired anything)
   note   kept in the population's visitor-notes.jsonl (the Mac's pull brings it back for /notes).
          Visitors' notes are never shown on the page: nothing a stranger types is published
 
-One vote or kick per visitor per organism; a few notes each. A visitor is a salted hash of their
+One vote per visitor per organism; a few notes each. A visitor is a salted hash of their
 address (the raw address is never stored). A part that makes no sound in its world takes notes but
 no votes or kicks (GLOSSARY: Silent part), as on the habitat page.
 
@@ -29,7 +29,7 @@ The server answers:
   GET  /fours/<id>.mp3        one four
   GET  /stats.json            the nursery (running or not, living, births) and every verdict counted
   GET  /verdicts.json?mids=   how far each of this visitor's verdicts got: sent or counted
-  POST /verdict               {"four", "role", "id", "kind": "vote" | "kick" | "note", "v": 1 | -1, "text"}
+  POST /verdict               {"four", "role", "id", "kind": "vote" | "note", "v": 1 | -1, "text"}
 """
 from __future__ import annotations
 
@@ -60,7 +60,8 @@ TARGET = 10                # fours the radio holds
 PER_RUN = 1                # fours made per refill (one at a time: two in a row took the Pi to 78.5 °C, 7 Dec)
 HOT_C = 68.0               # no rendering above this (the nursery pauses at 80; a render adds several degrees)
 VISITOR = "visitor"        # a visitor's vote is by this (evo/taste.py VISITOR_WEIGHT)
-VISITOR_KICK = -2          # a visitor's kick: a strong down-vote, never a retire (Ben, 7 Dec)
+VISITOR_KICK = -2          # a visitor's kick, while there were kicks: a strong down-vote, never a retire
+KICKS = False              # visitors can't kick (Ben, 7 Dec); the kicks given before stay counted
 KICK_WHY = "visitor kick on the bnsh.io radio"
 NOTES = "visitor-notes.jsonl"   # in the population, beside habitat-notes.jsonl
 MAX_NOTE = 500
@@ -71,6 +72,8 @@ ORIGINS = ("https://bnsh.io", "https://www.bnsh.io", "http://localhost:5173", "h
 ROLES = ("drone", "pad", "texture", "accents")
 FOUR_ID = re.compile(r"r\d{10}[a-f0-9]{4}")
 GID = re.compile(r"[a-z][a-z0-9_]{1,39}")
+CACHE_S = 15.0             # radio.json and stats.json are kept this long in memory: light on the Pi
+                           # however many listeners ask (a verdict clears them, so tallies stay true)
 
 
 def conf() -> dict:
@@ -222,6 +225,8 @@ class Ledger:
         if role not in ROLES or four["parts"].get(role, {}).get("id") != gid:
             raise Refused(400, "that organism isn't playing that part in this four")
         silent = four["parts"][role].get("silent")
+        if kind == "kick" and not KICKS:
+            raise Refused(400, "kicks are off on the radio: vote − instead")
         with self._lock:
             self._rate(who)
             mine = [r for r in self.rows if r["who"] == who and r["id"] == gid]
@@ -307,12 +312,34 @@ def nursery_numbers(root: Path) -> dict:
     return {"living": len(st.get("living", [])), "births": st.get("counter", 0)}
 
 
+class Answers:
+    """The two answers every listener asks for, made at most once every CACHE_S."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._kept: dict = {}                             # path -> (made at, data)
+
+    def get(self, path: str, make):
+        with self._lock:
+            hit = self._kept.get(path)
+            if hit and time.monotonic() - hit[0] < CACHE_S:
+                return hit[1]
+        data = make()
+        with self._lock:
+            self._kept[path] = (time.monotonic(), data)
+        return data
+
+    def clear(self):
+        with self._lock:
+            self._kept.clear()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "sonic-bin-radio"
     sys_version = ""
 
-    def __init__(self, *a, page: Path, root: Path, ledger: Ledger, origins: tuple, **k):
-        self.page, self.root, self.ledger, self.origins = page, root, ledger, origins
+    def __init__(self, *a, page: Path, root: Path, ledger: Ledger, origins: tuple, answers: Answers, **k):
+        self.page, self.root, self.ledger, self.origins, self.answers = page, root, ledger, origins, answers
         super().__init__(*a, **k)
 
     def _cors(self):
@@ -349,17 +376,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path, _, q = self.path.partition("?")
         if path == "/radio.json":
-            items = read_list(self.page)
-            ids = {p["id"] for f in items for p in f["parts"].values()}
-            tal = self.ledger.tallies(ids)
-            for f in items:
-                for p in f["parts"].values():
-                    p["visitors"] = tal.get(p["id"], {"up": 0, "down": 0, "kicks": 0, "notes": 0})
-            return self._json(200, items)
+            return self._json(200, self.answers.get(path, self._radio))
         if path == "/stats.json":
-            from .clip_server import nursery_state
-            return self._json(200, {"nursery": nursery_state(), **nursery_numbers(self.root),
-                                    "verdicts": self.ledger.totals(), "on_air": len(read_list(self.page))})
+            return self._json(200, self.answers.get(path, self._stats))
         if path == "/verdicts.json":
             mids = [m for m in parse_qs(q).get("mids", [""])[0].split(",") if re.fullmatch(r"[vn][0-9a-f]{11}", m)]
             return self._json(200, self.ledger.states(mids[:100]))
@@ -375,6 +394,20 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
         self._json(404, {"error": "not here"})
+
+    def _radio(self) -> list:
+        items = read_list(self.page)
+        ids = {p["id"] for f in items for p in f["parts"].values()}
+        tal = self.ledger.tallies(ids)
+        for f in items:
+            for p in f["parts"].values():
+                p["visitors"] = tal.get(p["id"], {"up": 0, "down": 0, "kicks": 0, "notes": 0})
+        return items
+
+    def _stats(self) -> dict:
+        from .clip_server import nursery_state
+        return {"nursery": nursery_state(), **nursery_numbers(self.root),
+                "verdicts": self.ledger.totals(), "on_air": len(read_list(self.page))}
 
     def do_POST(self):
         if self.path.split("?", 1)[0] != "/verdict":
@@ -397,7 +430,9 @@ class Handler(BaseHTTPRequestHandler):
         if four is None:
             return self._json(410, {"error": "that four has gone off air"})
         try:
-            return self._json(200, self.ledger.give(self._who(), four, role, gid, kind, v, d.get("text", "")))
+            out = self.ledger.give(self._who(), four, role, gid, kind, v, d.get("text", ""))
+            self.answers.clear()                         # the tallies changed
+            return self._json(200, out)
         except Refused as e:
             return self._json(e.code, {"error": e.why})
 
@@ -409,7 +444,7 @@ def serve(page: Path, root: Path, host: str = "127.0.0.1", port: int = 8771, ori
     from functools import partial
     ledger = Ledger(page, root)
     return ThreadingHTTPServer((host, port), partial(Handler, page=Path(page), root=Path(root), ledger=ledger,
-                                                     origins=tuple(origins)))
+                                                     origins=tuple(origins), answers=Answers()))
 
 
 def main(argv) -> int:

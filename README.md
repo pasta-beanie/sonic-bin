@@ -92,7 +92,7 @@ Three commands to type in a Claude Code session in this folder. None of them bre
 
 - **`/sound <words>`**: three 10-second clips from your description ("cold glassy rain at night"), made from sonic-bin's own organisms and world, each heard by Ears and described in one line. Vote + or − on each; the log is `docs/describe-log.md`, the clips `renders/describe/`.
 - **`/dream [an Ears session]`**: Dreaming Ears (below).
-- **`/notes`**: reads what you wrote under organisms on the habitat page and what you kicked out, finds the patterns, and proposes changes in plain words. Since 7 December it also shows what listeners on the bnsh.io radio wrote and kicked, in a section of its own, never mixed with yours. Nothing changes until you say yes.
+- **`/notes`**: reads what you wrote under organisms on the habitat page and what you kicked out, finds the patterns, and proposes changes in plain words. Since 7 December it also shows what listeners on the bnsh.io radio wrote (and the kicks they gave before kicks were taken off), in a section of its own, never mixed with yours. Nothing changes until you say yes.
 
 ## Dreaming Ears
 
@@ -141,7 +141,7 @@ The Pi was moved to ambient on 5 December and seeded from the ten hand-made foun
 
 ## The radio on bnsh.io
 
-Since 7 December anyone can hear sonic-bin at **https://bnsh.io/sonic-bin/**: the Pi renders a 90-second *four* (four living organisms together in the ambient world) every 40 minutes or so, and the page plays them one after another like a radio. Visitors can vote + or −, kick, and write a note under each organism, and every one counts on the Pi: votes go straight to the nursery (weighing half in the taste model, which learns your taste), a visitor's kick is a strong down-vote that never retires anything, and notes come back to the Mac for `/notes` (never shown publicly). The door is a Cloudflare tunnel to `radio.bnsh.io`, which reaches the radio and nothing else on the Pi. Setup and rules: [docs/radio.md](docs/radio.md).
+Since 7 December anyone can hear sonic-bin at **https://bnsh.io/sonic-bin/**: the Pi renders a 90-second *four* (four living organisms together in the ambient world) every 40 minutes or so, and the page plays them one after another like a radio. Visitors can vote + or − and write a note under each organism (kicks were taken off on 7 December), and every one counts on the Pi: votes go straight to the nursery (weighing half in the taste model, which learns your taste), and notes come back to the Mac for `/notes` (never shown publicly). The door is a Cloudflare tunnel to `radio.bnsh.io`, which reaches the radio and nothing else on the Pi. Setup and rules: [docs/radio.md](docs/radio.md).
 
 ## Experiments that are off by default
 

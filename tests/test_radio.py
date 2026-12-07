@@ -1,6 +1,6 @@
 """The bnsh.io radio (evo/radio.py): visitors' votes, kicks and notes are counted on the Pi, by its
-rules: one vote or kick per visitor per organism, a kick never retires, a silent part takes notes
-only, and only organisms in a four on air can be judged."""
+rules: one vote per visitor per organism, no kicks (Ben, 7 Dec), a silent part takes notes only, and
+only organisms in a four on air can be judged."""
 import json
 import shutil
 import tempfile
@@ -48,18 +48,24 @@ class TestLedger(Base):
         L.give("v1", FOUR, "drone", "a00001", "vote", 1)
         with self.assertRaises(R.Refused):
             L.give("v1", FOUR, "drone", "a00001", "vote", -1)
-        with self.assertRaises(R.Refused):
-            L.give("v1", FOUR, "drone", "a00001", "kick")
         L.give("v2", FOUR, "drone", "a00001", "vote", -1)
         self.assertEqual(L.tallies()["a00001"], {"up": 1, "down": 1, "kicks": 0, "notes": 0})
 
-    def test_a_kick_is_a_strong_down_vote_and_never_retires(self):
+    def test_kicks_are_off(self):
         L = R.Ledger(self.page, self.root)
-        L.give("v1", FOUR, "texture", "a00003", "kick")
-        msgs = take_inbox(self.root, [])
-        self.assertEqual([m[0] for m in msgs], ["vote"])
-        self.assertEqual(msgs[0][2], R.VISITOR_KICK)
-        self.assertFalse((self.root / "habitat-notes.jsonl").exists())     # the habitat never leaves it out
+        with self.assertRaises(R.Refused) as e:
+            L.give("v1", FOUR, "texture", "a00003", "kick")
+        self.assertEqual(e.exception.code, 400)
+        self.assertEqual(take_inbox(self.root, []), [])
+        self.assertFalse((self.page / "verdicts.jsonl").exists())
+
+    def test_kicks_given_before_still_count_in_the_tallies(self):
+        (self.page / "verdicts.jsonl").write_text(json.dumps(
+            {"kind": "kick", "value": R.VISITOR_KICK, "id": "a00003", "role": "texture", "four": FID,
+             "who": "v9", "mid": "v000000000001", "t": 1.0}) + "\n")
+        L = R.Ledger(self.page, self.root)
+        self.assertEqual(L.tallies()["a00003"]["kicks"], 1)
+        self.assertEqual(L.totals()["kicks"], 1)
 
     def test_a_silent_part_takes_a_note_only(self):
         L = R.Ledger(self.page, self.root)
@@ -184,6 +190,15 @@ class TestServer(Base):
         self.assertEqual(self.req("/.visitor-salt")[0], 404)
 
 
+class TestAnswers(unittest.TestCase):
+    def test_made_once_then_kept_until_cleared(self):
+        a, made = R.Answers(), []
+        make = lambda: made.append(1) or len(made)
+        self.assertEqual((a.get("/x", make), a.get("/x", make)), (1, 1))
+        a.clear()
+        self.assertEqual(a.get("/x", make), 2)
+
+
 class TestTaste(unittest.TestCase):
     def test_a_visitor_weighs_less_than_ben(self):
         from sonic_bin.evo import taste as T
@@ -202,7 +217,6 @@ class TestNotesReport(Base):
         N.add(self.root, "a00001", "lovely low hum", "good", "drone", "ambient")
         L = R.Ledger(self.page, self.root)
         L.give("v1", FOUR, "pad", "a00002", "note", text="the wash sounds like rain")
-        L.give("v1", FOUR, "texture", "a00003", "kick")
         (self.root / "lineage.json").write_text(json.dumps({"a00003": {"generation": 2, "fitness": [
             {"t": 4e9, "kind": "vote", "value": R.VISITOR_KICK, "by": "visitor", "why": R.KICK_WHY}]}}))
         text = N.report(self.root, moments=self.tmp / "no-moments")

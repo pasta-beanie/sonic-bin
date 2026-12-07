@@ -1,17 +1,17 @@
 # The radio: sonic-bin on bnsh.io (7 December 2026)
 
-Anyone can listen to sonic-bin at **https://bnsh.io/sonic-bin/**, and vote, write notes and kick out organisms. It all counts on the Pi.
+Anyone can listen to sonic-bin at **https://bnsh.io/sonic-bin/**, vote and write notes. It all counts on the Pi.
 
 ## How it works
 
 1. **The Pi renders fours.** Every 40 minutes (`sonic-radio-refill.timer`) the Pi picks four organisms from its living population, one for each part, the way the live set picks its opening four (fitter and liked ones likelier). It hears them together in the ambient world, exactly as an audition does, and keeps 90 seconds from after the opening build as an MP3 (−16 LUFS, the usual limiter at −1 dBTP). It keeps the newest 10 and makes one at a time, about 1.5 minutes of one core. Nothing is rendered above 68 °C (on 7 Dec two renders in a row took the Pi from 60 to 78.5 °C, just under the nursery's 80 °C pause), and the nursery never stops for it.
 2. **The page plays them like a radio.** bnsh.io/sonic-bin/ fetches the fours from the Pi and plays them one after another with an 8-second crossfade, showing which organism plays the drone, the pad, the texture and the accents.
-3. **Visitors judge what they hear.** Under each part: **+**, **−**, **kick** and a note.
+3. **Visitors judge what they hear.** Under each part: **+**, **−** and a note.
    - **+ / −**: one vote by `visitor`, straight into the nursery's inbox; the breeder counts it within a second. It moves the organism's fitness exactly as a vote of yours does. In the taste model (which learns *your* taste) visitors weigh 0.5, and all visitors together are one voter, so only the first visitor vote on an organism trains it.
-   - **kick**: a strong down-vote (−2). It **never retires** anything: only your kicks on the habitat page do (your choice, 7 Dec).
+   - **No kicks** (your choice, 7 Dec): the page has no kick button and the server refuses one. The few given before stay counted as strong down-votes (−2); they never retired anything. Only your kicks on the habitat page retire.
    - **note**: kept on the Pi in the population's `visitor-notes.jsonl`. The Mac's pull brings it back for `/notes`. Notes are never shown on the page, so nothing a stranger types is published.
    - A part that makes no sound in its world takes notes only (GLOSSARY: Silent part).
-   - One vote or kick per visitor per organism, 3 notes per organism, 60 verdicts an hour. A visitor is a salted hash of their address; the address itself is never stored or logged.
+   - One vote per visitor per organism, 3 notes per organism, 60 verdicts an hour. A visitor is a salted hash of their address; the address itself is never stored or logged.
 4. **"Counted" means counted.** After a vote the page asks the Pi how far it got: *sent* (in the nursery's inbox) and then *counted* (the breeder has it). The page also shows the nursery's births and the totals of every visitor verdict.
 
 ## The door: a Cloudflare tunnel
