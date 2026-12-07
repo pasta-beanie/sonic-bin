@@ -8,6 +8,8 @@ Current target: keep building sonic-bin as a musical ecosystem. The 60-second am
 ## Rules for this phase
 - Open again: Pi nursery work, the ecosystem UI, live performance features and TD outputs.
 - Breeding on the Pi keeps running: don't stop or disable it.
+- The bnsh.io radio is public and live (https://bnsh.io/sonic-bin/, since 7 Dec 2026): real listeners vote on the Pi's organisms. `sonic_bin/evo/radio.py`, `deploy/sonic-radio*`, `config.toml [radio]` and anything about visitor weights reach those listeners and the Pi's breeding. See `docs/radio.md`.
+- The visitor weights and limits are open taste calls (IDEAS 52): Ben decides them, don't change them on your own.
 
 ## How to do that here
 - Python: `.venv/bin/python` (the system `python3` lacks packages). Tests: `.venv/bin/python -m unittest discover -s tests -t .` (no pytest).
