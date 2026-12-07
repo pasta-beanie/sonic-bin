@@ -1,6 +1,6 @@
 # sonic-bin
 
-A cybernetic experiment: a population of sound organisms that evolves on its own. Four of them play together as one generative ambient soundscape (a drone, a pad, a texture and sparse accents, in a shared room and slow weather), and a web page called the *habitat* shows them. A Raspberry Pi breeds new organisms around the clock; Ears listens to every offspring and judges it, your votes teach a taste model, and Claude reviews the runs and corrects the system. It plays the sound and drives TouchDesigner visuals over OSC.
+A cybernetic experiment: a population of sound organisms that evolves on its own. Four of them play together as one generative ambient soundscape (a drone, a pad, a texture and sparse accents, in a shared room and slow weather), and a web page called the *habitat* shows them. A Raspberry Pi breeds new organisms around the clock; Ears listens to every offspring and judges it, your votes teach a taste model, and Claude reviews the runs and corrects the system. It plays the sound and drives TouchDesigner visuals over OSC. Since 7 December a sibling of Ears, *Dreaming Ears*, mishears on purpose: it invents sounds that weren't there, and the ones you like become new founders for the Pi to breed from.
 
 ## Start
 
@@ -76,6 +76,8 @@ sonic-bin sends TouchDesigner a small set of OSC addresses (each component's lev
 - **`docs/fitness.md`**: what the critic listens for when it judges a newborn (warmth, swell, drift, space, calm, cohesion).
 - **`IDEAS.md`**: the backlog of ideas and suggestions, with where each fits.
 - **`ears/` and `docs/ears.md`**: how Claude listens. While sonic-bin runs, `python3 -m sonic_bin.ears listen --seconds 20` captures what it is playing. Each listen leaves pictures, measurements and a plain-language description in `ears/sessions/`.
+- **`ears/dreams/`**: Dreaming Ears' runs (below), kept apart from `ears/sessions/` so Ears stays a record of what really played.
+- **`docs/describe-log.md`** and **`docs/dream-log.md`**: every `/sound` and `/dream` request, what Ears heard, and your votes.
 - **`logs/sonic-bin.log`**: what happened, for when something goes wrong.
 
 (Until 5 December 2026 sonic-bin also had *evolve mode* (git tag `before-retire-evolve`) and, after it, the chip, idm and ambient styles of four nodes around a central beat (git tag `before-retire-chip`). Their populations stay on disk in `evo/styles/chip/` and `evo/archive/`.)
@@ -83,6 +85,26 @@ sonic-bin sends TouchDesigner a small set of OSC addresses (each component's lev
 ## Giving feedback
 
 Describe what you hear in plain words: "fewer bells", "the drone is too loud", "the room should swell more slowly", "the texture hisses". Vote with + and − on the page or rate clips on the phone; Claude maps the rest onto the styles and settings.
+
+## Asking Claude for sounds
+
+Three commands to type in a Claude Code session in this folder. None of them breeds, votes on the population or touches the Pi by itself.
+
+- **`/sound <words>`**: three 10-second clips from your description ("cold glassy rain at night"), made from sonic-bin's own organisms and world, each heard by Ears and described in one line. Vote + or − on each; the log is `docs/describe-log.md`, the clips `renders/describe/`.
+- **`/dream [an Ears session]`**: Dreaming Ears (below).
+- **`/notes`**: reads what you wrote under organisms on the habitat page and what you kicked out, finds the patterns, and proposes changes in plain words. Nothing changes until you say yes.
+
+## Dreaming Ears
+
+Ears is the honest listener; Dreaming Ears is its sibling that mishears on purpose, to find sounds sonic-bin wouldn't reach by itself. It reads a real Ears session and writes five invented descriptions of it at rising *temperatures*: 0.1 true-ish (one small detail invented), 0.3 nudged, 0.5 drifting (same mood, different material), 0.7 dreaming, 0.9 lucid (barely connected, but still in sonic-bin's world and key). Each dream is concrete ("a glasshouse at night in a hard frost, ice breaking far out on a lake") and written so every sentence is something the ambient world can play.
+
+Each dream is rendered (20 s, the same safe chain as `/sound`), then the real Ears listens to the render. Its notes sit next to the dream, so you can compare what was dreamed with what came out: Ears checks the claims it can measure (brighter, darker, wider, less bass...) and how far the render sits from your liked tracks.
+
+- **Run one:** `/dream` in Claude Code (Claude writes the dreams), or `python -m sonic_bin.dreaming dream <ears session folder>` for five picked from a fixed bank of readings (the first version).
+- **Where it goes:** `ears/dreams/<time>_from-<session>/`: `DREAMS.md` with all five, and a folder per dream with `dream.md` (headed DREAM, not a measurement), `dream.wav`, and `ears-heard-the-dream/`. Never `ears/sessions/` (a test checks it).
+- **Listen:** `for f in ears/dreams/<run>/t*/dream.wav; do echo "$f"; afplay "$f"; done`
+- **Vote:** `python -m sonic_bin.dreaming vote ears/dreams/<run> --votes "+ - + + -"` (coolest first). It logs to `docs/dream-log.md`.
+- **Liked dreams become founders:** a + turns the dream into a founder genome in `evo/founders/dream_*.toml` (each part's genes from the organism that played it, with the dream's mode, field recording, room and levels). They stay on the Mac until you send them: `python -m sonic_bin.dreaming send-founders evo/founders/dream_*.toml` copies them into the Pi's population, where the breeder's fresh blood picks the founder with the fewest descendants first. Breeding never stops for it, and a dream's children are kept only if they hold their own.
 
 ## Safety
 
@@ -108,17 +130,7 @@ Claude is the outer loop. After a run, Claude reads `python -m sonic_bin.evo.rev
 
 The Raspberry Pi breeds the ambient population (`evo/styles/ambient/`) around the clock (`docs/plan-pi-nursery.md`); the Mac plays. Until 5 December it bred chip (`evo/styles/chip/`, kept).
 
-**Moving the Pi to ambient** (once, on the Pi, after this change is pulled there):
-
-```
-systemctl --user stop sonic-nursery                     # already stopped and disabled since 5 Dec: harmless
-cd ~/sonic-bin && git pull
-.venv/bin/python -m sonic_bin.nodes.evolution seed   # the ten ambient founders, each pre-listened (~15 min)
-systemctl --user enable --now ~/sonic-bin/deploy/sonic-nursery.service   # start it, and at every boot again
-systemctl --user restart sonic-clip-page                # the phone page: ambient clips from now on
-```
-
-Then check it from the Mac: `python -m sonic_bin.tools.pi_sync status`, and http://raspberrypi.local:8770/nursery.
+The Pi was moved to ambient on 5 December and seeded from the ten hand-made founders in `evo/founders/`; since 7 December the founders you liked in Dreaming Ears (`dream_*`) join them when you send them. Check the nursery from the Mac with `python -m sonic_bin.tools.pi_sync status`, or at http://raspberrypi.local:8770/nursery. (Starting it from scratch on a new Pi: `.venv/bin/python -m sonic_bin.nodes.evolution seed`, then `systemctl --user enable --now ~/sonic-bin/deploy/sonic-nursery.service`.)
 
 - **Playing it:** `python3 run.py` plays the Pi's copy (`config.toml [nodes] breeder = "pi"`). It fetches the copy at start and every 10 minutes and sends your votes and saves back; the page's footer shows the last fetch, and the red line warns after 30 minutes without the Pi. Without the Pi it plays the last copy.
 - **Rating clips on the phone:** `http://raspberrypi.local:8770/`, at home only. A rating goes to the nursery about 2 minutes after you give it (`[clips] grace_min`), and the page shows when the nursery has counted it. Every 2 hours the Pi tops the page up to 12 clips, the ones the taste model is least sure about.
@@ -126,3 +138,11 @@ Then check it from the Mac: `python -m sonic_bin.tools.pi_sync status`, and http
 - **The morning summary:** at 08:40 the Pi writes the last 24 hours (births, the living: keys and the biggest family, votes, clips waiting, the temperature) to `~/sonic-bin/logs/nursery-digest.log`, and sends it to the phone if `[nursery] ntfy_topic` is set. `python -m sonic_bin.evo.nursery_report --print` shows it now.
 - **See it:** on the Pi, `systemctl --user status sonic-nursery` (running or not, and why it last stopped); `~/sonic-bin/logs/overnight.log` (every 10 minutes: births so far and the temperature; every pause for heat). From the Mac: `python -m sonic_bin.tools.pi_sync status`.
 - **Stop it:** `systemctl --user stop sonic-nursery` (the breeder finishes what it's doing; nothing is lost). `systemctl --user disable sonic-nursery` keeps it from starting at boot.
+
+## Experiments that are off by default
+
+From the 7 December day session (`docs/overnight/2026-12-07-day-session.md`), all switchable and identical to before when off: new pad voices (soft FM, noise through tuned resonators) a pad genome can carry; ways for the pad organism to be heard again (through the world's wash, or directly); the drone thinning the texture's clouds as it swells (`couple`); and a *steward* that holds the four and, if the mix stays unhealthy, auditions one replacement and keeps it only if things improve.
+
+## License
+
+MIT (`LICENSE`). The field recordings and samples (`media/externals/`, `sonic_bin/samples/`) and the liked tracks (`media/liked-songs/`) are other people's work and are not in the repository.
