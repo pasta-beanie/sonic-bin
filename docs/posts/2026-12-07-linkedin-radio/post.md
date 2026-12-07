@@ -19,7 +19,7 @@ bnsh.io/sonic-bin/
 → Every 40 minutes the Pi picks four living organisms, renders 90 seconds of them playing together, and puts it on air. The page plays one after another with a slow crossfade.
 → Under each organism: + and −. Your vote goes straight into the Pi's breeding, and the page tells you when the breeder has counted it, usually within seconds.
 → You can also write a note under any organism. Notes come to me privately. I read them when I decide where sonic-bin goes next.
-→ The picture is a flow field grown from the genes of the four playing. Each four has its own shape. The drone sets how fast it flows, the pad how much it curls, and every accent sets off a bloom.
+→ The picture is a flow field seeded by the four organisms playing, so each four has its own shape. The drone sets how fast it flows, the pad how much it curls, and every accent sets off a bloom.
 
 How your vote counts (the rules as built):
 → It moves that organism's fitness, so liked ones breed more and disliked ones fade out.

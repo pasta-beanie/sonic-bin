@@ -88,7 +88,7 @@ def make(run: dict, run_name: str, folder: Path = FOUNDERS, find=None) -> list[P
     """Founders for every dream of a run voted +, written to evo/founders/ (re-running replaces them)."""
     out = []
     for d, v in zip(run["dreams"], run.get("votes") or []):
-        if v == "+":
+        if v == "+" and d.get("spec", {}).get("kind") != "synth":   # a synth dream has no organisms to breed from
             out.append(write(build(d, run_name, find), folder))
     return out
 

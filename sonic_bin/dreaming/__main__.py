@@ -21,7 +21,45 @@ def main(argv=None) -> int:
     fo.add_argument("folder")
     se = sub.add_parser("send-founders", help="copy dream founders to the Pi's population (breeding keeps running)")
     se.add_argument("paths", nargs="+")
+    sk = sub.add_parser("sketch", help="synth dreams: temporary instruments, rendered, heard, mapped for range")
+    sk.add_argument("--temps", default="0.4,0.6,0.9", help="comma-separated temperatures")
+    sk.add_argument("--per", type=int, default=3, help="dreams per temperature")
+    sk.add_argument("--seed", type=int, default=1)
+    sk.add_argument("--seconds", type=float, default=16.0)
+    sk.add_argument("--mechanisms", default="", help="comma-separated archetypes (default: all, in turn)")
+    sk.add_argument("--tag", default="")
+    sk.add_argument("--chain", action="store_true", help="each dream misheard from Ears' account of the one before")
+    ch = sub.add_parser("chain", help="recursion: each synth dream starts from Ears' account of the one before")
+    ch.add_argument("start", help="a dream folder (dream.wav + ears-heard-the-dream/)")
+    ch.add_argument("--steps", type=int, default=3)
+    ch.add_argument("--temp", type=float, default=0.7)
+    ch.add_argument("--seed", type=int, default=1)
+    ch.add_argument("--seconds", type=float, default=16.0)
+    ch.add_argument("--tag", default="")
+    sp = sub.add_parser("spread", help="how many distinct sounds: Ears profiles, nearest neighbours, regions")
+    sp.add_argument("folders", nargs="+")
+    bl = sub.add_parser("blind", help="a shuffled, level-matched listening set with a hidden key and a voting sheet")
+    bl.add_argument("folders", nargs="+", help="dream folders, in any order")
+    bl.add_argument("--out", required=True)
+    bl.add_argument("--seed", type=int, default=1)
     a = ap.parse_args(argv)
+    if a.cmd == "sketch":
+        from .sketch import cmd_sketch
+        cmd_sketch([float(t) for t in a.temps.split(",")], a.per, a.seed, a.seconds,
+                   [m for m in a.mechanisms.split(",") if m] or None, a.tag, a.chain)
+        return 0
+    if a.cmd == "chain":
+        from .sketch import cmd_chain
+        cmd_chain(a.start, a.steps, a.temp, a.seed, a.seconds, a.tag)
+        return 0
+    if a.cmd == "spread":
+        from .spread import main as spread_main
+        spread_main(a.folders)
+        return 0
+    if a.cmd == "blind":
+        from .blind import make
+        make(a.folders, a.out, a.seed)
+        return 0
     if a.cmd == "founders":
         cmd_founders(a.folder)
         return 0

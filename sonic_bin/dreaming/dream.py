@@ -148,7 +148,12 @@ def dream_all(src: dict, seed: int) -> list[dict]:
 # ---------- rendering and listening ----------
 
 def render(spec: dict, seconds: float, wav: Path, cfg: dict) -> dict:
-    """Describe-to-Sound's render (its plan, the four nodes auditioned, the safe chain), without its listen."""
+    """Describe-to-Sound's render (its plan, the four nodes auditioned, the safe chain), without its listen.
+    A synth spec (a temporary instrument, synth.py) renders on its own, with no organisms."""
+    if spec.get("kind") == "synth":
+        from .sketch import render_wav
+        spec = {**spec, "seconds": float(seconds)}
+        return {**render_wav(spec, wav), "donors": {}}
     from ..evo.audition import hear_four, loudness
     from ..nodes.group import style_objects
     from ..tools.describe_render import plan
@@ -265,7 +270,11 @@ def realise(session: str, dreams: list[dict], seconds: float, dreamer: str, extr
     src = read_source(session_dir)
     cfg = load()
     for d in dreams:                                # check every spec before the first render
-        style_objects(plan(d["spec"], cfg)["styles"])
+        if d["spec"].get("kind") == "synth":
+            from .synth import validate
+            validate({**d["spec"], "seconds": float(seconds)})
+        else:
+            style_objects(plan(d["spec"], cfg)["styles"])
     made = datetime.now().strftime("%Y-%m-%d %H:%M")
     run_dir = guard(DREAMS / f"{time.strftime('%Y%m%d-%H%M%S')}_from-{src['name']}")
     run_dir.mkdir(parents=True)
@@ -323,7 +332,13 @@ def load_dreams(path) -> dict:
         d.setdefault("name", bank.TEMPERATURES[t]["name"])
         d.setdefault("misheard", [])
         spec = d.get("spec") or {}
-        if spec.get("world", "ambient") != "ambient":
+        if spec.get("kind") == "synth":                 # a temporary instrument: checked whole, no world or donors
+            from .synth import SpecError, validate
+            try:
+                validate({**spec, "seconds": float(f.get("seconds", 20.0))})
+            except SpecError as e:
+                raise ValueError(f"dream {t}: {e}") from None
+        elif spec.get("world", "ambient") != "ambient":
             raise ValueError(f"dream {t}: dreams stay in the ambient world")
         if set(spec.get("donors") or {}) - set(ROLES):
             raise ValueError(f"dream {t}: donors only for {', '.join(ROLES)}")
