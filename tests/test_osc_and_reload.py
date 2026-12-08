@@ -6,7 +6,6 @@ import threading
 import time
 import types
 import unittest
-from pathlib import Path
 
 import numpy as np
 

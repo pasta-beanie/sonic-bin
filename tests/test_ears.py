@@ -1,6 +1,5 @@
 """Ears must hear known test signals correctly before it is trusted on music."""
 import json
-import os
 import tempfile
 import time
 import unittest

@@ -16,7 +16,6 @@ parent or the other: a component is never half one organism, half another.
 from __future__ import annotations
 
 import copy
-import math
 
 import numpy as np
 

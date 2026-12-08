@@ -99,7 +99,7 @@ class TasteModel:
     def explain(self, threshold: float = 0.25) -> str:
         if self.w is None:
             return "no votes yet: taste has no influence"
-        likes, dislikes = [], []
+        likes = []
         for name, wt in sorted(zip(FEATURES, self.w), key=lambda kv: -abs(kv[1])):
             if abs(wt) < threshold:
                 continue
@@ -111,11 +111,17 @@ class TasteModel:
 
 
 def votes(pop):
-    """Each voter's FIRST vote on each organism as a (features, label, weight) example; Claude's
+    """(X, y, weights, ids): see examples(), which also says who gave each vote."""
+    return examples(pop)[:4]
+
+
+def examples(pop):
+    """(X, y, weights, ids, who). Each voter's FIRST vote on each organism as a (features, label, weight) example; Claude's
     votes weigh CLAUDE_WEIGHT. Later votes on the same organism are left out: the user's own words
     (2 December), a second-hearing dislike means "heard it enough", not "bad", so it would teach
-    the model that one organism is both liked and disliked. (59 % -> 63 % predicted correctly.)"""
-    X, y, sw, ids = [], [], [], []
+    the model that one organism is both liked and disliked. (59 % -> 63 % predicted correctly.)
+    who: "user", "claude" or "visitor" for each example."""
+    X, y, sw, ids, who = [], [], [], [], []
     for gid, L in pop.lineage.items():
         x = features(pop, gid)
         if x is None:
@@ -133,7 +139,8 @@ def votes(pop):
                           else VISITOR_WEIGHT if f.get("by") == "visitor"
                           else KICK_WEIGHT if str(f.get("why", "")).startswith(KICKED_WHY) else 1.0)
                 ids.append(gid)
-    return X, y, sw, ids
+                who.append(by if by in ("claude", "visitor") else "user")
+    return X, y, sw, ids, who
 
 
 def leave_one_out(X, y, sw=None, l2=2.0) -> float | None:
@@ -151,13 +158,14 @@ def leave_one_out(X, y, sw=None, l2=2.0) -> float | None:
 
 def refresh(pop) -> dict:
     """Refit from all votes, predict every living organism, gate the influence, write the summary."""
-    X, y, sw, _ = votes(pop)
+    X, y, sw, _, who = examples(pop)
     m = TasteModel().fit(X, y, sw)
     pred = {g: round(m.predict(features(pop, g)), 4) for g in pop.state["living"]}
     acc = leave_one_out(X, y, sw)
     weight = gate(len(y), acc)
-    ours = sum(1 for w in sw if w == CLAUDE_WEIGHT)
-    info = {"votes": len(y), "votes_yours": len(y) - ours, "votes_claude": ours, "summary": m.explain(),
+    ours, theirs = who.count("claude"), who.count("visitor")     # by who voted, not by weight (the two weigh the same)
+    info = {"votes": len(y), "votes_yours": who.count("user"), "votes_claude": ours, "votes_visitors": theirs,
+            "summary": m.explain(),
             "pred": pred, "weight": weight, "loo_accuracy": acc}
     pop.state["taste"] = info
     pop.taste_model = m
@@ -173,7 +181,8 @@ def refresh(pop) -> dict:
     try:
         (pop.root / "taste.md").write_text(
             "# What sonic-bin thinks you like\n\n" + info["summary"] + "\n\n"
-            + f"Votes: {info['votes_yours']} yours (full weight), {ours} Claude's (weight {CLAUDE_WEIGHT}).\n\n"
+            + f"Votes: {info['votes_yours']} yours (full weight), {ours} Claude's (weight {CLAUDE_WEIGHT}), "
+              f"{theirs} radio visitors' (weight {VISITOR_WEIGHT}).\n\n"
             + check + "\n\n" + effect + "\n")
     except OSError:
         pass

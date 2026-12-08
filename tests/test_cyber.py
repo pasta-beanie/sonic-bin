@@ -8,7 +8,7 @@ import numpy as np
 
 from sonic_bin.config import defaults
 from sonic_bin.cyber.effectors import GLOBAL_LIMITS, EffectorBank, EffectorSpec
-from sonic_bin.cyber.regulator import TICK, CyberSpec
+from sonic_bin.cyber.regulator import TICK
 from sonic_bin.cyber.sensors import WINDOW, SensorSet
 from sonic_bin.engine.piece import PieceInstance
 from sonic_bin.tools.offline import render

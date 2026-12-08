@@ -22,7 +22,6 @@ from __future__ import annotations
 import subprocess
 import sys
 import tomllib
-from pathlib import Path
 
 import numpy as np
 
@@ -202,7 +201,6 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     cmd = argv[0] if argv else "score"
     if cmd == "wav":
-        from ..tools.safe_render import finish
         from scipy.io import wavfile
         d = ROOT / "media" / "reference"
         d.mkdir(parents=True, exist_ok=True)

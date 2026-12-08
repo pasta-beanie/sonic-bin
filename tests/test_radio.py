@@ -212,8 +212,15 @@ class TestServer(Base):
                                            "kind": "vote", "v": 1})
         self.assertEqual(code, 410)
 
+    def test_a_vote_that_is_no_number_is_refused_in_words(self):
+        for v in (float("inf"), float("nan"), "up", None, [1]):       # inf was an unhandled error (8 Dec)
+            with self.subTest(v=v):
+                code, body, _ = self.req("/verdict", {"four": FID, "role": "drone", "id": "a00001", "kind": "vote", "v": v})
+                self.assertEqual((code, json.loads(body)), (400, {"error": "not a verdict"}))
+        self.assertEqual(take_inbox(self.root, []), [])
+
     def test_the_mp3_and_nothing_else(self):
-        code, body, h = self.req(f"/fours/{FID}.mp3")
+        code, _, h = self.req(f"/fours/{FID}.mp3")
         self.assertEqual((code, h["Content-Type"]), (200, "audio/mpeg"))
         self.assertEqual(self.req("/fours/../radio.json")[0], 404)
         self.assertEqual(self.req("/verdicts.jsonl")[0], 404)
@@ -233,10 +240,6 @@ class TestTaste(unittest.TestCase):
     def test_a_visitor_weighs_less_than_ben(self):
         from sonic_bin.evo import taste as T
         self.assertLess(T.VISITOR_WEIGHT, 1.0)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class TestNotesReport(Base):
@@ -262,3 +265,7 @@ class TestNotesReport(Base):
         R.Ledger(self.page, self.root).give("v1", FOUR, "pad", "a00002", "note", text="old")
         N.mark_reviewed(self.root)
         self.assertIn("Nothing new", N.report(self.root, new_only=True, moments=self.tmp / "no-moments"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,7 +5,7 @@ Events: the group re-rendered exactly as capture_notes.py did (same opening, see
 the WAV clock. Stems: chip = its dry per-layer render; a set = its raw per-layer SuperCollider
 channels at the gains mix_sets.py gave them. Mix: each set's mastered WAV.
 """
-import glob, json, os, sys
+import json, sys
 from pathlib import Path
 sys.path.insert(0, '.')
 import numpy as np

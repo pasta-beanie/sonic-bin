@@ -7,7 +7,6 @@ renders samples [pos, pos + n).
 """
 from __future__ import annotations
 
-import math
 import time
 import traceback
 
@@ -338,7 +337,6 @@ class Engine:
             cy.heard = r.sensors                  # what a piece reads with ctx.sensor(): same sample live and offline
             self._apply_engine_fx(r.effectors)
             for act in r.actions:
-                at = max(r.apply_at, s if s < self.pos + self.max_block else r.apply_at)
                 if act[0] == "burst" and self.piece is not None:
                     ctx = self.piece.ctx
                     keep_now = ctx.now

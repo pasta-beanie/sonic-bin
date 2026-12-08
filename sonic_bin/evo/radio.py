@@ -53,7 +53,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from ..config import ROOT, load
-from .verdicts import VISITOR, Silent, Verdicts, Visitor
+from .verdicts import Silent, Verdicts, Visitor
 from ..web.pages import LIMITS, Bad, PageHandler
 
 RADIO_S = 90.0             # one four on the radio
@@ -400,7 +400,7 @@ class Handler(PageHandler):
         try:
             fid, role, gid, kind = str(d["four"]), str(d["role"]), str(d["id"]), str(d["kind"])
             v = int(d.get("v", 0))
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):   # OverflowError: "v": 1e999
             return self.reply_json(code=400, obj={"error": "not a verdict"})
         if not FOUR_ID.fullmatch(fid) or not GID.fullmatch(gid):
             return self.reply_json(code=400, obj={"error": "not a verdict"})

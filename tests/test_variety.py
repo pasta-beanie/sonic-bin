@@ -2,7 +2,6 @@
 between them went too). The living last heard in an old world are heard again in ambient."""
 import types
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from sonic_bin.evo import breeder

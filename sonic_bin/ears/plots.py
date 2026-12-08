@@ -243,7 +243,7 @@ def cyber_plot(cap, F, path):
     effectors (0-1 of their range), tension, step changes (red) and disturbances."""
     _style()
     cy = cap.notes.get("cyber") or {}
-    sens, tgt, eff = cy.get("sensor", {}), cy.get("target", {}), cy.get("effector", {})
+    sens, eff = cy.get("sensor", {}), cy.get("effector", {})
     targets = ((cap.state_start or {}).get("cyber") or {}).get("targets", {})
     limits = ((cap.state_start or {}).get("cyber") or {}).get("effector_limits", {})
     regulated = [n for n in targets if n in sens]
@@ -272,7 +272,6 @@ def cyber_plot(cap, F, path):
     ax.set_ylim(0, 1)
     ax.set_ylabel("tension")
     ax.set_xlabel("seconds")
-    log = ((cap.state_end or {}).get("cyber") or {}).get("log", [])
     for a in axes:
         _markers(a, cap, F, text=False)
         a.set_xlim(0, cap.seconds)

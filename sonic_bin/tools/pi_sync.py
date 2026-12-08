@@ -58,7 +58,10 @@ def pull(everything: bool = False) -> str:
     before = _births(pi.local)
     pi.pull(COPY_ALL if everything else COPY)
     after = _births(pi.local)
-    st = json.loads((pi.local / "state.json").read_text())
+    try:
+        st = json.loads((pi.local / "state.json").read_text())
+    except (OSError, ValueError):
+        raise Failed(f"the pull brought no readable state.json into {pi.local}") from None
     new = "" if before is None or after is None else f"{after - before} births since the last pull, "
     return f"pulled from the Pi: {new}{len(st.get('living', []))} living."
 
@@ -164,7 +167,10 @@ class Syncer:
 
     def _run(self):
         while not self._stop.is_set():
-            self.once()
+            try:
+                self.once()
+            except Exception:                   # a surprise must not end the syncing for the rest of the set
+                log.exception("pi sync: this round failed; trying again at the next one")
             if self._soon.wait(self.every_s) and not self._stop.is_set():
                 self._stop.wait(SOON_S)         # a vote: sync soon, with any others given meanwhile
             self._soon.clear()

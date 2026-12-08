@@ -21,7 +21,7 @@ class Page(P.PageHandler):
 
     def do_POST(self):
         try:
-            self.reply_json(self.read_json(64))
+            self.reply_json(self.read_json(8000 if self.path == "/big" else 64))
         except P.Bad as b:
             self.refuse(b)
 
@@ -63,6 +63,10 @@ class TestPages(unittest.TestCase):
                 self.assertEqual(got, code)
                 self.assertIn("error", json.loads(text))
 
+    def test_brackets_nested_too_deep_are_refused_too(self):
+        got, text, _ = self.ask("/big", b"[" * 6000)                 # Python gives up on these: not a crash
+        self.assertEqual((got, json.loads(text)), (400, {"error": "not JSON"}))
+
     def test_audio_can_be_sought_and_a_range_past_the_end_is_refused(self):
         self.assertEqual(self.ask("/clip.mp3")[1], bytes(range(100)))
         code, body, h = self.ask("/clip.mp3", headers={"Range": "bytes=10-19"})
@@ -70,6 +74,14 @@ class TestPages(unittest.TestCase):
         code, body, _ = self.ask("/clip.mp3", headers={"Range": "bytes=90-"})
         self.assertEqual((code, len(body)), (206, 10))
         self.assertEqual(self.ask("/clip.mp3", headers={"Range": "bytes=200-"})[0], 416)
+
+    def test_a_range_counted_from_the_end_gives_the_last_bytes(self):
+        code, body, h = self.ask("/clip.mp3", headers={"Range": "bytes=-10"})
+        self.assertEqual((code, body, h["Content-Range"]), (206, bytes(range(90, 100)), "bytes 90-99/100"))
+        code, body, _ = self.ask("/clip.mp3", headers={"Range": "bytes=-500"})        # more than there is: all of it
+        self.assertEqual((code, len(body)), (206, 100))
+        self.assertEqual(self.ask("/clip.mp3", headers={"Range": "bytes=-0"})[0], 416)
+        self.assertEqual(self.ask("/clip.mp3", headers={"Range": "bytes=-"})[:2], (200, bytes(range(100))))
 
     def test_every_pages_limit_is_listed_in_one_place(self):
         self.assertEqual(set(P.LIMITS), {"habitat verdict", "habitat command", "workbench render",

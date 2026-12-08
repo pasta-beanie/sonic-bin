@@ -6,7 +6,6 @@ import unittest
 import numpy as np
 
 from sonic_bin.config import defaults
-from sonic_bin.engine.audio import Engine
 from sonic_bin.engine.piece import PieceInstance
 from sonic_bin.tools import analyse
 from sonic_bin.tools.offline import render

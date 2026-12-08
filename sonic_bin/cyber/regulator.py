@@ -541,18 +541,17 @@ class Cyber:
             if v is not None:
                 ev.emit((T, "sensor", name, round(v, 4)))
         if res.k % 5 == 0:                                    # per-layer sensors: 5 per second
-            for i, lname in enumerate(self.layer_names):
+            for lname in self.layer_names:
                 for name in SENSORS:
                     v = self.bus.get(f"{lname}.{name}")
                     if v is not None:
                         ev.emit((T, "sensor", f"{lname}.{name}", round(v, 4)))
-        if True:                                              # effectors: only when they moved (and 1/2 s heartbeat)
-            for name, v in res.effectors.items():
-                s = self.bank.specs[name]
-                last = self._sent_fx.get(name)
-                if last is None or abs(v - last) > 1e-3 * (s.hi - s.lo) or res.k % 50 == 0:
-                    self._sent_fx[name] = v
-                    ev.emit((res.apply_at, "effector", name, round(float(v), 5)))
+        for name, v in res.effectors.items():                 # effectors: only when they moved (and 1/2 s heartbeat)
+            s = self.bank.specs[name]
+            last = self._sent_fx.get(name)
+            if last is None or abs(v - last) > 1e-3 * (s.hi - s.lo) or res.k % 50 == 0:
+                self._sent_fx[name] = v
+                ev.emit((res.apply_at, "effector", name, round(float(v), 5)))
         ev.emit((T, "state", round(self.tension, 4)))
 
     def emit_targets(self, T: int):

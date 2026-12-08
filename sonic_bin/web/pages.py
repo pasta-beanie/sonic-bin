@@ -75,7 +75,7 @@ class PageHandler(BaseHTTPRequestHandler):
             raise Bad(400, "an empty request")
         try:
             return json.loads(self.rfile.read(n))
-        except ValueError:
+        except (ValueError, RecursionError):              # RecursionError: brackets nested a thousand deep
             raise Bad(400, "not JSON") from None
 
     def audio(self, path: Path, kind: str) -> None:
@@ -83,8 +83,14 @@ class PageHandler(BaseHTTPRequestHandler):
         data = Path(path).read_bytes()
         rng = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
         a, b = 0, len(data) - 1
-        if rng:
-            a = int(rng.group(1) or 0)
+        if rng and not rng.group(1) and not rng.group(2):
+            rng = None                                   # "bytes=-": not a range, the whole file
+        if rng and not rng.group(1):                     # "bytes=-500": the last 500 bytes
+            a = max(0, len(data) - int(rng.group(2)))
+            if int(rng.group(2)) == 0 or not data:
+                return self.reply(416)
+        elif rng:
+            a = int(rng.group(1))
             b = min(b, int(rng.group(2))) if rng.group(2) else b
             if a > b:
                 return self.reply(416)

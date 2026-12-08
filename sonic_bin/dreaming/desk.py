@@ -114,7 +114,7 @@ def answer(h, method: str, path: str, page: Path) -> bool:
             h.refuse(Bad(409, "already decided: it stands"))
         except KeyError:
             h.refuse(Bad(404, "no such dream"))
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             h.refuse(Bad(400, "a dream id and a vote of 1, -1 or 0"))
         return True
     return False

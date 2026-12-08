@@ -168,8 +168,6 @@ class TestWebBridge(unittest.TestCase):
 
 class TestGroupView(unittest.TestCase):
     def test_each_voice_has_a_live_level_and_a_mute(self):
-        from types import SimpleNamespace
-        from sonic_bin.app import Session
         from sonic_bin.dsp.meter import LayerMeter
         from sonic_bin.nodes.group import SLOTS
         m = build_group(FOUNDERS, candidates={r: [] for r in ROLES})

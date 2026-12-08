@@ -22,7 +22,6 @@ It only reads; nothing on this page can pause or change the nursery.
 """
 from __future__ import annotations
 
-import json
 import re
 import socket
 import subprocess

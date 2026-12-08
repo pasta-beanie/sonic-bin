@@ -1,12 +1,11 @@
 """Generators, every piece passes self-verification (the four nodes and the test pieces), generator reload."""
 import os
 import unittest
-from pathlib import Path
 
 import numpy as np
 
 from sonic_bin.config import defaults
-from sonic_bin.engine.piece import PieceInstance, list_pieces
+from sonic_bin.engine.piece import list_pieces
 from sonic_bin.engine.reload import GENERATORS_DIR, Reloader
 from sonic_bin.generators import binary, numeric, spectral
 from sonic_bin.tools import analyse

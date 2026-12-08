@@ -13,8 +13,7 @@ import numpy as np
 
 from sonic_bin.config import ROOT
 from sonic_bin.evo import genome as G
-from sonic_bin.evo.breeder import DEFAULTS, accept_child, evaluate_staged, make_child, make_fresh, seed_population
-from sonic_bin.evo.fitness import evaluate
+from sonic_bin.evo.breeder import DEFAULTS, evaluate_staged, make_fresh, seed_population
 from sonic_bin.evo.operators import mutate
 from sonic_bin.evo import audition
 from sonic_bin.evo.population import Population
@@ -234,6 +233,24 @@ class TestTaste(unittest.TestCase):
             self.assertLess(CLAUDE_WEIGHT, 1.0)
             info = refresh(pop)
             self.assertEqual((info["votes_yours"], info["votes_claude"]), (1, 1))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_visitors_vote_is_not_counted_as_claudes(self):
+        """Claude and a radio visitor weigh the same (0.5): the summary still tells them apart."""
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            few_founders(tmp)
+            pop = Population(tmp, pop_max=10)
+            seed_population(pop, tmp / "founders", seconds=10.0)
+            a, b = sorted(pop.state["living"])[:2]
+            pop.add_fitness(a, "vote", 1.0)
+            pop.add_fitness(a, "vote", 1.0, by="visitor", why="+ on the bnsh.io radio (drone)")
+            pop.add_fitness(b, "vote", -1.0, by="visitor", why="- on the bnsh.io radio (pad)")
+            info = refresh(pop)
+            self.assertEqual((info["votes_yours"], info["votes_claude"], info["votes_visitors"]), (1, 0, 2))
+            self.assertIn("1 yours (full weight), 0 Claude's (weight 0.5), 2 radio visitors' (weight 0.5)",
+                          (tmp / "taste.md").read_text())
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

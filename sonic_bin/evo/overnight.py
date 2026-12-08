@@ -42,7 +42,7 @@ from pathlib import Path
 import numpy as np
 
 from ..config import ROOT, load
-from .population import EVO, Population
+from .population import Population
 
 CHECK_S = 600.0
 CHECKPOINT_S = 3600.0

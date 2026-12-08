@@ -125,6 +125,20 @@ class TestPiSync(unittest.TestCase):
         self.assertEqual(self.files(self.mac), ["state.json"])
         self.assertEqual((self.mac / "state.json").read_text(), '{"births": 92}')
 
+    def test_a_pull_that_brings_no_state_fails_in_words_and_the_syncing_goes_on(self):
+        (self.pi / "state.json").unlink(missing_ok=True)                    # a population not seeded yet
+        with self.assertRaises(PS.Failed):
+            PS.pull()
+        s = PS.Syncer(every_s=0.05)
+        rounds = []
+        with mock.patch.object(s, "once", lambda: rounds.append(1) or 1 / 0), self.assertLogs("sonic-bin", "ERROR"):
+            s._thread.start()
+            time.sleep(0.4)
+            s._stop.set()
+            s._soon.set()
+            s._thread.join(2)
+        self.assertGreater(len(rounds), 1)                                  # a round that fails is not the last
+
     # --- the four on the Mac (the Nursery page rings them) ----------------------------------
     def test_the_four_reach_the_pi_at_each_change_and_the_end_says_so(self):
         told = []

@@ -30,7 +30,7 @@ import math
 import numpy as np
 
 from ..styles.base import PartWorld
-from .genome import COLOURS, MODES, validate
+from .genome import COLOURS, MODES
 
 STEP_S = 1.0                    # the clock: one step a second ...
 STEPS_PER_BAR = 4               # ... four to a "bar" (bar lines only schedule: swaps, style switches)
@@ -76,7 +76,6 @@ class Soundscape:
         self.degree = 0
         self.next_at = 0.0                     # seconds: when the chord may move on
         self.changes = 0
-        a, b = self.weather["swell_s"]
         self.ph = self.rng.uniform(0, 2 * math.pi, 2)
 
     def retune(self, tuning: dict) -> None:
