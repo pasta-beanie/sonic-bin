@@ -121,6 +121,21 @@ homeostat = false      # true: the homeostat steward (sonic_bin/nodes/homeostat.
                        # has a safe range; a part out of it for 45 s gets its level, room send and coupling rewired at
                        # random, and a swap is only the last resort. Its log: logs/steward-rewires.txt. false: the steward as before
 
+[nutrients]            # votes as weather (sonic_bin/evo/nutrients.py, 8 Dec): votes feed a nutrient field over the population
+                       # instead of judging one organism. A DRY RUN: nothing in breeding or the radio reads it.
+                       # See what it would do: .venv/bin/python -m sonic_bin.tools.nutrients_dry
+mode = "off"           # the only choice until Ben's yes; the numbers below are PROPOSALS, his to change
+weights = { user = 1.0, visitor = 0.5, claude = 0.0 }   # what one vote deposits: Ben's, a visitor's, the live judge's
+                       # (the judge at 0: at 0.25 its 460 votes drowned Ben's 192 in the first dry run)
+visitor_cap = 2.0      # all visitors together on one organism count no further than this (two of Ben's votes)
+half_life_d = 3.0      # everything halves every three days
+ration = 1.0           # what every organism is born with
+kin = 0.85             # a vote's share for a relative, for each step away in the family tree (parent or child: one step)
+reach = 24             # ... as far as this many steps (the living are 15 to 55 steps from anything Ben voted on, 8 Dec)
+dislike_spread = 0.5   # a dislike reaches relatives at half of that
+dormant_below = 0.25   # under this a living organism goes dormant (stored, not deleted)
+wake_above = 0.5       # over this a dormant one wakes
+
 [web]                  # the habitat page
 port = 8765            # http://127.0.0.1:8765/ (this Mac only; the next free port if it is taken)
 open_browser = true    # open it in the default browser at start

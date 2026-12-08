@@ -41,3 +41,12 @@ The 60-second ambient clip phase finished on 5 Dec 2026, and with it the rule th
 - **The accents' turn:** in the test run the accents never chose to leave: they are too quiet and sparse to hear their own signal build. Option: count an accent part's notes a minute more heavily in its activity (8 Dec 2026).
 - **The arrangement on the habitat page:** the group publishes each part's gain, direction and activity (`quorum`); the page does not show them (8 Dec 2026).
 - **Homeostat ranges under quorum:** a part on its way in or out is not judged by the homeostat. The ranges themselves were measured with every part always in; with quorum on, the mix is thinner by design and the old steward's "too still" measure may want another look (8 Dec 2026).
+
+## Votes as weather (feature 3 of the cybernetics plan, dry run built 8 Dec 2026)
+
+- **Going live:** the nursery and the radio do not read the field. Making breeding and the radio's pick use `chance`, and adding a dormant state to the population (stored, out of breeding, able to wake), waits for Ben's yes on the numbers in `config.toml [nutrients]` (8 Dec 2026).
+- **Breeding costs food:** today a vote's share falls with each step in the family tree (`kin`), which already makes a line that breeds fast lose its food fast. Making that explicit (a parent hands part of its food to each child) would make the field a real budget; more bookkeeping, same direction (8 Dec 2026).
+- **Kin by sound, not by blood:** the big family is one tangle (10 founders crossed together), so the family tree says little inside it. Feeding organisms that sound alike (the pre-listen's descriptors) may steer better than feeding relatives (8 Dec 2026).
+- **A vote on a four:** on the radio a visitor hears four organisms at once and votes on one part. The field could feed all four a little, since the liking was of the mix (8 Dec 2026).
+- **Dislikes and tiredness:** most of Ben's votes are dislikes (136 of 192), and some of those mean "heard enough" (repeat fatigue). The field takes them at face value (IDEAS 55 is the same question) (8 Dec 2026).
+- **The field on the public page:** nothing about the radio page changes in this feature. A map of where the food lies would be a natural thing to show later (8 Dec 2026).

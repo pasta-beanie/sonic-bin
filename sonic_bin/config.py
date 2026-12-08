@@ -85,6 +85,10 @@ DEFAULTS: dict = {
                   "adaptive_mutation": True, "curious_every": 0},
     "web": {"port": 8765, "open_browser": True, "quit_when_closed": True},
     "steward": {"mode": "off", "seed": 1, "homeostat": False},
+    # votes as weather (evo/nutrients.py): a dry run only; every number is a proposal until Ben's yes
+    "nutrients": {"mode": "off", "weights": {"user": 1.0, "visitor": 0.5, "claude": 0.0}, "visitor_cap": 2.0,
+                  "half_life_d": 3.0, "ration": 1.0, "kin": 0.85, "reach": 24, "dislike_spread": 0.5,
+                  "dormant_below": 0.25, "wake_above": 0.5},
     "nursery": {"root": "evo/styles/ambient", "workers": 2, "duty": 0.5, "checkpoint_h": 24.0, "pause_c": 80.0,
                 "resume_c": 70.0, "min_free_gb": 4.0, "max_disk_mb": 20000.0, "ntfy_topic": "", "host": "bencpi@raspberrypi.local",
                 "path": "~/sonic-bin"},
@@ -105,6 +109,7 @@ CHOICES: dict = {
     ("nodes", "breeder"): ("pi", "local"),
     ("nodes", "opening"): ("population", "donors"),
     ("steward", "mode"): ("off", "shadow", "act"),
+    ("nutrients", "mode"): ("off",),            # "on" does not exist yet: the nursery uses the field only on Ben's yes
 }
 _WORDS = {bool: "true or false", int: "a whole number", float: "a number", str: "text", dict: "a table", list: "a list"}
 
