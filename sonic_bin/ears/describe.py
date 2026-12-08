@@ -137,3 +137,34 @@ def trend(F: dict) -> str | None:
         if np.isfinite(x0) and np.isfinite(x1) and abs(x1 - x0) > thr:
             parts.append(f"{name} {'rises' if x1 > x0 else 'falls'} ({x0:.0f} to {x1:.0f}{unit})")
     return ("Over the capture: " + ", ".join(parts) + ".") if parts else "Over the capture: no strong overall trend."
+
+
+def for_radio(M: dict) -> str:
+    """What a whole four sounds like, in a few plain words, for the public radio page (evo/radio.ears_for).
+    M: the flat measures (evo/fitness.metrics) of the whole mix, so it names sounds, never parts: Ears
+    can't tell which part made which sound. The cut-offs sit near the quartiles of 616 newborns' pre-listens
+    (8 Dec 2026). "" if the measures are missing."""
+    def num(k):
+        v = M.get(k)
+        return None if v is None else float(v)
+
+    words = []
+    b = num("brightness_hz")
+    if b is not None:
+        words.append("deep low rumble" if b < 180 else "dark, warm low end" if b < 350
+                     else "warm, mid-toned" if b < 700 else "bright and airy")
+    s = num("swell_lu")
+    if s is not None:
+        words.append("a steady level" if s < 1.5 else "slow swells" if s < 4 else "big slow swells")
+    m = num("motion_oct")
+    if m is not None:
+        words.append("colour hardly changing" if m < 0.9 else "colour slowly shifting" if m < 1.7
+                     else "restless colour")
+    n = num("onsets_per_s")
+    if n is not None and n >= 0.05:              # soft plucks under the wash often go unheard (8 Dec):
+        words.append("sparse struck notes" if n < 0.3   # so no notes found says nothing, never "no notes"
+                     else "scattered notes" if n < 1 else "busy notes")
+    w = num("width")
+    if w is not None and (w < 0.25 or w > 0.5):
+        words.append("narrow" if w < 0.25 else "wide")
+    return ", ".join(words)

@@ -96,3 +96,11 @@ A running log of the six features that bring more of the ecosystem to the radio 
 - **What a visitor sees:** a "Tonight, the steward" footer under the nursery with one or two lines, each with its time, such as "16:09 Put a03004 back in the texture: a03115 made the mix too loud or too peaky." The steward's own words, organism ids kept (Ben, 8 Dec). Nothing from visitors.
 - **Often empty:** the diary is written only when the steward acts during a live set. With no lines from the last 12 hours, there is no footer.
 - **Cost:** about 0.5 KB sent from the Mac at most every 10 minutes during a set; one small file read on the Pi at most every 15 s while the page is open. No heat, nothing growing on either machine.
+
+### 4. Ears on air (8 Dec)
+
+- **Measured first:** on the Pi, one full Ears listen to a 90 s four took 15 s of one core (the render itself takes about 90 s) and took the Pi from 44.1 to 48.5 °C. The nursery already runs the same listen on every newborn. So every four gets one, skipped above 68 °C like the render.
+- **What a visitor sees:** under the liner note, "Sounds like" and one line of plain words, such as "dark, warm low end, big slow swells, restless colour, wide". The liner note describes the genes; this line describes the sound.
+- **How:** right after a render, Ears listens to the 90 s mix still in memory (`radio.ears_for`) and `ears/describe.for_radio` turns five measures into words: brightness, swell, how much the colour moves, how often notes start, and width (said only when narrow or wide). The cut-offs sit near the quartiles of 616 newborns' pre-listens. radio.json gets an optional `ears`; older fours, or ones too warm to listen to, have none and show no line.
+- **Honest limits:** Ears hears the whole mix, so the line names sounds, never parts (a test checks it). Ears often misses soft plucks under the wash (a test four whose genes give "frequent plucked notes" measured almost no note starts), so the line mentions notes only when Ears finds them and never says "no notes".
+- **Cost:** about 15 s of one core and a few degrees per four, once every 40 minutes; about 80 bytes in radio.json; no files. Needs only a `git pull` on the Pi: the refill starts fresh each time and the radio server is unchanged.

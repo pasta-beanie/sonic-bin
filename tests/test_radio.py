@@ -323,6 +323,47 @@ class TestDiary(Base):
         self.assertEqual(R.diary_lines(self.root), [])
 
 
+class TestEars(unittest.TestCase):
+    """The ears line: what a four's whole mix sounds like, from Ears, in plain words."""
+
+    M = {"brightness_hz": 150.0, "swell_lu": 3.0, "motion_oct": 1.2, "onsets_per_s": 0.1, "width": 0.6}
+
+    def test_plain_words_from_the_measures(self):
+        from sonic_bin.ears.describe import for_radio
+        self.assertEqual(for_radio(self.M),
+                         "deep low rumble, slow swells, colour slowly shifting, sparse struck notes, wide")
+        self.assertEqual(for_radio({**self.M, "width": 0.4}).count(","), 3)      # middling width: not said
+        self.assertNotIn("note", for_radio({**self.M, "onsets_per_s": 0.0}))     # none found is not "none"
+        self.assertEqual(for_radio({}), "")
+
+    def test_it_names_sounds_never_parts(self):
+        from sonic_bin.ears.describe import for_radio
+        import itertools
+        for b, s, m, n, w in itertools.product((100, 300, 500, 900), (1, 3, 6), (0.5, 1, 2), (0, 0.1, 0.5, 2), (0.1, 0.4, 0.7)):
+            line = for_radio({"brightness_hz": b, "swell_lu": s, "motion_oct": m, "onsets_per_s": n, "width": w})
+            for part in R.ROLES:
+                self.assertNotIn(part, line)
+
+    def test_a_real_listen(self):
+        import numpy as np
+        from unittest import mock
+        sr = 48000
+        t = np.arange(10 * sr) / sr
+        x = (0.2 * np.sin(2 * np.pi * 55 * t) * (1 + 0.3 * np.sin(2 * np.pi * 0.1 * t))).astype(np.float32)
+        with mock.patch.object(R, "temperature", lambda: 50.0):
+            line = R.ears_for(np.column_stack([x, x]), sr)
+        self.assertTrue(line.startswith("deep low rumble"), line)
+        self.assertLessEqual(len(line), 200)
+
+    def test_too_warm_or_a_failure_is_no_line(self):
+        import numpy as np
+        from unittest import mock
+        with mock.patch.object(R, "temperature", lambda: 79.0):
+            self.assertEqual(R.ears_for(np.zeros((48000, 2), np.float32), 48000), "")
+        with mock.patch.object(R, "temperature", lambda: 50.0):
+            self.assertEqual(R.ears_for("not audio", 48000), "")
+
+
 class TestAnswers(unittest.TestCase):
     def test_made_once_then_kept_until_cleared(self):
         a, made = R.Answers(), []

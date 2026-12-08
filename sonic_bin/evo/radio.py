@@ -28,7 +28,8 @@ This module keeps the radio's own rules (one vote each, how many notes, how ofte
 
 The server answers:
   GET  /radio.json            the fours, newest first, each with its parts, its liner note (one plain
-                              line from the genes, evo/liner.py) and the visitors' tallies
+                              line from the genes, evo/liner.py), its ears line (what the mix sounds
+                              like, ears_for) and the visitors' tallies
   GET  /fours/<id>.mp3        one four
   GET  /stats.json            the nursery (running or not, living, births), every verdict counted and
                               crowd vs curator as two numbers (tools/crowd.public) and the
@@ -140,8 +141,30 @@ def make_one(page: Path, root: Path, four: dict | None = None) -> dict:
                        "family": family_for(pop, gid)}
     t = pop.genome(four["drone"]).get("tuning", {})
     key = f"{t.get('mode', '')} on {float(t.get('root_hz', 0)):.0f} Hz".strip()
-    return {"id": fid, "made": int(time.time()), "seconds": RADIO_S, "key": key, "parts": parts,
+    item = {"id": fid, "made": int(time.time()), "seconds": RADIO_S, "key": key, "parts": parts,
             "liner": liner_for(pop, four, parts)}
+    heard = ears_for(a, r.sr)
+    if heard:
+        item["ears"] = heard
+    return item
+
+
+def ears_for(audio, sr: int, hot_c: float = HOT_C) -> str:
+    """What the four sounds like, from Ears listening to the 90 s mix just rendered (still in memory):
+    one line of plain words (ears/describe.for_radio). About 15 s of one core on the Pi, +4 °C at most
+    (8 Dec). Skipped above hot_c and on any failure: "" and the four goes on air without it."""
+    t = temperature()
+    if t is not None and t > hot_c:
+        print(f"no ears line: {t:.0f} °C", file=sys.stderr, flush=True)
+        return ""
+    try:
+        from ..ears.describe import for_radio
+        from ..ears.features import analyse
+        from .fitness import metrics
+        return for_radio(metrics(analyse(audio, sr, None), len(audio) / sr))[:200]
+    except Exception as ex:
+        print("no ears line:", ex, file=sys.stderr, flush=True)
+        return ""
 
 
 def family_for(pop, gid: str) -> list:
