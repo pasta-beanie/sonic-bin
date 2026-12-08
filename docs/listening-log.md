@@ -405,3 +405,18 @@ Goal: a swap should not drop the mix (this morning: -21 to -27 LUFS when a quiet
 - **Round 2 kept (Ben, by ear, 6 Dec).** The late dips (+24 to +28 s) followed newcomers with slow attacks (drone 12-13 s, pad 12 s); swaps to fast attacks barely dipped (0.7, 0.0). No roughness from the longer overlap of two drones (Ears' beating under 250 Hz: slow, 0.8-2 a second, as before).
 - **Not chased:** the dips that remain are mostly a quieter newcomer, a level that stays. Those are also the darker, calmer stretches Ben liked this morning, so a loudness floor would take them away. Round 3 was not run.
 - Clips: `renders/swaps/` (baseline and round 2, drone and pad swaps).
+
+## 8 Dec 2026: blind votes on the 7 Dec day-session sets (vote page, key hidden until voted)
+
+The six sets under `renders/day-2026-12-07/` (see `docs/overnight/2026-12-07-day-session.md`), each played through the blind vote page from a `vote/` folder beside it. Votes here teach nothing: they reach neither the population nor the Pi.
+
+### The long take (`6_long_take`, 2 clips of 6 min, lineup A, seed 17)
+
+| clip | what it was | Ears total | Ben | comment |
+|---|---|---|---|---|
+| A | the world as it is today | 0.90 | + | |
+| B | the bowed resonator pad heard at -10 dB, the world's wash lowered (0.22 to 0.13) | 0.87 | + | "relaxing" |
+
+- **Ben liked both.** The new pad voice held for six minutes without putting him off, and it drew his one comment. Ears prefers the original by 0.03, mostly on swell.
+- **Not a preference yet.** Two pluses do not say which he would keep, so nothing was switched on. The pads set (`3_pads`) compares the two ways a pad can be heard and is the one that would decide.
+- Not yet voted (8 Dec): `3_pads`, `5_couple`, `2_sketches_mix`, `1_sketches_solo`, `4_lineage`.
