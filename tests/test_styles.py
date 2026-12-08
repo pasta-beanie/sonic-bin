@@ -65,9 +65,10 @@ class Worlds(unittest.TestCase):
     def test_a_world_can_give_pads_without_a_voice_one(self):
         from sonic_bin.styles import ambient
         bowed = {"family": "resonator", "ring_s": 1.5, "spacing": 1.0, "colour": 0.5, "air": 0.2}
-        self.assertIsNone(ambient.STYLE.pad_source)                      # the world as shipped: the pad's own wash
-        self.assertIsNone(ambient.STYLE.for_part("pad").pad_source)
-        w = ambient.STYLE.from_block({"pad_source": bowed, "gains_db": {"pad": -10.0}})
+        from sonic_bin.styles.base import Style
+        self.assertIsNone(Style(name="bare").for_part("pad").pad_source)   # a world that says nothing: the pad's own wash
+        self.assertEqual(dict(ambient.STYLE.pad_source), bowed)           # the ambient world's pick (Ben, 8 Dec)
+        w = Style(name="bare").from_block({"pad_source": bowed, "gains_db": {"pad": -10.0}})
         self.assertEqual(dict(w.for_part("pad").pad_source), bowed)
         self.assertIsNone(w.for_part("drone").pad_source)                # only the pad hears it
         self.assertEqual(w.influence("pad", {"pad": {"level": 1.0}}), "direct")

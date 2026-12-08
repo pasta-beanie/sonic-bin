@@ -431,3 +431,11 @@ Asked whether to keep clip B's pad in the live world or leave the world as it is
 - **Not changed:** the world file itself, `config.toml`, the Pi and the radio. The Pi still judges pads with the pad silent, and radio listeners still hear the world's wash. Taking the heard pad there is a production change and waits for Ben.
 - **Follows from it:** the habitat page now counts the pad as heard, so votes on a pad are accepted and go to the Pi's population like any other vote. They judge the pad's own chords, brightness and width in the bowed voice, which the Pi cannot yet reproduce.
 - Not verified by ear live: the check was an offline render through the same group and engine code.
+
+### The heard pad goes to the Pi (Ben, 8 Dec: "Take it to the Pi")
+
+- **The world itself now carries it** (`sonic_bin/styles/ambient.py`): the pad at -10 dB in the bowed resonator voice, the wash at 0.13. The Mac's private block from the entry above is gone; the Mac, the Pi and the radio play one world again.
+- **Checked:** lineup A, seed 17, one minute in the shared world is sample for sample the clip Ben voted on (difference 0). The world's regression fingerprint was re-recorded on purpose: this is a sound change.
+- **Judging:** fitness is now `s4p` (the same rules, the pad heard), so the Pi listens again to its living organisms once at the restart and newborns compete on the same terms. Until now a pad's genes could not be heard in judging; from here they can.
+- **Votes:** the pad is no longer a silent part, so it takes votes, kick-outs and save votes from Ben, and votes from radio visitors, like the other three. No weight or limit changed.
+- **Radio:** fours rendered from now on carry the heard pad. Those already on air stay as they are until they rotate out (one new four every 40 minutes).

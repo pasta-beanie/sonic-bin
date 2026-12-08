@@ -210,7 +210,11 @@ class TestSilentParts(unittest.TestCase):
         inst = PieceInstance(build_group({"drone": "nebula", "pad": "lumen", "texture": "frost", "accents": "prism"},
                                          style="ambient", candidates={r: [] for r in ROLES}), 1, 48000, defaults()["safety"])
         g = inst.ctx.state.group
-        self.assertEqual(g.silent("pad"), "the world's wash on the drone's note")      # the ambient pad: -60 dB
+        self.assertIsNone(g.silent("pad"))                                               # heard since 8 Dec (-10 dB)
+        pad = g.seats["pad"].node.genome["pad"]
+        was, pad["level"] = pad["level"], 0.0
+        self.assertEqual(g.silent("pad"), "the world's wash on the drone's note")      # a pad with no level of its own
+        pad["level"] = was
         self.assertIsNone(g.silent("drone"))
         tex = g.seats["texture"].node.genome["texture"]
         self.assertIsNone(g.silent("texture")) if tex["level"] > 0 else None

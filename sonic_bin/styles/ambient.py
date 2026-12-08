@@ -27,6 +27,14 @@ voice on the drone's root, fifth and octave, an octave up, 90-1500 Hz (dsp/pauls
 tone swaying slowly (0.3-1.5 times a second), centred and a little wide. 3.8 dB down since 6 Dec
 (Ben: "drone is a bit too loud": the loud 147-294 Hz tones were this wash), level 0.22.
 
+The pad is heard again (8 Dec, Ben, after a blind six-minute take against the world above: both
+liked, this one "relaxing"; then "Keep the pad on" and "Take it to the Pi"): every pad plays in the
+bowed resonator voice (pad_source: noise through tuned resonances, 1.5 s ring; a pad whose genome
+brings its own [source] keeps it), 10 dB down, and the wash under it comes down from 0.22 to 0.13.
+The saw voice he found annoying is not what plays: the pad's chords, brightness and width are its
+own, the body is the world's. Organisms are judged this way too (fitness s4p), and the pad takes
+votes like any other part. Back to the silent pad: -60.0, 0.22 and no pad_source.
+
 The ceiling (6 Dec, after the live session: "way too high pitched"): a cloud's highest grain stays
 under 800 Hz and an accent's note under 1 kHz, whatever the key; shimmer at most 0.3; any field
 recording under 1.2 kHz (dark ambient's way with field recordings, docs/ambient-styles.md).
@@ -48,13 +56,14 @@ from .base import Space, Style, Weather, room
 STYLE = Style(
     name="ambient",
     about="warm, vast and low: drone, breathing wash, reversed clouds over a forest, a far bell; a 12 s room",
-    gains_db={"drone": 1.5, "pad": -60.0, "texture": 2.0, "accents": -3.0},
+    gains_db={"drone": 1.5, "pad": -10.0, "texture": 2.0, "accents": -3.0},
     weather=Weather(swell_s=(180.0, 420.0), depth=0.7, chord_s=(40.0, 80.0)),
     space=Space(room(reverb_s=12.0, delay=(0.45, 0.7), feedback=0.55, to_reverb=0.6, hpf=200.0, wet=0.7,
                      accents_delay=0.6, accents_reverb=0.8)),
     bright=-0.15,
-    stretch=({"with": "pad", "source": "pad", "octave": 1, "level": 0.22, "factor": 12, "window_s": 0.8, "spread": 0.15,
+    stretch=({"with": "pad", "source": "pad", "octave": 1, "level": 0.13, "factor": 12, "window_s": 0.8, "spread": 0.15,
               "band": (90.0, 1500.0)},),
+    pad_source={"family": "resonator", "ring_s": 1.5, "spacing": 1.0, "colour": 0.5, "air": 0.2},
     bed={"name": "forest", "level": 0.22},
     bell={"attack_ms": 200.0, "top_hz": 3000.0, "db": -18.0},
     throb={"rate_hz": 0.9, "depth": 0.9},

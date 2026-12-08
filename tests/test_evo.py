@@ -74,7 +74,7 @@ class TestGenomes(unittest.TestCase):
 
     def test_it_is_judged_as_it_is_heard_live(self):
         """6 Dec (s4w): the pre-listen plays the organism in the ambient world, as the live group does:
-        the world's levels (the saw pad silent), its ceiling, all four parts from the first bar."""
+        the world's levels (the pad at the world's -10 dB), its ceiling, all four parts from the first bar."""
         from sonic_bin.nodes.group import db
         from sonic_bin.styles import REGISTRY
         world = REGISTRY["ambient"]

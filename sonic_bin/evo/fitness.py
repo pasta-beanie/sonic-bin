@@ -31,7 +31,8 @@ import numpy as np
 
 PRELISTEN_S = 70.0
 SKIP_S = 3.0                    # not judged: the room filling and the parts fading in
-SCORING_VERSION = "s4m"         # bump on any change to the rules; recorded with every pre-listen
+SCORING_VERSION = "s4p"         # bump on any change to the rules; recorded with every pre-listen
+                                # (s4p, 8 Dec: the same rules, the pad heard in the world: styles/ambient.py)
                                 # (s4m, 6 Dec evening: the same rules, heard in the merged ambient world)
                                 # (s4w, 6 Dec: s4's rules, the organism heard in its world: evo/audition.py)
 WEIGHTS = {"warmth": 0.25, "swell": 0.25, "drift": 0.20, "space": 0.15, "calm": 0.10, "cohesion": 0.05}

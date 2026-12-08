@@ -108,13 +108,14 @@ class TestCombos(unittest.TestCase):
     def test_a_save_gives_no_votes_to_a_part_that_makes_no_sound(self):
         from sonic_bin.app import Session
         inst, g = group("ambient")
+        g.seats["pad"].node.genome["pad"]["level"] = 0.0                  # since 8 Dec the world's pad is heard: mute this one
         con = Console(lambda: inst)
         sess = types.SimpleNamespace(console=con, reactions=Reactions(con, verdicts(self.root, []), combo_votes=2))
         with mock.patch.object(C, "COMBOS", self.root):
             Session.nodes_key(sess, "save")
         self.assertEqual(len(C.load(C.saved("ambient", self.root)[0])["nodes"]), 4)   # the file keeps all four
         voted = {m[1] for m in sent_votes(self.root)}
-        self.assertNotIn(g.seats["pad"].node.gid, voted)                              # the ambient pad is silent
+        self.assertNotIn(g.seats["pad"].node.gid, voted)                              # a pad with no level of its own
         self.assertEqual(voted, {g.seats[r].node.gid for r in ROLES if not g.silent(r)})
 
     def test_s_saves_and_votes_and_l_brings_saves_back_in_turn(self):
