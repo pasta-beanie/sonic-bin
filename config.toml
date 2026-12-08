@@ -123,7 +123,7 @@ homeostat = true       # on (Ben, 8 Dec). The homeostat steward (sonic_bin/nodes
 
 [nutrients]            # votes as weather (sonic_bin/evo/nutrients.py, 8 Dec): votes feed a nutrient field over the population
                        # on top of judging one organism. See what it would do: .venv/bin/python -m sonic_bin.tools.nutrients_dry
-mode = "off"           # "on": where the breeder runs (the Pi, once it has this code), the well fed breed and play
+mode = "on"            # (on since 8 Dec, Ben) "on": where the breeder runs (the Pi, once it has this code), the well fed breed and play
                        # likelier (x0.5 to x2), the starved go dormant (kept, able to wake). "off": none of that,
                        # and any sleeper wakes at the breeder's next start. The numbers below are Ben's to change
 weights = { user = 1.0, visitor = 0.5, claude = 0.0 }   # what one vote deposits: Ben's, a visitor's, the live judge's

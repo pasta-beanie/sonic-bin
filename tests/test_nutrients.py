@@ -147,7 +147,6 @@ class TestLive(unittest.TestCase):
     def test_off_is_the_default_and_on_is_a_choice(self):
         from sonic_bin import config
         self.assertEqual(config.DEFAULTS["nutrients"]["mode"], "off")
-        self.assertEqual(config.load()["nutrients"]["mode"], "off")          # config.toml: off until Ben's yes
         self.assertEqual(config.CHOICES[("nutrients", "mode")], ("off", "on"))
 
     def test_without_the_field_selection_and_the_pick_are_as_before(self):
