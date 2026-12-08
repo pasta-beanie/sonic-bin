@@ -81,3 +81,11 @@ A running log of the six features that bring more of the ecosystem to the radio 
 - **What the Pi sends:** each part in `radio.json` gets an optional `family`: its parents (at most two) and their parents, ids and generations only, about 100 to 250 bytes a part. It is worked out once, when the four is rendered (`radio.family_for`), from the record in play, and from the fossils only when an ancestor has left it. Fours made before this carry no family and the page shows no strip for them; after about seven hours (10 fours × 40 min) every four on air has one.
 - **Cost on the Pi:** a tenth of a second of reading per four, no listening, no extra files.
 - **Not sure about:** most organisms have one parent (a mutated copy), so most strips are a straight line of three dots; a crossover shows the full fork.
+
+### 2. Crowd vs curator, public half (8 Dec)
+
+- **What a visitor sees:** one line under the nursery numbers, such as "Ben and the listeners agreed on seven of the last ten organisms they both voted on". With fewer than ten it says "of the N organisms they have both voted on"; with one, "have both voted on one organism so far, and agreed on it"; with none, no line.
+- **How it counts** (`tools/crowd.public`, the same tally as the private crowd page): an organism counts once both Ben's votes and the listeners' votes on it add up above or below zero. Agreeing means both sides like it or both don't. The last ten are the ten whose latest vote is newest.
+- **What the Pi sends:** `stats.json` gets an optional `crowd`: two whole numbers, `agreed` and `of`. No ids, no parts, no count of visitors, never a note. Tests check that a note's text and a visitor's address never appear in `stats.json` or `radio.json`.
+- **Cost on the Pi:** reading `lineage.json` (about 1 MB) takes 0.02 s, at most once every 15 s while someone has the page open. Needs a restart of `sonic-radio` (the radio server), a second or two off air; breeding is not touched.
+- **Not sure about:** on 8 Dec only one organism has votes from both sides, so the line starts very small. Ben's own votes are now visible in aggregate; nothing shows which organism he voted on.

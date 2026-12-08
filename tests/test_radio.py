@@ -195,6 +195,21 @@ class TestServer(Base):
         _, body, _ = self.req("/stats.json")
         self.assertEqual(json.loads(body)["verdicts"]["votes"], 2)
 
+    def test_stats_carry_crowd_vs_curator_as_two_totals_and_no_note(self):
+        lineage = {"a00001": {"fitness": [
+            {"t": 1.0, "kind": "vote", "value": 1.0, "by": "user", "why": "+ on the habitat page (drone)"},
+            {"t": 2.0, "kind": "vote", "value": -1.0, "by": "visitor", "why": "- on the bnsh.io radio (drone)"}]}}
+        (self.root / "lineage.json").write_text(json.dumps(lineage))
+        code, _, _ = self.req("/verdict", {"four": FID, "role": "drone", "id": "a00001", "kind": "note",
+                                           "text": "a private thought about the drone"})
+        self.assertEqual(code, 200)
+        _, body, _ = self.req("/stats.json")
+        self.assertEqual(json.loads(body)["crowd"], {"agreed": 0, "of": 1})
+        _, radio, _ = self.req("/radio.json")
+        for out in (body, radio):
+            self.assertNotIn(b"private thought", out)
+            self.assertNotIn(b"198.51.100", out)
+
     def test_the_page_hears_its_vote_go_from_sent_to_counted(self):
         _, body, _ = self.req("/verdict", {"four": FID, "role": "drone", "id": "a00001", "kind": "vote", "v": 1})
         mid = json.loads(body)["mid"]

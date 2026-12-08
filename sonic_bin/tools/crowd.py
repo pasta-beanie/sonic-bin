@@ -11,6 +11,7 @@ and nothing on the public radio. The page it can write goes to renders/ (git-ign
   compare(root)   the lists as data
   text(c)         as plain text
   page(c)         as one small HTML page
+  public(root)    the radio's one public line, as two numbers (agreed, of): totals only
 
 Whose vote is whose: a vote's "by" (evo/verdicts.py): "user" is Ben, "visitor" a radio listener.
 Claude's votes are left out. A side likes an organism when its votes add up above zero and doesn't
@@ -76,10 +77,14 @@ def tally(lineage: dict) -> dict:
                 continue
             if row is None:
                 row = {"id": gid, "parts": [], "ben": _side(), "visitors": _side(), "kicked": False,
-                       "status": (entry or {}).get("status", "")}
+                       "status": (entry or {}).get("status", ""), "t": 0.0}
             side = row["ben" if by == BEN else "visitors"]
             side["up" if v > 0 else "down"] += abs(v)
             side["net"] += v
+            try:
+                row["t"] = max(row["t"], float(f.get("t") or 0))
+            except (TypeError, ValueError):
+                pass
             why = str(f.get("why", ""))
             m = re.search(r"\((\w+)", why)
             if m and m.group(1) in PARTS and m.group(1) not in row["parts"]:
@@ -121,6 +126,22 @@ def compare(root=None) -> dict:
         c[k].sort(key=lambda r: (-(r["visitors"]["up"] + r["visitors"]["down"] + r["ben"]["up"] + r["ben"]["down"]),
                                  r["id"]))
     return c
+
+
+LAST = 10                  # the public line looks at the last this many organisms both sides decided on
+
+
+def public(root, last: int = LAST) -> dict:
+    """Crowd vs curator for the public radio: of the last `last` organisms that both Ben and the
+    listeners have decided on (each side's votes add up above or below zero), on how many did they
+    agree (both like or both don't). Two numbers and nothing else: no ids, no parts, no per-visitor
+    count and never a note, so nothing on the page can point at a visitor."""
+    rows = [r for r in tally(_read(Path(root) / "lineage.json")).values()
+            if r["ben"]["net"] and r["visitors"]["net"]]
+    rows.sort(key=lambda r: r["t"], reverse=True)
+    rows = rows[:last]
+    agreed = sum((r["ben"]["net"] > 0) == (r["visitors"]["net"] > 0) for r in rows)
+    return {"agreed": agreed, "of": len(rows)}
 
 
 def _counts(side: dict) -> str:

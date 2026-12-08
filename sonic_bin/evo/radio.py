@@ -30,7 +30,8 @@ The server answers:
   GET  /radio.json            the fours, newest first, each with its parts, its liner note (one plain
                               line from the genes, evo/liner.py) and the visitors' tallies
   GET  /fours/<id>.mp3        one four
-  GET  /stats.json            the nursery (running or not, living, births) and every verdict counted
+  GET  /stats.json            the nursery (running or not, living, births), every verdict counted and
+                              crowd vs curator as two numbers (tools/crowd.public)
   GET  /verdicts.json?mids=   how far each of this visitor's verdicts got: sent or counted
   POST /verdict               {"four", "role", "id", "kind": "vote" | "note", "v": 1 | -1, "text"}
 """
@@ -336,6 +337,17 @@ def nursery_numbers(root: Path) -> dict:
     return {"living": len(st.get("living", [])), "births": st.get("births", st.get("counter", 0))}
 
 
+def crowd_line(root: Path) -> dict | None:
+    """Crowd vs curator, the public half (tools/crowd.public): {"agreed", "of"} over the last organisms
+    Ben and the listeners both decided on. Totals only. None if it can't be read: the page leaves it out."""
+    try:
+        from ..tools.crowd import public
+        return public(root)
+    except Exception as ex:
+        print("no crowd line:", ex, file=sys.stderr, flush=True)
+        return None
+
+
 class Answers:
     """The two answers every listener asks for, made at most once every CACHE_S."""
 
@@ -414,7 +426,8 @@ class Handler(PageHandler):
     def _stats(self) -> dict:
         from .pi_pages import nursery_state
         return {"nursery": nursery_state(), **nursery_numbers(self.root),
-                "verdicts": self.ledger.totals(), "on_air": len(read_list(self.page))}
+                "verdicts": self.ledger.totals(), "on_air": len(read_list(self.page)),
+                "crowd": crowd_line(self.root)}
 
     def do_POST(self):
         if self.path.split("?", 1)[0] != "/verdict":

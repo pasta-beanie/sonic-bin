@@ -116,3 +116,49 @@ class TestCrowd(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPublic(unittest.TestCase):
+    """The radio's public line: two totals, nothing that could point at a visitor."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def write(self, lineage):
+        (self.root / "lineage.json").write_text(json.dumps(lineage))
+
+    def test_agreement_counts_both_like_and_both_dislike(self):
+        lin = dict(LINEAGE)
+        lin["a00009"] = {"fitness": [vote(-1, "user", "- on the habitat page (drone)"),
+                                     vote(-1, "visitor", "- on the bnsh.io radio (drone)")]}
+        self.write(lin)
+        # decided by both: a00001 agree, a00002 / a00003 / a00007 disagree, a00009 agree (both dislike);
+        # a00008 (Ben at zero), a00004 and a00005 (one side only) and Claude's are left out
+        self.assertEqual(crowd.public(self.root), {"agreed": 2, "of": 5})
+
+    def test_only_the_last_ones_both_decided(self):
+        lin = {}
+        for i in range(15):
+            agree = i >= 10                                    # the five newest agree
+            ben = {"t": 100.0 + i, "kind": "vote", "value": 1.0, "by": "user", "why": "+ (drone)"}
+            vis = {"t": 100.0 + i, "kind": "vote", "value": 1.0 if agree else -1.0, "by": "visitor", "why": "x"}
+            lin[f"a{i:05d}"] = {"fitness": [ben, vis]}
+        self.write(lin)
+        self.assertEqual(crowd.public(self.root), {"agreed": 5, "of": 10})
+        self.assertEqual(crowd.public(self.root, last=5), {"agreed": 5, "of": 5})
+
+    def test_two_numbers_and_nothing_else(self):
+        lin = dict(LINEAGE)
+        lin["a00001"] = {**LINEAGE["a00001"], "notes": ["a visitor wrote something private"],
+                         "describe": "private"}
+        self.write(lin)
+        out = crowd.public(self.root)
+        self.assertEqual(set(out), {"agreed", "of"})
+        self.assertTrue(all(isinstance(v, int) for v in out.values()))
+        self.assertNotIn("private", json.dumps(out))
+
+    def test_nothing_yet(self):
+        self.assertEqual(crowd.public(self.root), {"agreed": 0, "of": 0})
