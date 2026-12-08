@@ -62,6 +62,18 @@ class Worlds(unittest.TestCase):
         plain = Style(name="plain").for_part("accents")
         self.assertEqual((plain.bell, plain.ceiling, plain.throb), (Bell(), Ceiling(), None))   # as bred
 
+    def test_a_world_can_give_pads_without_a_voice_one(self):
+        from sonic_bin.styles import ambient
+        bowed = {"family": "resonator", "ring_s": 1.5, "spacing": 1.0, "colour": 0.5, "air": 0.2}
+        self.assertIsNone(ambient.STYLE.pad_source)                      # the world as shipped: the pad's own wash
+        self.assertIsNone(ambient.STYLE.for_part("pad").pad_source)
+        w = ambient.STYLE.from_block({"pad_source": bowed, "gains_db": {"pad": -10.0}})
+        self.assertEqual(dict(w.for_part("pad").pad_source), bowed)
+        self.assertIsNone(w.for_part("drone").pad_source)                # only the pad hears it
+        self.assertEqual(w.influence("pad", {"pad": {"level": 1.0}}), "direct")
+        with self.assertRaises(ValueError):
+            ambient.STYLE.from_block({"pad_source": {"family": "kazoo"}})
+
     def test_a_mistyped_world_setting_is_an_error_not_a_silent_default(self):
         for block in ({"ceiling": {"texure_hz": 500.0}}, {"bell": {"dB": -3.0}},
                       {"stretch": [{"with": "pad", "levl": 0.2}]}, {"throb": {"rate_hz": 1.0}}):

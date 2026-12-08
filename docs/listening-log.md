@@ -420,3 +420,14 @@ The six sets under `renders/day-2026-12-07/` (see `docs/overnight/2026-12-07-day
 - **Ben liked both.** The new pad voice held for six minutes without putting him off, and it drew his one comment. Ears prefers the original by 0.03, mostly on swell.
 - **Not a preference yet.** Two pluses do not say which he would keep, so nothing was switched on. The pads set (`3_pads`) compares the two ways a pad can be heard and is the one that would decide.
 - Not yet voted (8 Dec): `3_pads`, `5_couple`, `2_sketches_mix`, `1_sketches_solo`, `4_lineage`.
+
+### The pad stays on (Ben, 8 Dec: "Keep the pad on")
+
+Asked whether to keep clip B's pad in the live world or leave the world as it is, Ben chose the pad.
+
+- **On this Mac only**, in `config.local.toml` (git-ignored): every pad plays in the bowed resonator voice at -10 dB, and the world's wash comes down from 0.22 to 0.13.
+- **Checked:** one minute of lineup A, seed 17, rendered through the new setting is sample for sample the clip he voted on (difference 0). With the setting absent the sound is unchanged (the style regression test passes).
+- **New world setting:** `pad_source`, the voice of any pad whose genome brings none (`sonic_bin/styles/base.py`). A pad with its own `[source]` keeps it.
+- **Not changed:** the world file itself, `config.toml`, the Pi and the radio. The Pi still judges pads with the pad silent, and radio listeners still hear the world's wash. Taking the heard pad there is a production change and waits for Ben.
+- **Follows from it:** the habitat page now counts the pad as heard, so votes on a pad are accepted and go to the Pi's population like any other vote. They judge the pad's own chords, brightness and width in the bowed voice, which the Pi cannot yet reproduce.
+- Not verified by ear live: the check was an offline render through the same group and engine code.

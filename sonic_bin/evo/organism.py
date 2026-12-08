@@ -261,7 +261,8 @@ class PadPart(Part):
         lv = self.level(p, sc)
         amp = d["level"] / math.sqrt(max(1, n))
         bright = self.bright(p, sc)
-        src = self.genome.get("source")             # the pad's sound source (7 Dec, evo/sources.py): none = the wash
+        # the pad's sound source (7 Dec, evo/sources.py): its own, else the world's (8 Dec), else the wash
+        src = self.genome.get("source") or self.world.pad_source
         if src and src.get("family") in ("fm", "resonator"):
             return [p.source_tone(self.layers[0], src["family"], f, src, amp=amp,
                                   pan=(i / max(1, n - 1) - 0.5) * 0.6 * d["width"] if n > 1 else 0.0,

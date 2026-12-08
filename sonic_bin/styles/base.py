@@ -149,6 +149,7 @@ class PartWorld:
     ceiling: Ceiling = Ceiling()
     throb: Throb | None = None              # the drone's
     bell: Bell = Bell()                     # the accents'
+    pad_source: dict | None = None          # the pad's: the voice of a pad that brings none (None: its own wash)
 
 
 def _value(kind, x):
@@ -256,6 +257,8 @@ class Style:
     fade_bars: int = 3
     hidden: bool = False
     couple: Couple | None = None            # the drone makes room in the texture (7 Dec; None: off)
+    pad_source: dict | None = None          # the voice of a pad whose genome has no [source] (evo/sources.py
+                                            # genes: an "fm" or "resonator" family); None: the pad's own wash
     loudness: float = -15.0                 # LUFS a finished render of this world is mastered to (GLOSSARY:
                                             # world loudness); a fixed number: a new reference never moves it
 
@@ -267,6 +270,12 @@ class Style:
         put("ceiling", _record(Ceiling, self.ceiling, n, "ceiling") or Ceiling())
         put("stretch", tuple(_record(Wash, s, n, "stretch") for s in (self.stretch or ())))
         put("couple", _record(Couple, self.couple, n, "couple"))
+        if self.pad_source is not None:
+            from ..evo.sources import SourceError, validate_source
+            try:
+                put("pad_source", validate_source(dict(_table(self.pad_source, n, "pad_source")), []))
+            except SourceError as e:
+                raise ValueError(f"world {n!r}: pad_source: {e}") from None
         _freeze(self)
 
     @property
@@ -304,11 +313,12 @@ class Style:
         """What a part (drone, pad, texture, accents) hears of this world; extra_db: config.toml's
         [nodes] gains_db for it."""
         return PartWorld(gain=db(self.gains_db.get(role, 0.0) + float(extra_db)), bright=self.bright,
-                         ceiling=self.ceiling, throb=self.throb, bell=self.bell or Bell())
+                         ceiling=self.ceiling, throb=self.throb, bell=self.bell or Bell(),
+                         pad_source=self.pad_source if role == "pad" else None)
 
     def from_block(self, block: dict) -> "Style":
         """This world with config.toml's [nodes.styles.<name>] laid over it: gains_db and enter (merged),
-        mode, bright, bed, stretch, bell, ceiling, throb, fade_bars, about, loudness; swell_s, depth, chord_s (the
+        mode, bright, bed, stretch, bell, ceiling, throb, fade_bars, about, loudness, pad_source; swell_s, depth, chord_s (the
         weather, also as a [weather] table); a [space] table (the room's keys, merged). A name it
         doesn't know is an error."""
         if not block:
@@ -332,5 +342,5 @@ class Style:
 
 
 _WEATHER = {f.name for f in fields(Weather)}
-_SET = {"mode", "bright", "bed", "stretch", "bell", "ceiling", "throb", "fade_bars", "about", "loudness", "couple"} | _WEATHER | {
+_SET = {"mode", "bright", "bed", "stretch", "bell", "ceiling", "throb", "fade_bars", "about", "loudness", "couple", "pad_source"} | _WEATHER | {
     "weather", "space", "gains_db", "enter"}
