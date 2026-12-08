@@ -1,6 +1,6 @@
 # sonic-bin: brief for agents
 
-Read this first if you are an agent starting work here. It says what the project is, what is live, what you must not break, and how to work with Ben. Details live in the files it points to. Last updated 7 Dec 2026.
+Read this first if you are an agent starting work here. It says what the project is, what is live, what you must not break, and how to work with Ben. Details live in the files it points to. Last updated 8 Dec 2026.
 
 ## What it is
 
@@ -47,9 +47,9 @@ Use the words in `GLOSSARY.md` (organism, part, node, group, world, offer, verdi
 
 ## Map of the code
 
-- `sonic_bin/nodes/`: the live group of four (group, seats, key moves, beds, reactions, saved combinations, steward).
+- `sonic_bin/nodes/`: the live group of four (group, seats, key moves, beds, reactions, saved combinations, quorum sensing, the steward and the homeostat steward).
 - `sonic_bin/styles/`: the one world, `ambient.py`. The old worlds are at git tag `before-merge-worlds`.
-- `sonic_bin/evo/`: organisms, genomes, breeder, fitness, taste model, verdicts, mailbox, audition, radio, Pi pages.
+- `sonic_bin/evo/`: organisms, genomes, breeder, fitness, taste model, verdicts, mailbox, audition, radio, Pi pages, the nutrient field (a dry run).
 - `sonic_bin/ears/`: the listener (features, aspects, motifs, moments, plots, descriptions).
 - `sonic_bin/dreaming/`: Dreaming Ears (dreams, synth dreams, spread, blind sets, dream desk, founder route).
 - `sonic_bin/dsp/` and `sonic_bin/engine/`: sound sources, effects, the audio thread and clock.
@@ -68,7 +68,14 @@ Use the words in `GLOSSARY.md` (organism, part, node, group, world, offer, verdi
 - Issues: GitHub Issues on `pasta-beanie/sonic-bin` via `gh` (`docs/agents/issue-tracker.md`).
 - Slash commands: `/sound` (three clips from a description), `/dream` (Dreaming Ears), `/notes` (patterns in Ben's and listeners' notes).
 
-## Where things stand (7 Dec 2026)
+## Where things stand (8 Dec 2026)
+
+Three self-organising loops were built on 8 Dec, each behind its own switch in `config.toml`, all off (IDEAS 56 to 58; how they fit together is in the 8 Dec note of `docs/listening-log.md`):
+- **Homeostat steward** (`[steward] homeostat`, `nodes/homeostat.py`): inside the mix. A part that leaves its safe range of loudness or brightness has its level, room send and coupling rewired at random; a swap is the last resort. The steward itself has acted live since 7 Dec (`[steward] mode = "act"`). Try it offline: `python -m sonic_bin.tools.homeostat_run disturb`.
+- **Quorum sensing** (`[nodes.styles.ambient] quorum`, `Group._quorum`): between voices. Two genes on every part decide when it comes in and backs off; the drone is exempt. The genes are in the genome schema, so the Pi breeds them only after a code update there (Ben's yes). Try it offline: `python -m sonic_bin.tools.quorum_run`.
+- **Votes as weather** (`[nutrients]`, `evo/nutrients.py`): across generations. A nutrient field fed by votes, a dry run only: nothing in the breeder, the nursery or the radio reads it. See what it would do: `python -m sonic_bin.tools.nutrients_dry`.
+
+Never run two renders at once on the Mac (8 Dec: it slowed to a crawl); one at a time, with `nice`.
 
 Done recently:
 - The radio went live on bnsh.io; visitor votes move fitness, at half weight in the taste model.
@@ -76,6 +83,7 @@ Done recently:
 - An architecture pass made one module for each job: verdicts from every page (`evo/verdicts.py`), every trip to the Pi (`tools/pi_link.py`), one founder route (`dreaming/founder.py`), one page server (`web/pages.py`).
 
 Open threads (ask Ben before picking one up):
+- The three loops' open calls: the homeostat's brightness ranges and its wrong-way rule, taking the quorum genes to the Pi, and the nutrient field going live (`docs/parked.md`, IDEAS 56 to 58).
 - A start-up audio spike in the live set.
 - Three habitat page tweaks parked in the 6 Dec session notes.
 - Polyrhythm / pendulum mode (IDEAS 48, `docs/plan-polyrhythm.md`), planned, not built.

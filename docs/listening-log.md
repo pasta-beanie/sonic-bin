@@ -439,3 +439,24 @@ Asked whether to keep clip B's pad in the live world or leave the world as it is
 - **Judging:** fitness is now `s4p` (the same rules, the pad heard), so the Pi listens again to its living organisms once at the restart and newborns compete on the same terms. Until now a pad's genes could not be heard in judging; from here they can.
 - **Votes:** the pad is no longer a silent part, so it takes votes, kick-outs and save votes from Ben, and votes from radio visitors, like the other three. No weight or limit changed.
 - **Radio:** fours rendered from now on carry the heard pad. Those already on air stay as they are until they rotate out (one new four every 40 minutes).
+
+
+## 8 Dec 2026: three loops (homeostat inside the mix, quorum between voices, weather across generations)
+
+Three ways for sonic-bin to organise itself were built today, each behind a switch, all off. This note is how they sit together. What was measured is marked as measured; the rest is reasoning and is marked as such.
+
+**Each loop, and what was measured**
+
+- **Homeostat (seconds to minutes, inside the mix).** Each part has a safe range of loudness and brightness, taken from Ben's saved four of 5 Dec. Out of range for 45 s, its level, room send and coupling jump to random values. Measured: with the pad pushed 9 dB up, two of four runs settled by themselves within two minutes (the pad back from -24 to -36 dB, the mix's low-mid share from -1.7 back to -5.7 dB); two missed three times and fell back to a swap that could not help. Ears found no clicks at any rewire.
+- **Quorum (tens of seconds to minutes, between voices).** Each part hears the others and its own lingering signal, and comes in or backs off by its two genes. Measured over 10 minutes on one four: 9 arrangement changes among the held voices against 0 with it off, states of 23 to 90 s, the pad and the texture taking turns over the drone. Hearing only the others, as first designed, gave 1 change: the pad left at 2:08 and never came back.
+- **Weather (days, across generations).** Votes feed a nutrient field that decays; a dry run only. Measured on the real votes of 5 to 8 Dec: the Pi breeds about 1,400 organisms a day, so the living are 15 to 55 steps down the family tree from anything Ben voted on; the big family would fade (its ancestors were mostly disliked) and one organism would go dormant.
+
+**How they interact**
+
+- **Homeostat and quorum (built and tested).** A part that has backed off by its own quorum choice is not judged by the homeostat: quiet by choice is not a fault. Both act on the same fader, so the group multiplies them: the homeostat's level times the quorum's gain.
+- **Quorum and the homeostat's ranges (reasoning, not measured).** The ranges were measured with every part always in. With quorum on, the mix is thinner by design, and the old steward's "too still" measure has not been checked against it. The two have not been run together for a long session.
+- **Quorum and weather (reasoning).** The quorum genes are inherited like any other, but the Pi cannot hear them while the switch is off in its judging, so nothing selects them: they drift. If the nutrient field goes live, votes on fours heard with quorum on would be the first selection those genes feel.
+- **Weather and the homeostat (reasoning).** A swap made by the homeostat's last resort draws from the living. If the field goes live, dormant organisms would not be drawn, so the weather would decide who the steward can audition.
+- **The time scales nest.** A rewire settles in a minute or two, a voice's phrase lasts about a minute, a vote's food halves in three days. Nothing was seen to fight across scales, but only the first pair has been tested together.
+
+**Not verified by ear.** Every result above is from offline renders and Ears. Ben accepted each feature on the reports; none has run in a live set.
