@@ -104,3 +104,7 @@ A running log of the six features that bring more of the ecosystem to the radio 
 - **How:** right after a render, Ears listens to the 90 s mix still in memory (`radio.ears_for`) and `ears/describe.for_radio` turns five measures into words: brightness, swell, how much the colour moves, how often notes start, and width (said only when narrow or wide). The cut-offs sit near the quartiles of 616 newborns' pre-listens. radio.json gets an optional `ears`; older fours, or ones too warm to listen to, have none and show no line.
 - **Honest limits:** Ears hears the whole mix, so the line names sounds, never parts (a test checks it). Ears often misses soft plucks under the wash (a test four whose genes give "frequent plucked notes" measured almost no note starts), so the line mentions notes only when Ears finds them and never says "no notes".
 - **Cost:** about 15 s of one core and a few degrees per four, once every 40 minutes; about 80 bytes in radio.json; no files. Needs only a `git pull` on the Pi: the refill starts fresh each time and the radio server is unchanged.
+
+### 5. Dream hour: dropped (8 Dec)
+
+Ben dropped it before anything was built: the radio keeps picking its fours from the living as before, with no daily "dreamed" four. Nothing changed on the Pi or the page.
