@@ -46,6 +46,18 @@ ROLES = NODES = ("drone", "pad", "texture", "accents")
 SLOTS = {r: LAYERS[r] for r in ROLES}                # the layers each node sounds on
 XFADE_S = 8.0               # a newcomer crossfades with the one it replaces over this long
 OPEN_S = 6.0                # the opening parts rise over this long
+# Quorum sensing (8 Dec, the world's quorum = true): how a part's loudness over a bar (K-weighted, dB, its own
+# layers) reads as activity 0-1, how much of it is its own busyness, and how fast things move
+QUORUM_DB = (-48.0, -30.0)  # this quiet reads 0, this loud 1
+QUORUM_BUSY = 0.25          # the share of a part's activity that is how busy it is (Part.busy), the rest its loudness
+QUORUM_HEAR_S = 8.0         # activity is the last few seconds: smoothed over about this long
+QUORUM_IN_S, QUORUM_OUT_S = 8.0, 12.0   # a part comes in, and backs off, over about this long
+# What a part hears as "the room": the others now, and its own signal lingering (as a cell senses its own
+# autoinducer too). Without its own, a part that is in has no reason ever to leave: the first 10-minute
+# run (8 Dec) lost the pad at 2:08 for good. With it, a part that has played a while hears the room fill,
+# backs off, and comes back once its own signal has faded: its two genes set how long it plays and rests.
+QUORUM_OTHERS, QUORUM_SELF = 0.5, 0.6
+QUORUM_LINGER_S = 60.0      # a part's own signal builds and fades over about this long
 LIFE_BARS = (675, 60)       # an organism's lifespan (bars of 4 s) at evolution rate 0 and 1: ~45 min, ~4 min (6 Dec: at ~90 s
                             # the live session swapped every 25 s; nothing settled long enough to become itself)
 LIFE_JITTER = 0.25          # each arrival lives +-this share longer or shorter, so the four don't leave together
@@ -184,6 +196,12 @@ class Group:
         self.couple = {"strength": 0.0, "scale": 1.0}   # the drone making room in the texture (Couple)
         self.couple_log: list = []                       # (t, drone dB, wanted 0-1, smoothed, density scale)
         self.wires: dict = {}                            # the homeostat's wiring: part -> (level dB, room send x); {}: untouched
+        self.quorum = {r: 1.0 for r in ROLES}            # quorum sensing: each part's gain now (1: in, 0: backed off)
+        self.q_want = {r: 1.0 for r in ROLES}            # ... and where it is heading
+        self.activity = {r: 0.0 for r in ROLES}          # each part's activity over the last few seconds, 0-1
+        self.linger = {r: 0.0 for r in ROLES}            # ... and its own signal, lingering (QUORUM_LINGER_S)
+        self.q_log: list = []                            # (t, part, "in" or "out", the others' activity, its threshold)
+        self._pushed: dict = {}                          # what the engine was last told (part -> (gain, send))
 
     def _in(self) -> list:
         """The parts playing now, as (part, seat)."""
@@ -244,6 +262,7 @@ class Group:
             s.node.part.tick(p, self.sc)
         self.beds.tick(self.sc, t)
         self._picture()
+        self._wire_engine()
         self.levels()
 
     def _picture(self) -> None:
@@ -275,7 +294,62 @@ class Group:
         p._engine.events.emit((p.now, "nodestep", slots))
 
     # --- once a bar (4 s) ---------------------------------------------------------------
-    def _couple(self) -> None:
+    def _quorum(self, e) -> None:
+        """Every bar, with the world's quorum on: nobody conducts. Each part's activity is its loudness
+        over the bar just played (its own layers, before the room) and how busy it is, smoothed over
+        the last few seconds. A part hears the room: the others' mean activity now, and its own
+        signal lingering from the last minute. Under its organism's quorum gene less half its
+        hysteresis gene it comes in; over the gene plus half the hysteresis it backs off; in between
+        it stays as it is. The world's exempt parts (the drone) are always in.
+        Off: nothing is read and everything is exactly as before."""
+        if not self.style.quorum:
+            return
+        p = self.p
+        n = STEPS_PER_BAR * p.sr * 60.0 / BPM
+        dt = n / p.sr
+        lo, hi = QUORUM_DB
+        k = 1.0 - math.exp(-dt / QUORUM_HEAR_S)
+        for r, s in self.seats.items():
+            if e is None or not s.playing:
+                now = 0.0
+            else:
+                power = sum(float(e[self.slot_index[name]]) for name in SLOTS[r]) / max(1.0, n)
+                loud = min(1.0, max(0.0, (10 * math.log10(max(1e-12, power)) - lo) / (hi - lo)))
+                now = (1.0 - QUORUM_BUSY) * loud + QUORUM_BUSY * s.node.part.busy() * self.quorum[r]
+            self.activity[r] += (now - self.activity[r]) * k
+            self.linger[r] += (self.activity[r] - self.linger[r]) * (1.0 - math.exp(-dt / QUORUM_LINGER_S))
+        t = p.now / p.sr
+        for r, s in self.seats.items():
+            if r in self.style.quorum_exempt or not s.playing:
+                self.q_want[r] = 1.0
+            else:
+                g = s.node.genome[r]
+                others = [self.activity[o] for o in ROLES if o != r]
+                crowd = QUORUM_OTHERS * sum(others) / len(others) + QUORUM_SELF * self.linger[r]
+                thr, half = float(g["quorum"]), 0.5 * float(g["quorum_hyst"])
+                want = 1.0 if crowd < thr - half else 0.0 if crowd > thr + half else self.q_want[r]
+                if want != self.q_want[r]:
+                    self.q_want[r] = want
+                    self.q_log = (self.q_log + [(round(t, 1), r, "in" if want else "out", round(crowd, 3), round(thr, 3))])[-500:]
+                    p._engine.events.emit((p.now, "quorum", r, "in" if want else "out", round(crowd, 3), round(thr, 3)))
+            want = self.q_want[r]
+            tau = QUORUM_IN_S if want > self.quorum[r] else QUORUM_OUT_S
+            q = self.quorum[r] + (want - self.quorum[r]) * (1.0 - math.exp(-dt / tau))
+            self.quorum[r] = want if abs(want - q) < 0.01 else q
+
+    def _wire_engine(self) -> None:
+        """Every step: each part's level (the homeostat's wiring x its quorum gain) and room send, to
+        the engine when they changed. Neither in use: the engine is never told anything."""
+        if not self.wires and not self.style.quorum:
+            return
+        for r in ROLES:
+            level_db, send = self.wires.get(r, (0.0, 1.0))
+            want = (round(10.0 ** (level_db / 20.0) * self.quorum[r], 5), send)
+            if self._pushed.get(r, (1.0, 1.0)) != want:
+                self.p._engine.wire(r, *want)
+                self._pushed[r] = want
+
+    def _couple(self, e=None) -> None:
         """Every bar: the drone's loudness over the bar just played (its own layer, before the room),
         mapped to 0..1 by the world's Couple, smoothed (faster up than down, by elapsed time), thins the
         texture's clouds: density x max(floor, 1 - amount x strength), from the bred density each time.
@@ -286,7 +360,6 @@ class Group:
             tex.density_scale = 1.0
             return
         p = self.p
-        e = p.layer_energy() if hasattr(p, "layer_energy") else None
         n = STEPS_PER_BAR * p.sr * 60.0 / BPM
         if e is None or not self.seats["drone"].playing:
             dbv = None                                  # no reading yet, or the drone not in: no pressure
@@ -302,7 +375,11 @@ class Group:
 
     def bar(self) -> None:
         p = self.p
-        self._couple()
+        c = self.style.couple
+        e = (p.layer_energy() if hasattr(p, "layer_energy") and (self.style.quorum or (c is not None and c.amount > 0.0))
+             else None)                             # the bar just played, each layer (read once, for both)
+        self._couple(e)
+        self._quorum(e)
         self._build(p.bar)
         if p.bar > 0 and self.pending is not None:
             self._load_combo(self.pending)
@@ -477,9 +554,8 @@ class Group:
 
     def wire(self, r: str, level_db: float, send: float) -> None:
         """The homeostat's (nodes/homeostat.py): part r's level and its send to the shared room glide
-        to these over a few seconds (the engine's: Engine.wire)."""
+        to these over a few seconds (the group tells the engine at its next step: _wire_engine)."""
         self.wires = {**self.wires, r: (round(float(level_db), 2), round(float(send), 3))}
-        self.p._engine.wire(r, 10.0 ** (float(level_db) / 20.0), float(send))
 
     def queue(self, combo: Pending) -> None:
         """A saved combination, from the next bar line."""
@@ -521,6 +597,8 @@ class Group:
                       for r, s in self.seats.items()},
             "swell": round(sum((self.sc.swell(t, r) + 1) / 2 for r in ROLES) / 4, 3),
             "motion": dict(self.motion), "couple": dict(self.couple), "wires": dict(self.wires),
+            "quorum": {r: {"gain": round(self.quorum[r], 3), "want": self.q_want[r], "activity": round(self.activity[r], 3)}
+                       for r in ROLES} if self.style.quorum else None,
             "rate": round(self.rate, 3), "life_range": list(LIFE_BARS), "breeder": self.breeder,
             "breeder_note": self.breeder_note, "breeder_warn": self.breeder_warn,
             "style": self.style_name,

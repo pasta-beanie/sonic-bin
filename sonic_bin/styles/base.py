@@ -257,6 +257,9 @@ class Style:
     fade_bars: int = 3
     hidden: bool = False
     couple: Couple | None = None            # the drone makes room in the texture (7 Dec; None: off)
+    quorum: bool = False                    # quorum sensing (8 Dec, nodes/group.py Group._quorum): each part comes in
+                                            # or backs off by its own quorum genes and how busy the others are
+    quorum_exempt: tuple = ("drone",)       # ... but these: always in (the drone is the floor)
     pad_source: dict | None = None          # the voice of a pad whose genome has no [source] (evo/sources.py
                                             # genes: an "fm" or "resonator" family); None: the pad's own wash
     loudness: float = -15.0                 # LUFS a finished render of this world is mastered to (GLOSSARY:
@@ -270,6 +273,8 @@ class Style:
         put("ceiling", _record(Ceiling, self.ceiling, n, "ceiling") or Ceiling())
         put("stretch", tuple(_record(Wash, s, n, "stretch") for s in (self.stretch or ())))
         put("couple", _record(Couple, self.couple, n, "couple"))
+        put("quorum", bool(self.quorum))
+        put("quorum_exempt", tuple(str(r) for r in (self.quorum_exempt or ())))
         if self.pad_source is not None:
             from ..evo.sources import SourceError, validate_source
             try:
@@ -342,5 +347,5 @@ class Style:
 
 
 _WEATHER = {f.name for f in fields(Weather)}
-_SET = {"mode", "bright", "bed", "stretch", "bell", "ceiling", "throb", "fade_bars", "about", "loudness", "couple", "pad_source"} | _WEATHER | {
+_SET = {"mode", "bright", "bed", "stretch", "bell", "ceiling", "throb", "fade_bars", "about", "loudness", "couple", "pad_source", "quorum", "quorum_exempt"} | _WEATHER | {
     "weather", "space", "gains_db", "enter"}

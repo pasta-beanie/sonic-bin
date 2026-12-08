@@ -335,6 +335,9 @@ class Homeostat:
             return
         if t < w.wait_until:
             return
+        if getattr(group, "quorum", {}).get(r, 1.0) < 0.99:     # backed off, or on its way (quorum sensing): its choice, no fault
+            w.out_since = None
+            return
         out = outside(M, self.ranges.get(r, {}))
         if not out:
             if w.fails and M.get("loud_db") is not None:

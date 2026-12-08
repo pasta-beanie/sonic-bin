@@ -34,23 +34,41 @@ COLOURS = {"triad": (0, 2, 4), "sus2": (0, 1, 4), "sus4": (0, 3, 4), "seventh": 
 RATIO_SETS = ((1.0, 1.0, 1.5, 2.0), (1.0, 1.0, 1.0, 2.0), (0.5, 1.0, 1.0, 2.0), (1.0, 1.5, 2.0, 3.0), (1.0, 1.0, 1.0, 1.0))
 COMPONENTS = ("drone", "pad", "texture", "accents")
 
+# Quorum sensing (8 Dec, nodes/group.py Group._quorum): every component carries two genes. quorum: how
+# crowded the room may be (the other parts' activity, 0-1) before this part backs off; under it, it
+# comes in. quorum_hyst: the gap between backing off and coming back, so a voice does not flicker.
+QUORUM = {"quorum": ("f", 0.0, 1.0), "quorum_hyst": ("f", 0.02, 0.4)}
+QUORUM_START = {"quorum": (0.40, 0.70), "quorum_hyst": (0.08, 0.20)}   # an organism bred before the genes existed
+                                                                        # starts somewhere in here, by its id
+
+
+def quorum_start(gid: str, sec: str, name: str) -> float:
+    """The starting value of a quorum gene for an organism that has none: spread over QUORUM_START by
+    its id and part, the same every time it is read (so the population starts varied, with no file
+    on the Pi rewritten)."""
+    import zlib
+    lo, hi = QUORUM_START[name]
+    u = (zlib.crc32(f"{gid}/{sec}/{name}".encode()) % 10007) / 10006.0
+    return round(lo + (hi - lo) * u, 4)
+
+
 # section -> gene -> ("f", lo, hi) | ("i", lo, hi) | ("b",) | ("c", choices) | ("pair", lo, hi) | ("ratios",) | ("band", lo, hi) | ("name",)
 SCHEMA = {
     "tuning": {"root_hz": ("f", 36.0, 82.0), "mode": ("c", tuple(MODES))},
     "drone": {"level": ("f", 0.0, 0.6), "fifth": ("f", 0.0, 1.0), "octave": ("i", 0, 1), "warmth": ("f", 0.0, 1.0),
-              "drift_cents": ("f", 0.0, 20.0), "drift_s": ("f", 15.0, 240.0), "attack_s": ("f", 2.0, 20.0)},
+              "drift_cents": ("f", 0.0, 20.0), "drift_s": ("f", 15.0, 240.0), "attack_s": ("f", 2.0, 20.0), **QUORUM},
     "pad": {"level": ("f", 0.0, 0.6), "wave": ("c", ("saw", "triangle", "sine")), "bright": ("f", 0.0, 1.0),
             "detune_cents": ("f", 0.0, 25.0), "copies": ("i", 1, 4), "attack_s": ("f", 2.0, 15.0),
             "release_s": ("f", 3.0, 20.0), "lfo_s": ("f", 8.0, 120.0), "lfo_depth": ("f", 0.0, 1.5),
             "width": ("f", 0.0, 1.0), "voicing": ("c", ("close", "open", "spread")), "octave": ("i", -1, 1),
-            "colour": ("c", tuple(COLOURS))},
+            "colour": ("c", tuple(COLOURS)), **QUORUM},
     "texture": {"level": ("f", 0.0, 0.6), "grain_ms": ("f", 30.0, 400.0), "density_hz": ("f", 4.0, 60.0),
                 "scan_jitter": ("f", 0.0, 0.5), "reverse": ("b",), "shimmer": ("f", 0.0, 1.2), "pitch_ratios": ("ratios",),
                 "cloud_s": ("f", 4.0, 16.0), "gap": ("f", 0.4, 1.5), "octave": ("i", 0, 1),
-                "field": ("name",), "field_level": ("f", 0.0, 0.6), "field_band": ("band", 80.0, 12000.0)},
+                "field": ("name",), "field_level": ("f", 0.0, 0.6), "field_band": ("band", 80.0, 12000.0), **QUORUM},
     "accents": {"level": ("f", 0.0, 0.6), "timbre": ("c", ("bell", "pluck", "swell")), "per_min": ("f", 0.0, 12.0),
                 "decay_s": ("f", 0.3, 6.0), "octave": ("i", 1, 3), "delay_send": ("f", 0.0, 1.0),
-                "reverb_send": ("f", 0.0, 1.0)},
+                "reverb_send": ("f", 0.0, 1.0), **QUORUM},
     "space": {"reverb_s": ("f", 2.0, 16.0), "delay_l_ms": ("f", 60.0, 1500.0), "delay_r_ms": ("f", 60.0, 1500.0),
               "feedback": ("f", 0.0, 0.8), "delay_to_reverb": ("f", 0.0, 1.0), "reverb_hpf_hz": ("f", 80.0, 400.0),
               "wet": ("f", 0.2, 1.0)},
@@ -59,15 +77,16 @@ SCHEMA = {
 # a gene missing from a genome takes this (so a hand-written founder may leave things out)
 DEFAULTS = {
     "tuning": {"root_hz": 55.0, "mode": "lydian"},
-    "drone": {"level": 0.3, "fifth": 0.4, "octave": 0, "warmth": 0.3, "drift_cents": 5.0, "drift_s": 60.0, "attack_s": 8.0},
+    "drone": {"level": 0.3, "fifth": 0.4, "octave": 0, "warmth": 0.3, "drift_cents": 5.0, "drift_s": 60.0, "attack_s": 8.0,
+              "quorum": 0.55, "quorum_hyst": 0.14},
     "pad": {"level": 0.3, "wave": "saw", "bright": 0.4, "detune_cents": 8.0, "copies": 3, "attack_s": 6.0,
             "release_s": 8.0, "lfo_s": 40.0, "lfo_depth": 0.5, "width": 0.7, "voicing": "open", "octave": 0,
-            "colour": "add9"},
+            "colour": "add9", "quorum": 0.55, "quorum_hyst": 0.14},
     "texture": {"level": 0.25, "grain_ms": 140.0, "density_hz": 24.0, "scan_jitter": 0.15, "reverse": True,
                 "shimmer": 0.4, "pitch_ratios": [1.0, 1.0, 1.5, 2.0], "cloud_s": 8.0, "gap": 0.8, "octave": 0,
-                "field": "", "field_level": 0.0, "field_band": [200.0, 5000.0]},
+                "field": "", "field_level": 0.0, "field_band": [200.0, 5000.0], "quorum": 0.55, "quorum_hyst": 0.14},
     "accents": {"level": 0.2, "timbre": "bell", "per_min": 3.0, "decay_s": 2.0, "octave": 2, "delay_send": 0.5,
-                "reverb_send": 0.7},
+                "reverb_send": 0.7, "quorum": 0.55, "quorum_hyst": 0.14},
     "space": {"reverb_s": 9.0, "delay_l_ms": 320.0, "delay_r_ms": 480.0, "feedback": 0.5, "delay_to_reverb": 0.5,
               "reverb_hpf_hz": 220.0, "wet": 0.6},
     "weather": {"swell_s": [180.0, 300.0], "depth": 0.6, "chord_s": [30.0, 70.0]},
@@ -206,6 +225,9 @@ def validate(genome: dict) -> tuple[dict, list[str]]:
             raise GenomeError(f"[{sec}] is not a table")
         out = {}
         for name, spec in genes.items():
+            if name in QUORUM and name not in got:
+                out[name] = quorum_start(g["id"], sec, name)
+                continue
             out[name] = _gene(spec, got.get(name, DEFAULTS[sec][name]), f"{sec}.{name}", rep)
         g[sec] = out
     if "source" in g:                    # the pad's sound source (7 Dec, evo/sources.py): absent = the original wash

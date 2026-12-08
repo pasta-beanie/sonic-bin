@@ -59,7 +59,11 @@ breeder = "pi"         # the Raspberry Pi breeds ambient ([nursery]); this Mac p
 pull_min = 10          # with breeder = "pi": fetch the Pi's copy (and send votes) this often, in minutes
 combo_votes = 2        # S (or the page's save button) saves the four to evo/combos/<world>/; each gets this many votes
 # The world is sonic_bin/styles/ambient.py (levels, weather, room, field bed, the opening build); change any of it here, e.g.
-# [nodes.styles.ambient]
+[nodes.styles.ambient]
+quorum = false         # true: quorum sensing (8 Dec). Nobody conducts: each part comes in when the others are quiet enough
+                       # for its organism's quorum gene, and backs off when the room gets crowded (its quorum_hyst gene
+                       # keeps it from flickering). false: every part plays all the time, as before
+quorum_exempt = ["drone"]   # these parts are always in (the drone is the floor)
 # gains_db = { accents = -3.0 }
 # chord_s = [40.0, 80.0]
 # swell_s = [200.0, 360.0]

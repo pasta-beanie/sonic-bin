@@ -28,7 +28,8 @@ RANGE_SEEDS = (17, 3, 5)
 PAD_DB, PAD_OCT = 2.0, 1.0 / 6.0        # the ranges: the 5th-95th percentile, widened by this much
 
 
-def run(four: dict, seconds: float, homeostat=None, seed: int = SEED, disturb: dict | None = None, every=None):
+def run(four: dict, seconds: float, homeostat=None, seed: int = SEED, disturb: dict | None = None, every=None,
+        world: dict | None = None):
     """Render block by block (as live); every bar (4 s) the homeostat is handed the last of the mix and
     of each part, as the main thread would. every(t, parts): called each bar too (the ranges' own
     listening). Returns (audio, sr, group, engine)."""
@@ -43,7 +44,7 @@ def run(four: dict, seconds: float, homeostat=None, seed: int = SEED, disturb: d
     cfg = load()
     sr = cfg["audio"]["samplerate"]
     gm = {gid: find_genome(gid) for gid in four.values()}
-    inst = four_instance(four, "ambient", seed, cfg, genomes=gm)
+    inst = four_instance(four, "ambient", seed, cfg, settings=world, genomes=gm)   # world: settings laid over the ambient world
     eng = Engine(sr=sr, max_block=4096, safety=cfg["safety"], event_log_max=None)
     eng.set_depth(Depth(sr, eng.max_block, cfg.get("depth", {}), seed=seed, events=eng.events))
     eng.parts_tap = ring = PartRing(sr)

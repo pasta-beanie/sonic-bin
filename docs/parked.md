@@ -33,3 +33,11 @@ The 60-second ambient clip phase finished on 5 Dec 2026, and with it the rule th
 - **Ranges from more than one liked four:** the brightness ranges come from one four and are narrow (the drone's is 47 to 60 Hz, one key). Live, most newcomers would sit outside them. Measure two or three more liked sessions, or widen by hand, before the homeostat runs live. The accents have no range at all: that four's accents never play (8 Dec 2026).
 - **The wiring on the habitat page:** the group already publishes each part's level and room send (`wires`); the page does not show them (8 Dec 2026).
 - **Rewires in the steward's diary:** they are in their own log (`logs/steward-rewires.txt`) because the diary is public on the radio page. Ben decides if and when they join it (8 Dec 2026).
+
+## Quorum sensing (feature 2 of the cybernetics plan, built 8 Dec 2026)
+
+- **Judging with quorum on:** the Pi's pre-listen plays one organism's four parts with the world's switch as config.toml has it. While the switch is off the two genes are silent there: they are inherited and mutate, but nothing selects them, and about one number change in six lands on a gene nobody can hear (IDEAS 53 gets a little worse). Turning the switch on for judging would let selection act on them; it also changes what every newborn is scored on, so Ben decides (8 Dec 2026).
+- **How long a voice's own signal lingers as a gene:** 60 s for everyone today (it sets the length of a phrase together with the two genes). A third gene would let organisms differ in stamina (8 Dec 2026).
+- **The accents' turn:** in the test run the accents never chose to leave: they are too quiet and sparse to hear their own signal build. Option: count an accent part's notes a minute more heavily in its activity (8 Dec 2026).
+- **The arrangement on the habitat page:** the group publishes each part's gain, direction and activity (`quorum`); the page does not show them (8 Dec 2026).
+- **Homeostat ranges under quorum:** a part on its way in or out is not judged by the homeostat. The ranges themselves were measured with every part always in; with quorum on, the mix is thinner by design and the old steward's "too still" measure may want another look (8 Dec 2026).
