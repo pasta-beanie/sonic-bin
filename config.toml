@@ -60,7 +60,7 @@ pull_min = 10          # with breeder = "pi": fetch the Pi's copy (and send vote
 combo_votes = 2        # S (or the page's save button) saves the four to evo/combos/<world>/; each gets this many votes
 # The world is sonic_bin/styles/ambient.py (levels, weather, room, field bed, the opening build); change any of it here, e.g.
 [nodes.styles.ambient]
-quorum = false         # true: quorum sensing (8 Dec). Nobody conducts: each part comes in when the others are quiet enough
+quorum = true          # on (Ben, 8 Dec). Quorum sensing. Nobody conducts: each part comes in when the others are quiet enough
                        # for its organism's quorum gene, and backs off when the room gets crowded (its quorum_hyst gene
                        # keeps it from flickering). false: every part plays all the time, as before
 quorum_exempt = ["drone"]   # these parts are always in (the drone is the floor)
@@ -117,7 +117,7 @@ per_run = 1            # fours made every 40 minutes (sonic-radio-refill.timer);
                        # if it helped (sonic_bin/nodes/steward.py). Its diary: logs/steward-diary.txt, on the habitat page
 mode = "act"           # "act" (Ben, 7 Dec): it swaps organisms live. "shadow": decides and logs only. "off": no steward
 seed = 1
-homeostat = false      # true: the homeostat steward (sonic_bin/nodes/homeostat.py, 8 Dec): each part's loudness and brightness
+homeostat = true       # on (Ben, 8 Dec). The homeostat steward (sonic_bin/nodes/homeostat.py, 8 Dec): each part's loudness and brightness
                        # has a safe range; a part out of it for 45 s gets its level, room send and coupling rewired at
                        # random, and a swap is only the last resort. Its log: logs/steward-rewires.txt. false: the steward as before
 

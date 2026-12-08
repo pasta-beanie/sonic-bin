@@ -67,7 +67,7 @@ class TestGroup(unittest.TestCase):
         from sonic_bin.tools.homeostat_run import run
         from sonic_bin.tools.quorum_run import FOUR
         try:
-            cls.off = run(FOUR, 6.0, seed=3)
+            cls.off = run(FOUR, 6.0, seed=3, world={"quorum": False})     # (whatever config.toml says today)
             cls.on = run(FOUR, 6.0, seed=3, world={"quorum": True})
         except Exception as ex:                         # the population's copy is not here
             raise unittest.SkipTest(f"the four can't be built: {ex}")
