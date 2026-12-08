@@ -6,6 +6,9 @@
   python -m sonic_bin.ears compare A B                      A, B: session folders, 'latest', 'previous' or part of a name
   python -m sonic_bin.ears ls
   python -m sonic_bin.ears prune [--days 7]                 drop session audio older than that (summaries and images stay)
+
+Every listen ends with that prune (7 days). A session keeps its audio however old if a dream was made
+from it or a log or doc names it (session.protected). A listen does not start under 5 GB free (tools/disk.py).
 """
 from __future__ import annotations
 
@@ -41,6 +44,8 @@ def main(argv=None):
 
     if args.cmd == "listen":
         from . import capture, session
+        from ..tools.disk import room
+        room("ears")
         if args.wav:
             cap = capture.from_wav(args.wav)
         elif args.genome:
@@ -67,6 +72,9 @@ def main(argv=None):
         out = session.save(cap, args.name, images=not args.no_images)
         print(f"ears: {cap.label} ({cap.source}, {cap.seconds:.1f} s) -> {out}")
         print((out / "summary.md").read_text())
+        n, mb = session.prune()             # the storage rule: old audio goes, notes and images stay
+        if n:
+            print(f"ears: dropped the audio of {n} session(s) older than {session.KEEP_DAYS:g} days, {mb:.0f} MB freed")
         return 0
     if args.cmd == "compare":
         from .compare import compare

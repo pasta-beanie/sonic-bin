@@ -121,6 +121,8 @@ def main():
     ap.add_argument("--lineup", default="B")
     ap.add_argument("--tag", default="")
     a = ap.parse_args()
+    from sonic_bin.tools.disk import room
+    room("steward_run")
     if a.mode == "calibrate":
         calibrate(min(a.seconds, 300.0))
         return

@@ -40,6 +40,8 @@ def main():
     ap.add_argument("--lufs", type=float, default=None,
                     help="loudness target (default: the world's own, styles/<world>.py loudness)")
     a = ap.parse_args()
+    from sonic_bin.tools.disk import room
+    room("render_styles")
     if a.lufs is None:
         from sonic_bin.evo.audition import loudness
         a.lufs = loudness(a.style)

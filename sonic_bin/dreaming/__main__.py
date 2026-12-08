@@ -85,6 +85,9 @@ def main(argv=None) -> int:
         from .vote_page import serve
         serve(a.folder, a.port, not a.no_browser)
         return 0
+    if a.cmd in ("batch", "sketch", "chain", "dream", "render"):     # the commands that write audio (Mac only)
+        from ..tools.disk import room
+        room("dreaming")
     if a.cmd == "batch":
         from .sketch import cmd_batch
         got = cmd_batch(a.seed, a.temp, a.out, steer=not a.no_steer)

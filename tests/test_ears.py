@@ -193,6 +193,36 @@ class TestPrune(unittest.TestCase):
             self.assertTrue((root / "20261201-120000_new" / "audio.wav").exists())
 
 
+    def test_dream_sources_and_logged_sessions_keep_their_audio(self):
+        from sonic_bin.ears.session import protected, prune
+        with tempfile.TemporaryDirectory() as tmp:
+            root, dreams, log = Path(tmp) / "sessions", Path(tmp) / "dreams", Path(tmp) / "log.md"
+            names = ("20261120-120000_plain", "20261120-130000_source", "20261120-140000_logged")
+            for name in names:
+                (root / name).mkdir(parents=True)
+                (root / name / "audio.wav").write_bytes(b"x" * 1000)
+            (dreams / "20261207-130940_from-20261120-130000_source").mkdir(parents=True)
+            log.write_text("Ben picked `ears/sessions/20261120-140000_logged` over the others.")
+            keep = protected(names, dreams, [log, Path(tmp) / "no-such-log.md"])
+            self.assertEqual(keep, {"20261120-130000_source", "20261120-140000_logged"})
+            now = time.mktime(time.strptime("20261202-120000", "%Y%m%d-%H%M%S"))
+            n, mb = prune(7, root, now, keep)
+            self.assertEqual(n, 1)
+            self.assertFalse((root / names[0] / "audio.wav").exists())
+            self.assertTrue((root / names[1] / "audio.wav").exists())
+            self.assertTrue((root / names[2] / "audio.wav").exists())
+
+
+class TestDiskRoom(unittest.TestCase):
+    def test_a_nearly_full_disk_stops_the_command_in_plain_words(self):
+        from sonic_bin.tools import disk
+        disk.room("test", min_gb=0.0)                       # room enough: says nothing
+        with self.assertRaises(SystemExit) as stop:
+            disk.room("render_styles", min_gb=1e9)
+        self.assertIn("render_styles: not started", str(stop.exception))
+        self.assertIn("GB free", str(stop.exception))
+
+
 class TestCaptureAndSession(unittest.TestCase):
     def test_offline_capture_events_line_up_with_heard_onsets(self):
         from sonic_bin.ears.capture import from_offline

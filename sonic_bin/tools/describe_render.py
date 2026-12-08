@@ -107,7 +107,9 @@ def listen(wav: Path, name: str) -> dict:
 def cmd_render(spec_path: str) -> int:
     from sonic_bin.config import load
     from sonic_bin.evo.audition import hear_four, loudness
+    from sonic_bin.tools.disk import room
     from sonic_bin.tools.safe_render import write
+    room("describe_render")
     spec = json.loads(Path(spec_path).read_text())
     if not spec.get("description") or not spec.get("variations"):
         print("describe_render: the spec needs a description and at least one variation")

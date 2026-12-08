@@ -21,6 +21,7 @@ from .features import analyse
 from .tap import EARS_DIR
 
 SESSIONS = EARS_DIR / "sessions"
+KEEP_DAYS = 7.0        # a session's audio is kept this long; its notes, numbers and images for ever
 
 
 def _jsonable(o):
@@ -119,16 +120,39 @@ def resolve(ref: str) -> Path:
     return hits[-1]
 
 
-def prune(days: float = 7.0, root: Path | None = None, now: float | None = None) -> tuple[int, float]:
+def protected(names, dreams: Path | None = None, logs=None) -> set[str]:
+    """Which of these sessions keep their audio however old: a dream was made from it (a folder
+    under ears/dreams named ...from-<session>), or a log or doc names it (docs/ and JOURNAL.md:
+    the listening log, the describe log, the session notes)."""
+    dreams = EARS_DIR / "dreams" if dreams is None else Path(dreams)
+    if logs is None:
+        root = EARS_DIR.parent
+        logs = [*sorted((root / "docs").rglob("*.md")), root / "JOURNAL.md"]
+    sources = {d.name.split("from-", 1)[1] for d in dreams.rglob("*from-*") if d.is_dir()} if dreams.exists() else set()
+    text = ""
+    for f in logs:
+        try:
+            text += Path(f).read_text(errors="ignore")
+        except OSError:
+            pass
+    return {n for n in names if n in sources or n in text}
+
+
+def prune(days: float = KEEP_DAYS, root: Path | None = None, now: float | None = None,
+          keep: set[str] | None = None) -> tuple[int, float]:
     """Drop the audio of sessions older than `days` (by the time stamp in the folder name);
     summaries, features and images stay, so every session can still be read and compared.
-    Returns (sessions pruned, MB freed)."""
-    root = SESSIONS if root is None else Path(root)
+    Sessions in `keep` are left whole: by default, in Ears' own folder, the protected ones
+    (dream sources and sessions a log names). Returns (sessions pruned, MB freed)."""
+    own = root is None
+    root = SESSIONS if own else Path(root)
     now = time.time() if now is None else now
+    if keep is None:
+        keep = protected([d.name for d in root.glob("*")]) if own else set()
     n, freed = 0, 0
     for d in sorted(root.glob("*")):
         wav = d / "audio.wav"
-        if not wav.exists():
+        if not wav.exists() or d.name in keep:
             continue
         try:
             t = time.mktime(time.strptime(d.name[:15], "%Y%m%d-%H%M%S"))

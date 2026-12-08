@@ -36,8 +36,10 @@ Raspberry Pi (always on)                     Mac (live set)
 ### Unbounded growth (confirmed)
 
 - The Mac's disk is 95% full with 10 GB free. Ears sessions hold 13 GB across 866 sessions, renders
-  12 GB (6 GB from 7 Dec alone), dreams 3.6 GB. Nothing prunes them. This is the thing most likely
-  to break first: a long render or an overnight run can fill the disk.
+  12 GB (6 GB from 7 Dec alone), dreams 3.6 GB. Nothing prunes them on its own. This is the thing
+  most likely to break first: a long render or an overnight run can fill the disk.
+  (Corrected later on 8 Dec: a manual prune command already existed, `python -m sonic_bin.ears
+  prune`; nothing ran it. See the update at the end.)
 - The radio keeps each visitor's request times until restart (tiny, already noted in today's audit).
 
 ### Performance
@@ -159,3 +161,19 @@ idea after that depends on fresh votes more than on new code.
 - Everything: about 5 to 6 days.
 - Caveat: the breeding changes need trials on copies and Ben's taste calls, so those estimates are
   the shakiest.
+
+## Update, later on 8 Dec: the disk item is done
+
+- **Cleanup (Ben's yes):** 779 files, 17.6 GB, moved to the Mac's Trash in a folder named
+  `sonic-bin-cleanup-2026-12-08` (the space is free once the Trash is emptied). That is the audio of
+  626 Ears sessions from 5 and 6 Dec (their notes, numbers and images stay), five raw steward takes
+  whose level-matched copies stay, the clip-phase renders Ben did not pick, and the 5 Dec overnight
+  render. Kept: the six unvoted 7 Dec listening folders, the dream sets, Ben's picks (iter04b,
+  iter07, iter07b, iter12, iter17), the `dark_void_reddit` clips and the 7 Dec baseline clips.
+- **Storage rule (built):** every Ears listen ends by dropping the audio of sessions older than
+  7 days. A session keeps its audio however old if a dream was made from it or a log or doc names
+  it. Ears' listen, `render_styles`, `describe_render`, `steward_run` and the dream commands that
+  render do not start with under 5 GB free, and say so in one sentence (`sonic_bin/tools/disk.py`).
+  No sound changed. Nothing on the Pi runs these commands.
+- **Not built:** renders have no automatic rule (a human decides which clips matter), and audio is
+  still uncompressed. Converting kept audio to FLAC remains an option; the saving is unmeasured.
