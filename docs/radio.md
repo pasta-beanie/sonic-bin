@@ -89,3 +89,10 @@ A running log of the six features that bring more of the ecosystem to the radio 
 - **What the Pi sends:** `stats.json` gets an optional `crowd`: two whole numbers, `agreed` and `of`. No ids, no parts, no count of visitors, never a note. Tests check that a note's text and a visitor's address never appear in `stats.json` or `radio.json`.
 - **Cost on the Pi:** reading `lineage.json` (about 1 MB) takes 0.02 s, at most once every 15 s while someone has the page open. Needs a restart of `sonic-radio` (the radio server), a second or two off air; breeding is not touched.
 - **Not sure about:** on 8 Dec only one organism has votes from both sides, so the line starts very small. Ben's own votes are now visible in aggregate; nothing shows which organism he voted on.
+
+### 3. Steward's diary footer (8 Dec)
+
+- **The route:** the steward acts on the Mac's live set and writes `logs/steward-diary.txt` there. Each round of the Mac's Pi sync (every 10 minutes during a set) now also puts the diary's newest two lines of the last 12 hours on the Pi as `steward-diary.json` in the population folder, whole and replaced each time, and only when they changed (`pi_sync.tell_diary`). The radio server reads it into `stats.json` as an optional `diary` (`radio.diary_lines`), dropping any line older than 12 hours. Pull never brings the file back.
+- **What a visitor sees:** a "Tonight, the steward" footer under the nursery with one or two lines, each with its time, such as "16:09 Put a03004 back in the texture: a03115 made the mix too loud or too peaky." The steward's own words, organism ids kept (Ben, 8 Dec). Nothing from visitors.
+- **Often empty:** the diary is written only when the steward acts during a live set. With no lines from the last 12 hours, there is no footer.
+- **Cost:** about 0.5 KB sent from the Mac at most every 10 minutes during a set; one small file read on the Pi at most every 15 s while the page is open. No heat, nothing growing on either machine.

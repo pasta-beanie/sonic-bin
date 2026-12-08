@@ -21,6 +21,10 @@ the content's hash, so a push repeated after a lost answer replaces its own file
 While a set plays, the four organisms on the Mac go to the Pi as mac-playing.json in its population
 folder (tell_playing): at each change and every HEARTBEAT_S, and {"open": false} at the end. Only the
 Nursery page reads it; the breeder never does, and pull never brings it back.
+
+Each round also sends the steward's diary's newest lines (nodes/diary.for_radio) as steward-diary.json
+in the same folder, whole and replaced each time (one small file, never a growing one), when they
+changed. Only the public radio reads it (evo/radio.diary_lines); pull never brings it back.
 """
 from __future__ import annotations
 
@@ -42,6 +46,7 @@ SEP = "==sonic-bin=="
 WARN_S = 30 * 60                # the page warns when the Pi hasn't been reached for this long
 HEARTBEAT_S = 300.0             # the four are sent again this often, so the page knows the set still plays
 MAC_PLAYING = "mac-playing.json"
+STEWARD_DIARY = "steward-diary.json"
 TELL_AFTER_S = 2.0           # a change of the four is told this long after it (half a bar: not on the bar line)
 SOON_S = 30.0                   # after a vote the next sync comes this soon (votes given together travel together)
 
@@ -99,6 +104,15 @@ def tell_playing(four: dict, open_: bool = True) -> None:
     pi.put(pi.pop, MAC_PLAYING, data)
 
 
+def tell_diary(path=None) -> dict:
+    """Write the steward's diary's newest lines to the Pi, whole, for the radio's footer."""
+    from ..nodes.diary import for_radio
+    d = for_radio(path)
+    pi = pi_link.link()
+    pi.put(pi.pop, STEWARD_DIARY, json.dumps(d).encode())
+    return d
+
+
 def status() -> str:
     pi = pi_link.link()
     cmd = (f"systemctl --user is-active sonic-nursery 2>/dev/null; echo {SEP}; "
@@ -137,6 +151,7 @@ class Syncer:
         self.four, self._told = None, None      # the four on the Mac now; the last four the Pi has
         self._four_changed = threading.Event()
         self._teller = threading.Thread(target=self._tell, name="sonic-bin-pi-four", daemon=True)
+        self.diary_path, self._diary_told = None, None   # the steward's diary; the lines the Pi has
 
     def start(self):
         self._thread.start()
@@ -190,6 +205,7 @@ class Syncer:
 
     def once(self):
         self._push()
+        self._diary()
         try:
             log.info("pi sync: %s", pull())
             self.last_pull = time.time()
@@ -199,6 +215,16 @@ class Syncer:
         if self.sent - self.counted:
             self._soon.set()                    # not confirmed yet (a pull just after a push comes before the
                                                 # breeder has counted): look again in SOON_S
+
+    def _diary(self):
+        """The diary's newest lines to the Pi, when they changed since the last time it heard."""
+        try:
+            from ..nodes.diary import for_radio
+            lines = for_radio(self.diary_path)["lines"]
+            if lines and lines != self._diary_told:
+                self._diary_told = tell_diary(self.diary_path)["lines"]
+        except Failed as e:
+            log.warning("pi sync: the steward's diary didn't reach the Pi: %s", e)
 
     def _push(self):
         try:

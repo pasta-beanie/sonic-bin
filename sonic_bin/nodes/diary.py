@@ -12,6 +12,8 @@ music never waits for the diary.
   sentence(entry, audition) the sentence alone
   tonight(path, n, now)     the newest n lines of the last HOURS hours, for the habitat page:
                             [{"time": "21:14", "text": "..."}], oldest first
+  for_radio(path, n, now)   the newest PUBLIC lines with their times, which the Mac's Pi sync sends
+                            to the Pi for the public radio's footer (tools/pi_sync.tell_diary)
 
 A line in the file: "2026-12-07 21:14 the mix got muddy, so I'm trying another drone (a01671 in for
 a02817)." The words follow what the steward measures and nothing else: low-mid build-up is "muddy",
@@ -106,12 +108,10 @@ class Diary:
             return None
 
 
-def tonight(path=None, n: int = LINES, now: float | None = None, hours: float = HOURS) -> list:
-    """The newest n lines written in the last `hours`, oldest first; [] if there is no diary yet."""
-    path = Path(path) if path else PATH
-    now = time.time() if now is None else now
+def _recent(path, now: float, hours: float) -> list:
+    """(time, "HH:MM", text) for each line written in the last `hours`, oldest first."""
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(Path(path) if path else PATH, encoding="utf-8") as f:
             raw = f.read().splitlines()[-200:]
     except OSError:
         return []
@@ -123,5 +123,23 @@ def tonight(path=None, n: int = LINES, now: float | None = None, hours: float = 
         except ValueError:
             continue
         if text and now - hours * 3600 <= t <= now + 120:
-            out.append({"time": stamp[11:], "text": text})
+            out.append((t, stamp[11:], text))
+    return out
+
+
+def tonight(path=None, n: int = LINES, now: float | None = None, hours: float = HOURS) -> list:
+    """The newest n lines written in the last `hours`, oldest first; [] if there is no diary yet."""
+    now = time.time() if now is None else now
+    out = [{"time": hm, "text": text} for _, hm, text in _recent(path, now, hours)]
     return out[-max(0, int(n)):] if n else []
+
+
+PUBLIC = 2                      # the radio shows this many
+
+
+def for_radio(path=None, n: int = PUBLIC, now: float | None = None, hours: float = HOURS) -> dict:
+    """What the Mac sends the Pi for the public radio's footer: {"made", "lines": [{"t", "time",
+    "text"}]}, the newest n lines of the last `hours`, oldest first. The steward's own words only."""
+    now = time.time() if now is None else now
+    lines = [{"t": t, "time": hm, "text": text} for t, hm, text in _recent(path, now, hours)]
+    return {"made": now, "lines": lines[-max(0, int(n)):] if n else []}

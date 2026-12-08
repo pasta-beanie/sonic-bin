@@ -210,6 +210,19 @@ class TestServer(Base):
             self.assertNotIn(b"private thought", out)
             self.assertNotIn(b"198.51.100", out)
 
+    def test_stats_carry_tonights_diary_and_nothing_older(self):
+        import time as _t
+        now = _t.time()
+        (self.root / R.DIARY_FILE).write_text(json.dumps({"made": now, "lines": [
+            {"t": now - 20 * 3600, "time": "01:00", "text": "an old night."},
+            {"t": now - 600, "time": "21:04", "text": "kept a2 in the pad: it helped."},
+            {"t": now - 60, "time": "21:13", "text": "x" * 500}]}))
+        _, body, _ = self.req("/stats.json")
+        lines = json.loads(body)["diary"]
+        self.assertEqual([l["time"] for l in lines], ["21:04", "21:13"])
+        self.assertEqual(len(lines[1]["text"]), 200)
+        self.assertEqual(set(lines[0]), {"time", "text"})
+
     def test_the_page_hears_its_vote_go_from_sent_to_counted(self):
         _, body, _ = self.req("/verdict", {"four": FID, "role": "drone", "id": "a00001", "kind": "vote", "v": 1})
         mid = json.loads(body)["mid"]
@@ -299,6 +312,15 @@ class TestFamily(Base):
             srv.server_close()
         self.assertEqual(items[0]["parts"]["drone"]["family"], fam)
         self.assertNotIn("family", items[1]["parts"]["drone"])
+
+
+class TestDiary(Base):
+    def test_none_sent_or_a_broken_file_is_no_footer(self):
+        self.assertEqual(R.diary_lines(self.root), [])
+        (self.root / R.DIARY_FILE).write_text("{not json")
+        self.assertEqual(R.diary_lines(self.root), [])
+        (self.root / R.DIARY_FILE).write_text(json.dumps({"lines": [{"t": "soon", "time": "<b>", "text": 3}]}))
+        self.assertEqual(R.diary_lines(self.root), [])
 
 
 class TestAnswers(unittest.TestCase):

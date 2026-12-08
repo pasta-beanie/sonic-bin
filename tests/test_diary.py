@@ -101,6 +101,16 @@ class TestDiary(unittest.TestCase):
         self.assertEqual(got[0]["text"], "line 2.")
         self.assertEqual(D.tonight(self.tmp / "none.txt"), [])
 
+    def test_for_the_radio_the_newest_two_with_their_times(self):
+        self.path.parent.mkdir(parents=True)
+        self.path.write_text("2026-12-06 21:00 an old night.\n"
+                             + "".join(f"2026-12-07 20:{m:02d} line {m}.\n" for m in range(5)))
+        d = D.for_radio(self.path, now=NOON)
+        self.assertEqual([(l["time"], l["text"]) for l in d["lines"]], [("20:03", "line 3."), ("20:04", "line 4.")])
+        self.assertEqual(set(d["lines"][0]), {"t", "time", "text"})
+        self.assertEqual(d["made"], NOON)
+        self.assertEqual(D.for_radio(self.tmp / "none.txt", now=NOON)["lines"], [])
+
     def test_the_habitat_page_shows_it(self):
         from sonic_bin.web import bridge as B
         self.path.parent.mkdir(parents=True)

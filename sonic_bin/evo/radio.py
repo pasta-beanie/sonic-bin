@@ -31,7 +31,8 @@ The server answers:
                               line from the genes, evo/liner.py) and the visitors' tallies
   GET  /fours/<id>.mp3        one four
   GET  /stats.json            the nursery (running or not, living, births), every verdict counted and
-                              crowd vs curator as two numbers (tools/crowd.public)
+                              crowd vs curator as two numbers (tools/crowd.public) and the
+                              steward's diary's newest lines of tonight (diary_lines)
   GET  /verdicts.json?mids=   how far each of this visitor's verdicts got: sent or counted
   POST /verdict               {"four", "role", "id", "kind": "vote" | "note", "v": 1 | -1, "text"}
 """
@@ -337,6 +338,28 @@ def nursery_numbers(root: Path) -> dict:
     return {"living": len(st.get("living", [])), "births": st.get("births", st.get("counter", 0))}
 
 
+DIARY_FILE = "steward-diary.json"   # put in the population by the Mac's Pi sync (tools/pi_sync.tell_diary)
+DIARY_HOURS = 12.0                  # "tonight": older lines are not shown
+DIARY_LINES = 2
+
+
+def diary_lines(root: Path, now: float | None = None) -> list:
+    """The steward's diary for the page's footer: the newest DIARY_LINES lines of the last DIARY_HOURS,
+    [{"time": "21:14", "text": "..."}], oldest first; [] when the steward hasn't acted tonight (or the
+    Mac never sent any). Only the steward's own sentences: plain text, cut to 200 characters."""
+    now = time.time() if now is None else now
+    try:
+        lines = json.loads((Path(root) / DIARY_FILE).read_text()).get("lines", [])
+        out = []
+        for ln in lines:
+            t, hm, text = float(ln["t"]), str(ln["time"]), str(ln["text"]).strip()
+            if text and now - DIARY_HOURS * 3600 <= t <= now + 300 and re.fullmatch(r"\d\d:\d\d", hm):
+                out.append({"time": hm, "text": text[:200]})
+        return out[-DIARY_LINES:]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return []
+
+
 def crowd_line(root: Path) -> dict | None:
     """Crowd vs curator, the public half (tools/crowd.public): {"agreed", "of"} over the last organisms
     Ben and the listeners both decided on. Totals only. None if it can't be read: the page leaves it out."""
@@ -427,7 +450,7 @@ class Handler(PageHandler):
         from .pi_pages import nursery_state
         return {"nursery": nursery_state(), **nursery_numbers(self.root),
                 "verdicts": self.ledger.totals(), "on_air": len(read_list(self.page)),
-                "crowd": crowd_line(self.root)}
+                "crowd": crowd_line(self.root), "diary": diary_lines(self.root)}
 
     def do_POST(self):
         if self.path.split("?", 1)[0] != "/verdict":

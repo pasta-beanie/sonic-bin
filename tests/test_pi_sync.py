@@ -162,6 +162,39 @@ class TestPiSync(unittest.TestCase):
         self.assertEqual(list(self.pi.glob(".mac-playing-*")), [])          # never half a file
         self.assertNotIn(PS.MAC_PLAYING, PS.COPY_ALL)                          # it never comes back to the Mac
 
+    def test_the_stewards_diary_reaches_the_pi_when_it_changes(self):
+        diary = self.tmp / "diary.txt"
+        now = time.strftime("%Y-%m-%d %H:%M")
+        diary.write_text(f"{now} the mix went still, so I'm trying another texture (a2 in for a1).\n")
+        with mock.patch.object(PS.Syncer, "_push", lambda self: None), \
+                mock.patch.object(PS, "pull", lambda: "pulled"):
+            s = PS.Syncer()
+            s.diary_path = diary
+            s.once()
+            d = json.loads((self.pi / PS.STEWARD_DIARY).read_text())
+            self.assertEqual([l["text"] for l in d["lines"]],
+                             ["the mix went still, so I'm trying another texture (a2 in for a1)."])
+            told = []
+            with mock.patch.object(PS, "tell_diary", lambda path=None: told.append(1) or {"lines": []}):
+                s.once()                                                   # nothing new: nothing sent
+            self.assertEqual(told, [])
+        self.assertEqual(list(self.pi.glob(".steward-diary*")), [])          # never half a file
+        self.assertNotIn(PS.STEWARD_DIARY, PS.COPY_ALL)                       # it never comes back to the Mac
+
+    def test_no_diary_sends_nothing_and_an_unreachable_pi_is_shrugged_off(self):
+        with mock.patch.object(PS.Syncer, "_push", lambda self: None), \
+                mock.patch.object(PS, "pull", lambda: "pulled"):
+            s = PS.Syncer()
+            s.diary_path = self.tmp / "none.txt"
+            s.once()
+            self.assertFalse((self.pi / PS.STEWARD_DIARY).exists())
+            diary = self.tmp / "diary.txt"
+            diary.write_text(time.strftime("%Y-%m-%d %H:%M") + " kept a2 in the pad: it helped.\n")
+            s.diary_path = diary
+            self.down.touch()
+            s.once()                                                       # logs a warning, no raise
+        self.assertFalse((self.pi / PS.STEWARD_DIARY).exists())
+
     def test_an_unreachable_pi_never_stops_the_set(self):
         self.down.touch()
         with self.assertRaises(PS.Failed):
