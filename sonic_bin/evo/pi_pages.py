@@ -33,7 +33,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from ..config import ROOT, load
+from ..config import ROOT, population_root, section
 from .overnight import LOG, THERMAL
 from .tree import nursery_node, nursery_tree
 from ..dreaming import desk
@@ -245,13 +245,12 @@ def _log(text: str) -> None:
 
 
 def main() -> int:
-    cfg = load()
     host = lan_address()
     if host.startswith("127.") or host == "0.0.0.0":
         print("no home network address yet: trying again later")
         return 1
-    port = int(cfg.get("clips", {}).get("port", 8770))
-    root = ROOT / cfg["nursery"]["root"]
+    port = int(section("clips")["port"])
+    root = population_root()
     from ..dreaming.desk import page_path
     dreams = ROOT / page_path()
     srv = serve(dreams, host, port, root=root)

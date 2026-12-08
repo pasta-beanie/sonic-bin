@@ -21,6 +21,8 @@ import logging
 
 import numpy as np
 
+from ..config import filled
+
 from .steward import WINDOW_S, Steward
 
 log = logging.getLogger("sonic-bin")
@@ -35,7 +37,7 @@ ROLES = ("drone", "pad", "texture", "accents")
 
 def mode_of(cfg: dict | None) -> str:
     """[steward] mode, "off" for anything it does not know."""
-    m = str((cfg or {}).get("mode", "off")).strip().lower()
+    m = str(filled("steward", cfg)["mode"]).strip().lower()
     return m if m in MODES else "off"
 
 
@@ -151,4 +153,4 @@ def for_session(cfg: dict, console, ring, sr: int, evolution, diary_path=None,
 
     log.info("steward: %s (config.toml [steward] mode)", mode)
     return LiveSteward(console, ring, sr, candidates, mode=mode, diary=Diary(diary_path) if mode == "act" else None,
-                       seed=int(cfg.get("seed", 1)), sounding=sounding)
+                       seed=int(filled("steward", cfg)["seed"]), sounding=sounding)

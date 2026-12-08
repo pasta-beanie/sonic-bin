@@ -96,17 +96,17 @@ def meter(x: float, width=10) -> str:
 
 class Session:
     def __init__(self, cfg: dict, piece: str = "nodes", seed: int | None = None):
-        self.cfg = cfg
+        self.cfg = cfg = config_mod.complete(cfg)
         a = cfg["audio"]
         self.sr = a["samplerate"]
         self.engine = Engine(sr=self.sr, max_block=max(4096, a["blocksize"] * 2), safety=cfg["safety"])
-        silent = str(a.get("device", "")).strip().lower() == "none"
+        silent = str(a["device"]).strip().lower() == "none"
         self.stream = NullStream(self.engine, a) if silent else AudioStream(self.engine, a)
         self.pump = None
         self.reloader = Reloader(self.sr, cfg["safety"])
         self.engine.cyber_enabled = False       # the four nodes have no regulators of their own
-        dp = cfg.get("depth", {})
-        if dp.get("enabled", True):              # the room and the echo (each style sets its own space)
+        dp = cfg["depth"]
+        if dp["enabled"]:              # the room and the echo (each style sets its own space)
             from .engine.depth import Depth
             self.engine.set_depth(Depth(self.sr, self.engine.max_block, dp, seed=int(time.time()),
                                         events=self.engine.events))
@@ -116,9 +116,8 @@ class Session:
         self.steward = None            # holds the four, auditions when the mix stays unhealthy (nodes/steward_live.py)
         from .nodes.console import Console
         self.console = Console(lambda: self.engine.piece)   # the main thread's one hand on the group
-        from .nodes.combos import VOTES
         from .nodes.reactions import Reactions
-        self.reactions = Reactions(self.console, combo_votes=int(cfg.get("nodes", {}).get("combo_votes", VOTES)),
+        self.reactions = Reactions(self.console, combo_votes=int(cfg["nodes"]["combo_votes"]),
                                    mute=lambda name, on: self.engine.commands.push("mute", name, on))
         self.piece_name = piece
         self.seed = seed
@@ -163,21 +162,21 @@ class Session:
         if dev_sr and int(dev_sr) != self.sr:
             log.warning("output device runs at %g Hz; the system resamples sonic-bin's %d Hz output", dev_sr, self.sr)
         self.engine.commands.push("play", self.inst)
-        if self.piece_name == "nodes" and self.cfg.get("nodes", {}).get("evolve", True):
+        if self.piece_name == "nodes" and self.cfg["nodes"]["evolve"]:
             from .nodes.evolution import NodesEvolution
             style = getattr(getattr(self.inst, "module", None), "STYLE", "ambient")
-            nc = self.cfg.get("nodes", {})               # its own population; [nodes] breeder = "pi": bred there
-            self.nodes_evo = NodesEvolution(self.console, self.cfg.get("evolution", {}), style=style,
-                                            breeder=nc.get("breeder", "local"), pull_min=nc.get("pull_min", 10.0))
+            nc = self.cfg["nodes"]                       # its own population; [nodes] breeder = "pi": bred there
+            self.nodes_evo = NodesEvolution(self.console, self.cfg["evolution"], style=style,
+                                            breeder=nc["breeder"], pull_min=nc["pull_min"])
             self.nodes_evo.start()
         if self.piece_name == "nodes":                      # the habitat's verdicts reach the breeder
             from .evo.verdicts import Verdicts, for_habitat
             ev = self.nodes_evo
             self.verdicts = (Verdicts(ev.root, ev.box, ev.main_root) if ev is not None
-                             else for_habitat(self.cfg.get("nodes", {})))
+                             else for_habitat(self.cfg["nodes"]))
             self.reactions.verdicts, self.reactions.evolution = self.verdicts, ev
             from .nodes.steward_live import for_session       # [steward] mode: off, shadow or act
-            self.steward = for_session(self.cfg.get("steward", {}), self.console,
+            self.steward = for_session(self.cfg["steward"], self.console,
                                        getattr(self.ears, "ring", None), self.sr, ev,
                                        sounding=lambda: bool(self.engine.playing))
 
@@ -185,7 +184,7 @@ class Session:
         from .osc.sender import EventPump, OscOut
         oc = self.cfg["osc"]
         osc = None
-        if oc.get("enabled", True):
+        if oc["enabled"]:
             try:
                 osc = OscOut(oc)
             except Exception as ex:
@@ -217,20 +216,20 @@ class Session:
     def _start_td(self):
         """Phase 7: /td/... from TouchDesigner on port 7001 -> coupling wires -> target shifts."""
         self.coupling = None
-        td = self.cfg.get("td", {})
-        if not td.get("enabled", True):
+        td = self.cfg["td"]
+        if not td["enabled"]:
             return
         from .cyber.coupling import DEFAULT_WIRES, Coupling, parse_wires
         from .cyber.osc_in import OscIn
         from .cyber.sensors import SensorBus
         self.td_bus = SensorBus()
-        self.osc_in = OscIn(self.td_bus, int(td.get("port", 7001)))
+        self.osc_in = OscIn(self.td_bus, int(td["port"]))
         if not self.osc_in.start():
             self.osc_in = None
             return
-        self._td_wires_default = list(td.get("wires") or DEFAULT_WIRES)
-        self.coupling = Coupling(self.td_bus, parse_wires(self._td_wires_default), float(td.get("coupling", 0.5)),
-                                 bool(td.get("loop_on", True)), notify=self._td_notify)
+        self._td_wires_default = list(td["wires"] or DEFAULT_WIRES)
+        self.coupling = Coupling(self.td_bus, parse_wires(self._td_wires_default), float(td["coupling"]),
+                                 bool(td["loop_on"]), notify=self._td_notify)
         self._td_t = 0.0
         self._td_announce = 0.0
 
@@ -309,14 +308,14 @@ class Session:
     def start_web(self):
         """The habitat page, served from this process."""
         from .web.bridge import WebBridge
-        self.gui = WebBridge(self.cfg.get("web", {}))
+        self.gui = WebBridge(self.cfg["web"])
         self.gui.verdicts = self.verdicts
         self.gui.reactions = self.reactions             # votes, notes and kick-outs (nodes/reactions.py)
         self.reactions.later = self.gui.put             # a kick-out reaches the group on the main thread
         self.gui.start()
         self.pump.listeners.append(self.gui.on_event)
         print(f"habitat: {self.gui.url}")
-        if self.cfg.get("web", {}).get("open_browser", True):
+        if self.cfg["web"]["open_browser"]:
             import webbrowser
             webbrowser.open(self.gui.url)
 
@@ -419,7 +418,7 @@ class Session:
             sd._initialize()          # refresh the device list (unplug / replug)
         except Exception:
             pass
-        for device in (self.cfg["audio"].get("device", ""), ""):
+        for device in (self.cfg["audio"]["device"], ""):
             try:
                 st.cfg = dict(self.cfg["audio"], device=device)
                 st.start()
@@ -528,8 +527,6 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--rate", type=float, help="how fast organisms are replaced, 0-1 (default: config.toml [nodes] "
                          "evolution_rate; the page's slider moves it); 1 = ~4 min each")
     args = ap.parse_args(argv)
-    if args.rate is not None:
-        os.environ["SONICBIN_NODES_RATE"] = str(min(1.0, max(0.0, args.rate)))   # read by pieces/nodes.py
 
     sys.setswitchinterval(0.001)     # let the audio thread get the interpreter quickly
     gc_pauses = []
@@ -543,14 +540,21 @@ def run(argv: list[str]) -> int:
                 gc_pauses.append((time.perf_counter(), info["generation"], time.perf_counter() - _gc_t["s"],
                                   info.get("collected", 0)))
         gc.callbacks.append(_gc_cb)
-    cfg = config_mod.load()
+    try:
+        cfg = config_mod.load()
+    except config_mod.SettingsError as ex:           # a misspelt setting: one plain line, no start
+        print(f"sonic-bin can't start: {ex}")
+        return 1
     if args.device is not None:
         cfg["audio"]["device"] = args.device
     if args.coupling is not None:
-        cfg.setdefault("td", {})["coupling"] = max(0.0, min(1.0, args.coupling))
+        cfg["td"]["coupling"] = max(0.0, min(1.0, args.coupling))
         cfg["td"]["loop_on"] = True
     if args.osc_verbose:
         cfg["osc"]["verbose"] = True
+    if args.rate is not None:
+        cfg["nodes"]["evolution_rate"] = min(1.0, max(0.0, args.rate))
+    config_mod.use(cfg)                              # this run's settings, for the group and every page
     setup_logging()
     from . import checks
     print("sonic-bin — startup checks")

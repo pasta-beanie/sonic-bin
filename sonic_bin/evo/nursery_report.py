@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-from ..config import ROOT, load
+from ..config import ROOT, load, population_root, section
 from .population import Population, history
 
 DAY_S = 24 * 3600
@@ -52,21 +52,15 @@ def _log_day(log: Path, since: float) -> dict:
     return {"peak": max(temps) if temps else None, "pauses": pauses, "stops": stops}
 
 
-def _clips(conf: dict) -> tuple:
-    C = conf.get("clips", {})
-    page, ratings = ROOT / C.get("page", "renders/clips-ambient"), ROOT / C.get("ratings", "renders/clips-ambient-ratings")
-    try:
-        ids = [c["id"] for c in json.loads((page / "clips.json").read_text())]
-    except (OSError, ValueError, KeyError, TypeError):
-        ids = []
-    waiting = sum(1 for g in ids if not (ratings / f"{g}.json").exists())
-    host = str(conf.get("nursery", {}).get("host", "raspberrypi.local")).split("@")[-1]
-    return waiting, f"http://{host}:{int(C.get('port', 8770))}/"
+def _desk(conf: dict) -> str:
+    """The Pi pages' address on the home network (the dream desk)."""
+    host = str(section("nursery", conf)["host"]).split("@")[-1]
+    return f"http://{host}:{int(section('clips', conf)['port'])}/"
 
 
 def report(root: Path | None = None, log: Path | None = None, now: float | None = None) -> str:
     conf = load()
-    root = root or ROOT / conf.get("nursery", {}).get("root", "evo/styles/ambient")
+    root = root or population_root(conf)
     log = log or ROOT / "logs" / "overnight.log"
     now = time.time() if now is None else now
     since = now - DAY_S
@@ -82,7 +76,6 @@ def report(root: Path | None = None, log: Path | None = None, now: float | None 
     d = diversity(pop)
     taste = pop.state.get("taste") or {}
     acc = taste.get("loo_accuracy")
-    waiting, link = _clips(conf)
     day = _log_day(log, since)
     heat = (f"peak {day['peak']:.0f} °C" if day["peak"] is not None else "no temperature logged") + \
            (f", {day['pauses']} heat pause{'s' if day['pauses'] != 1 else ''}" if day["pauses"] else ", no pauses")
@@ -92,7 +85,7 @@ def report(root: Path | None = None, log: Path | None = None, now: float | None 
         f"niches {len(d['niches'])} of {len(Population.NICHES)} · sound distance {d['distance']:.2f}",
         f"taste: {len(voted)} voted on ({yours} by you)"
         + (f" · model right {acc:.0%}" if acc is not None else "") + f" · {taste.get('votes', 0)} in all",
-        f"clips waiting: {waiting} · {link}",
+        f"dream desk: {_desk(conf)}",
         heat,
     ]
     if taste.get("summary"):
@@ -112,7 +105,7 @@ def main(argv=None) -> int:
     with open(DIGEST, "a") as f:
         f.write(f"--- {time.strftime('%Y-%m-%d %H:%M')}\n{text}\n")
     from .overnight import notify
-    notify(str(load().get("nursery", {}).get("ntfy_topic", "")), text)
+    notify(str(section("nursery", load())["ntfy_topic"]), text)
     print(text)
     return 0
 

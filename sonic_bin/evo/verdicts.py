@@ -157,9 +157,7 @@ def for_habitat(nodes_cfg: dict | None = None, root=None) -> Verdicts:
     """Verdicts with no breeder running here (breeding off): the Pi's population's go to the
     outbox (pushed at the next sync), a local one's to its inbox (taken at the breeder's next start).
     nodes_cfg: config.toml [nodes] (None: read it), whose breeder says which."""
-    if nodes_cfg is None:
-        from ..config import load
-        nodes_cfg = load().get("nodes", {})
+    from ..config import filled, pi_breeds
+    pi = pi_breeds() if nodes_cfg is None else filled("nodes", nodes_cfg)["breeder"] == "pi"
     root = Path(root or home())
-    pi = nodes_cfg.get("breeder", "local") == "pi"
     return Verdicts(root, OutboxBox(root) if pi else InboxBox(root))

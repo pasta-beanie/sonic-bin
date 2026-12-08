@@ -246,13 +246,13 @@ def seed(main=EVO, seconds: float | None = None, out=print) -> Path:
     """Seed the population (evo/styles/ambient) from the founders and pre-listen each one:
     `python -m sonic_bin.nodes.evolution seed`. Run once where the population is bred (the Pi), with
     no breeder running; already seeded and listened: nothing to do."""
-    from ..config import load
+    from ..config import section
     from ..evo.breeder import seed_population
     root = style_root(POPULATION, main)
-    cfg = load().get("evolution", {})
-    pop = Population(root, int(cfg.get("population", 16)))
+    cfg = section("evolution")
+    pop = Population(root, int(cfg["population"]))
     seed_population(pop, root / "founders", lambda m: out(" ".join(str(x) for x in m)),
-                    float(seconds or cfg.get("prelisten_s", 70.0)))
+                    float(seconds or cfg["prelisten_s"]))
     pop.save()
     out(f"{root}: {len(pop.state['living'])} living, each listened to")
     return root

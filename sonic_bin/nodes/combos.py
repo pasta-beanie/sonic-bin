@@ -24,10 +24,11 @@ import time
 import tomllib
 from pathlib import Path
 
+from ..config import DEFAULTS as _SETTINGS
 from .group import EVO, ROLES
 
 COMBOS = EVO / "combos"
-VOTES = 2                   # a save is worth this many votes for each of the four (open (taste), IDEAS 45)
+VOTES = _SETTINGS["nodes"]["combo_votes"]   # 2:                  # a save is worth this many votes for each of the four (open (taste), IDEAS 45)
 
 
 def save(snap, root: Path | None = None, now: float | None = None) -> Path:

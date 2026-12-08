@@ -16,27 +16,11 @@ import math
 
 import numpy as np
 
+from ..config import DEFAULTS as _SETTINGS
 from ..dsp.fx import FeedbackDelay
 from ..dsp.reverb import FDNReverb
 
-DEFAULTS = {
-    "enabled": True,
-    "events_db": 0.0,           # the dry sound, as it is
-    "delay_send": {"events": 0.18},    # how much of the sound goes to the delay (0-1) ...
-    "reverb_send": {"events": 0.22},   # ... and to the reverb. A piece that names its parts (DEPTH_PARTS:
-                                       # layer -> part) sends each part its own amount ({"drone": 0.05, ...});
-                                       # "events" is everything else
-    "delay_beats": 0.75,        # delay time in beats of the playing piece (0.75 = a dotted eighth),
-                                #   or (left, right) beats: an asymmetric echo
-    "delay_pingpong": True,     # the echoes cross sides on each repeat
-    "delay_to_reverb": 0.0,     # > 0: the echoes also go on into the reverb (echo then room, in series)
-    "reverb_hpf_hz": 0.0,       # > 0: the reverb's and the echo's inputs are high-passed here (no mud in the
-                                # tail; and the low end stays the dry, mono one: Ears s4, 5 Dec)
-    "delay_feedback": 0.4,
-    "reverb_seconds": 3.0,      # decay time (T60)
-    "delay_db": 0.0,            # return levels
-    "reverb_db": 0.0,
-}
+DEFAULTS = _SETTINGS["depth"]      # the room and the echo: Settings holds them ([depth])
 
 
 MONO_BELOW_HZ = 150.0       # with reverb_hpf_hz set: the wet return is mono below this
@@ -72,7 +56,7 @@ class Depth:
         self.hpf = None                           # the reverb input's high-pass (reverb_hpf_hz), and its state
         self.dhpf = None                          # ... and the echo input's
         self.mono_lo = None                       # with them: the wet return folded to mono below MONO_BELOW_HZ
-        self._hpf_set(float(c.get("reverb_hpf_hz", 0.0)))
+        self._hpf_set(float(c["reverb_hpf_hz"]))
 
     def _hpf_set(self, hz: float) -> None:
         from scipy import signal
@@ -103,7 +87,7 @@ class Depth:
         self.delay.set(feedback=float(self.cfg["delay_feedback"]))
         self.delay.pingpong = bool(self.cfg["delay_pingpong"])
         self.reverb.set(float(self.cfg["reverb_seconds"]))
-        self._hpf_set(float(self.cfg.get("reverb_hpf_hz", 0.0)))
+        self._hpf_set(float(self.cfg["reverb_hpf_hz"]))
 
     def on_step(self, s: int, step_in_bar: int, transport) -> None:
         """The delay follows the piece's tempo, bar by bar (audio thread, from the engine's grid)."""
@@ -163,7 +147,7 @@ class Depth:
         dw[:] = ds
         self.delay.process(dw)                     # adds the echoes to its input in place
         dw -= ds                                   # ... so this leaves the echoes alone
-        dtr = self.cfg.get("delay_to_reverb", 0.0)
+        dtr = self.cfg["delay_to_reverb"]
         if dtr:
             rs += dtr * dw                         # echo, then the room (in series)
         if self.hpf is not None:

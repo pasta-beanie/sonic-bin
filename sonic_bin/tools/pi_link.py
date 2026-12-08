@@ -26,7 +26,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..config import ROOT, load
+from ..config import population_root, section
 
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
 TIMEOUT_S = 300
@@ -125,8 +125,8 @@ class PiLink:
 
 def link() -> PiLink:
     """The Pi of config.toml [nursery]."""
-    N = load()["nursery"]
-    return PiLink(N["host"], N["path"].rstrip("/"), N["root"].strip("/"), ROOT / N["root"])
+    N = section("nursery")
+    return PiLink(N["host"], N["path"].rstrip("/"), N["root"].strip("/"), population_root())
 
 
 if __name__ == "__main__":

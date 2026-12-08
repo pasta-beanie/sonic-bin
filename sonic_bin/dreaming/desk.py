@@ -198,8 +198,8 @@ def _root() -> Path:
 
 def page_path() -> str:
     """Where the Pi's dream page keeps its dreams and decided.json, from its repo ([dreams] page)."""
-    from ..config import load
-    return load().get("dreams", {}).get("page", "renders/dreams-page")
+    from ..config import section
+    return section("dreams")["page"]
 
 
 def send_dreams(folders: list, stamp: str | None = None) -> str:

@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..config import ROOT, load
+from ..config import ROOT, population_root, section
 from ..evo import ecology
 from ..evo.breeder import DEFAULTS, _protected, accept_child, atlas_of, evaluate_staged, make_next
 from ..evo.overnight import diversity
@@ -88,7 +88,7 @@ def summarise(root: Path, before: list[dict], new_ids: list[str]) -> dict:
 def run_arm(src: Path, dest: Path, settings: dict, seed: int, n: int, workers: int, pool, say=print) -> dict:
     copy_population(src, dest)
     before = ecology.births(dest)
-    c = {**DEFAULTS, **load().get("evolution", {}), **settings, "seed": seed}
+    c = {**section("evolution"), **settings, "seed": seed}
     pop = Population(dest, c["population"])
     rng = np.random.default_rng([seed, pop.state["counter"]])
     atlas = atlas_of(pop) if int(c.get("curious_every") or 0) > 0 else None
@@ -97,7 +97,7 @@ def run_arm(src: Path, dest: Path, settings: dict, seed: int, n: int, workers: i
         made = [m for m in (make_next(pop, rng, c, atlas) for _ in range(min(workers, n - len(new_ids)))) if m]
         if not made:
             break
-        Fs = pool.map(evaluate_staged, [m[0] for m in made], [c.get("quick_s", 8.0)] * len(made),
+        Fs = pool.map(evaluate_staged, [m[0] for m in made], [c["quick_s"]] * len(made),
                       [c["prelisten_s"]] * len(made), [c["min_fitness"]] * len(made))
         for (child, parents, notes), F in zip(made, Fs):
             gid, fit, _, _, status = accept_child(pop, child, parents, notes, F, c, _protected(pop))
@@ -137,7 +137,7 @@ def main(argv=None) -> int:
     ap.add_argument("--arm", action="append", required=True)
     ap.add_argument("--workers", type=int, default=3)
     a = ap.parse_args(argv)
-    src = Path(a.root) if a.root else ROOT / load().get("nursery", {}).get("root", "evo/styles/ambient")
+    src = Path(a.root) if a.root else population_root()
     out = Path(a.out)
     if out.resolve() == src.resolve() or src.resolve() in out.resolve().parents:
         raise SystemExit("--out must be outside the population it copies")

@@ -51,14 +51,16 @@ log = logging.getLogger("sonic-bin")
 class OscOut:
     def __init__(self, cfg: dict):
         from pythonosc.udp_client import SimpleUDPClient
+        from ..config import filled
+        cfg = filled("osc", cfg)
         self.host, self.port = cfg["host"], int(cfg["port"])
         self.client = SimpleUDPClient(self.host, self.port)
-        self.mirror = bool(cfg.get("chop_mirror", True))
-        self.mirror_port = int(cfg.get("chop_port", self.port + 2))
+        self.mirror = bool(cfg["chop_mirror"])
+        self.mirror_port = int(cfg["chop_port"])
         self.client2 = (SimpleUDPClient(self.host, self.mirror_port)
                         if self.mirror and self.mirror_port != self.port else self.client)
-        self.pulse_s = float(cfg.get("pulse_ms", 20.0)) / 1000.0
-        self.verbose = bool(cfg.get("verbose", False))      # False: only the /sb/ contract goes out
+        self.pulse_s = float(cfg["pulse_ms"]) / 1000.0
+        self.verbose = bool(cfg["verbose"])      # False: only the /sb/ contract goes out
         self.mirror = self.mirror and self.verbose
         self.sent = 0
         self.errors = 0
@@ -83,11 +85,12 @@ class EventPump(threading.Thread):
         super().__init__(name="event-pump", daemon=True)
         self.engine = engine
         self.stream = stream
-        self.cfg = osc_cfg
+        from ..config import filled
+        self.cfg = osc_cfg = filled("osc", osc_cfg)
         self.osc = osc
-        self.offset = float(osc_cfg.get("visual_offset_ms", 0.0)) / 1000.0
-        self.level_period = 1.0 / float(osc_cfg.get("level_rate_hz", 60.0))
-        self.resend_period = float(osc_cfg.get("state_resend_s", 2.0))
+        self.offset = float(osc_cfg["visual_offset_ms"]) / 1000.0
+        self.level_period = 1.0 / float(osc_cfg["level_rate_hz"])
+        self.resend_period = float(osc_cfg["state_resend_s"])
         self.listeners: list = []          # callables (address, args) for in-process consumers
         self._heap: list = []
         self._seq = itertools.count()

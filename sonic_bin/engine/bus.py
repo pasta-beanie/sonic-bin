@@ -26,6 +26,8 @@ def db_to_lin(db: float) -> float:
 
 class Bus:
     def __init__(self, sr: int, max_block: int, safety: dict):
+        from ..config import filled
+        safety = filled("safety", safety)
         self.sr = sr
         self.ceiling = db_to_lin(safety["limiter_ceiling_db"])
         self.runaway = float(safety["runaway_peak"])
@@ -35,7 +37,7 @@ class Bus:
         self.startup_rate = 1.0 / max(1.0, safety["startup_fade_ms"] * sr / 1000.0)
         self.panic_rate = 1.0 / max(1.0, safety["panic_fade_ms"] * sr / 1000.0)
         # a full-scale volume change takes this long (a short linear ramp: no click)
-        self.volume_rate = 1.0 / max(1.0, float(safety.get("volume_ramp_ms", 50.0)) * sr / 1000.0)
+        self.volume_rate = 1.0 / max(1.0, float(safety["volume_ramp_ms"]) * sr / 1000.0)
 
         # DC blocker: y[n] = x[n] - x[n-1] + R y[n-1], ~5 Hz
         R = 1.0 - 2.0 * math.pi * 5.0 / sr

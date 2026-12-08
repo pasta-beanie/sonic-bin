@@ -21,10 +21,10 @@ from .scheduler import CommandQueue, EventLog
 class Engine:
     def __init__(self, sr: int = 48000, max_block: int = 4096, safety: dict | None = None,
                  event_log_max: int | None = 200_000):
-        from ..config import defaults
+        from ..config import filled
         self.sr = sr
         self.max_block = max_block
-        self.safety = safety or defaults()["safety"]
+        self.safety = filled("safety", safety)
         self.bus = Bus(sr, max_block, self.safety)
         self.commands = CommandQueue()
         self.events = EventLog(event_log_max)
@@ -502,7 +502,8 @@ class AudioStream:
 
     def __init__(self, engine: Engine, audio_cfg: dict):
         self.engine = engine
-        self.cfg = audio_cfg
+        from ..config import filled
+        self.cfg = filled("audio", audio_cfg)
         self.stream = None
         self.xruns = 0
         self.callback_error: str | None = None
@@ -553,8 +554,8 @@ class AudioStream:
     def start(self):
         import sounddevice as sd
         c = self.cfg
-        dev = self.find_device(c.get("device", ""))
-        lat = c.get("latency", "low")
+        dev = self.find_device(c["device"])
+        lat = c["latency"]
         self.stream = sd.OutputStream(samplerate=c["samplerate"], blocksize=c["blocksize"], device=dev,
                                       channels=2, dtype="float32", latency=lat, callback=self._callback)
         self.stream.start()

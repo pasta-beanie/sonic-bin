@@ -41,7 +41,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..config import ROOT, load
+from ..config import ROOT, load, pi_breeds, population_root, section
 from .population import Population
 
 CHECK_S = 600.0
@@ -81,15 +81,15 @@ def free_gb(path) -> float:
 def second_writer(root, conf: dict) -> str | None:
     """Block 6: while the Pi breeds the nursery's population ([nodes] breeder = "pi"), no other
     machine may breed it, or two breeders would write two different populations."""
-    N = conf.get("nursery", {})
-    if conf.get("nodes", {}).get("breeder", "local") != "pi":
+    N = section("nursery", conf)
+    if not pi_breeds(conf):
         return None
-    if Path(root).expanduser().resolve() != (ROOT / N.get("root", "evo/styles/ambient")).resolve():
+    if Path(root).expanduser().resolve() != population_root(conf).resolve():
         return None
-    pi = str(N.get("host", "")).split("@")[-1].split(".")[0]
+    pi = str(N["host"]).split("@")[-1].split(".")[0]
     if socket.gethostname().split(".")[0] == pi:
         return None                                   # the Pi itself: the nursery
-    return (f"the Pi breeds {N.get('root')} (config.toml [nodes] breeder = \"pi\"): a second breeder here "
+    return (f"the Pi breeds {N['root']} (config.toml [nodes] breeder = \"pi\"): a second breeder here "
             f"would write a second population. Breed it on the Pi, or set breeder = \"local\".")
 
 
@@ -183,15 +183,14 @@ def main(argv=None):
     ap.add_argument("--check-min", type=float, default=CHECK_S / 60, help="minutes between diversity checks")
     args = ap.parse_args(argv)
     conf = load()
-    N, forever = conf.get("nursery", {}), args.forever
-    workers = args.workers if args.workers is not None else int(N.get("workers", 2)) if forever else 6
-    duty = args.duty if args.duty is not None else float(N.get("duty", 0.5)) if forever else 1.0
-    root = (Path(args.root).expanduser() if args.root else
-            ROOT / Path(N.get("root", "evo/styles/ambient")).expanduser())
-    min_free = float(N.get("min_free_gb", 4.0)) if forever else MIN_FREE_GB
-    cp_s = float(N.get("checkpoint_h", 24.0)) * 3600 if forever else CHECKPOINT_S
-    topic = str(N.get("ntfy_topic", "")) if args.notify else ""
-    thermo = Thermostat(float(N.get("pause_c", 80.0)), float(N.get("resume_c", 70.0)))
+    N, forever = section("nursery", conf), args.forever
+    workers = args.workers if args.workers is not None else int(N["workers"]) if forever else 6
+    duty = args.duty if args.duty is not None else float(N["duty"]) if forever else 1.0
+    root = Path(args.root).expanduser() if args.root else population_root(conf)
+    min_free = float(N["min_free_gb"]) if forever else MIN_FREE_GB
+    cp_s = float(N["checkpoint_h"]) * 3600 if forever else CHECKPOINT_S
+    topic = str(N["ntfy_topic"]) if args.notify else ""
+    thermo = Thermostat(float(N["pause_c"]), float(N["resume_c"]))
     check_s = args.check_min * 60
     if forever:                                       # systemd's stop: end cleanly, not a crash
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
@@ -209,13 +208,13 @@ def main(argv=None):
             return 0
         print(msg[0].upper() + msg[1:] + ".")
         return 1
-    cfg = {**conf.get("evolution", {}), "workers": workers, "duty": duty, "mode": "normal"}
+    cfg = {**section("evolution", conf), "workers": workers, "duty": duty, "mode": "normal"}
     if forever:                                       # the nursery's own limit (block 5b)
-        cfg["max_disk_mb"] = float(N.get("max_disk_mb", 20000.0))
+        cfg["max_disk_mb"] = float(N["max_disk_mb"])
     pop = Population(root)
     start = diversity(pop)
     say(f"start: {'forever' if forever else f'{args.hours:g} h'}, {workers} helpers at duty {duty:g}, "
-        f"fresh blood every {cfg.get('fresh_blood_every')}; {root}; {json.dumps(start)}")
+        f"fresh blood every {cfg['fresh_blood_every']}; {root}; {json.dumps(start)}")
     notify(topic, f"started: {workers} helpers at duty {duty:g}; {start['living']} living, "
                   f"sound distance {start['distance']}")
     checkpoint(root, time.strftime("%Y%m%d-%H%M") + "-start")

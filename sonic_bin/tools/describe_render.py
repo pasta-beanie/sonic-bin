@@ -66,16 +66,17 @@ def folder_for(spec: dict) -> Path:
 def plan(v: dict, cfg: dict) -> dict:
     """A variation as build_group takes it: world, the four donors, gains, the world's table."""
     from sonic_bin.styles import playable
-    c = cfg.get("nodes", {})
+    from sonic_bin.config import section
+    c = section("nodes", cfg)
     world = v.get("world", "ambient")
     if world not in playable():
         raise ValueError(f"no world {world!r} (worlds: {', '.join(playable())})")
     unknown = set(v.get("donors") or {}) - set(ROLES)
     if unknown:
         raise ValueError(f"donors for unknown components: {', '.join(sorted(unknown))}")
-    donors = {**dict(c.get("donors", {})), **(v.get("donors") or {})}
-    gains = {**dict(c.get("gains_db") or {}), **(v.get("gains_db") or {})}
-    styles = {k: dict(b) for k, b in (c.get("styles") or {}).items()}
+    donors = {**dict(c["donors"]), **(v.get("donors") or {})}
+    gains = {**dict(c["gains_db"] or {}), **(v.get("gains_db") or {})}
+    styles = {k: dict(b) for k, b in (c["styles"] or {}).items()}
     styles[world] = {**SHORT, **styles.get(world, {}), **(v.get("settings") or {})}
     return {"world": world, "donors": donors, "gains_db": gains, "styles": styles, "seed": int(v.get("seed", 1))}
 

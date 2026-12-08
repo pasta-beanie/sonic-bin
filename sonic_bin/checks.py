@@ -31,8 +31,9 @@ def python_version() -> Check:
 
 
 def audio(cfg: dict) -> list[Check]:
-    a = cfg["audio"]
-    want = str(a.get("device", "")).strip()
+    from .config import section
+    a = cfg["audio"] = section("audio", cfg)
+    want = str(a["device"]).strip()
     if want.lower() == "none":
         return [Check("warn", "audio: silent mode (--device none): OSC and visuals only")]
     try:
@@ -92,12 +93,13 @@ def _udp_port_busy(port: int) -> bool | None:
 
 
 def osc(cfg: dict) -> list[Check]:
-    o = cfg["osc"]
-    if not o.get("enabled", True):
+    from .config import section
+    o = cfg["osc"] = section("osc", cfg)
+    if not o["enabled"]:
         return [Check("warn", "osc: switched off in config.toml")]
     host, port = str(o["host"]), int(o["port"])
-    verbose = bool(o.get("verbose", False))
-    ports = [port] + ([int(o.get("chop_port", port + 2))] if (verbose and o.get("chop_mirror", True)) else [])
+    verbose = bool(o["verbose"])
+    ports = [port] + ([int(o["chop_port"])] if (verbose and o["chop_mirror"]) else [])
     bad = [p for p in ports if not 1 <= p <= 65535]
     if bad:
         o["enabled"] = False

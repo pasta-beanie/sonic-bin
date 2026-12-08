@@ -24,10 +24,9 @@ from .fitness import evaluate
 from .operators import crossover, mutate
 from .population import Population
 from .mailbox import take_inbox
+from ..config import filled
 
-DEFAULTS = {"population": 16, "min_fitness": 0.3, "interval_s": 2.0, "duty": 0.5, "max_disk_mb": 300.0,
-            "crossover": 0.35, "tournament": 3, "seed": 1, "prelisten_s": 70.0, "quick_s": 10.0, "workers": 2,
-            "fresh_blood_every": 50, "adaptive_mutation": True, "curious_every": 0}
+DEFAULTS = filled("evolution")      # [evolution]: Settings holds every default (sonic_bin/config.py)
 FOSSIL_EVERY = 50   # births between moves of what's out of play to the fossil record (block 5b)
 VOTE_WORD = {1: "like", -1: "dislike"}
 FAST = {"workers": 3, "duty": 0.7, "interval_s": 1.0, "prelisten_s": 70.0, "quick_s": 10.0}
@@ -178,7 +177,7 @@ def make_child(pop: Population, rng, cfg: dict):
         parents = [a, b]
         child, more = mutate(child, rng, 1) if rng.random() < 0.5 else (child, [])
         notes += more
-    elif cfg.get("adaptive_mutation", True):
+    elif cfg["adaptive_mutation"]:
         where = standing(pop, a)
         child, notes = mutate(ga, rng, int(rng.choice(STEPS[where])))
         notes = [f"{'small' if where == 'top' else 'bold' if where == 'bottom' else 'usual'} steps: "
@@ -344,7 +343,7 @@ def breed_one(pop: Population, rng, cfg: dict, protect: set) -> tuple:
     if made is None:
         return None
     child, parents, notes = made
-    F = evaluate_staged(child, cfg.get("quick_s", 8.0), cfg["prelisten_s"], cfg["min_fitness"])
+    F = evaluate_staged(child, cfg["quick_s"], cfg["prelisten_s"], cfg["min_fitness"])
     return accept_child(pop, child, parents, notes, F, cfg, protect)
 
 
@@ -413,7 +412,7 @@ def main(inq, outq, cfg: dict, root=None):
     from concurrent.futures import ProcessPoolExecutor
     from pathlib import Path
     _helper_init()
-    c = {**DEFAULTS, **(cfg or {})}
+    c = filled("evolution", cfg)
     from .population import EVO
     pop = Population(Path(root) if root else EVO, c["population"])
     put = lambda m: outq.put(m)
@@ -422,7 +421,7 @@ def main(inq, outq, cfg: dict, root=None):
     seed_population(pop, pop.root / "founders", put, c["prelisten_s"], world)
     put(("ready",))
     rng = np.random.default_rng([int(c["seed"]), pop.state["counter"]])
-    workers = max(1, int(c.get("workers", 2)))
+    workers = max(1, int(c["workers"]))
     pool = ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn"), initializer=_helper_init,
                                initargs=(os.getpid(),))
     relisten_stale(pop, put, c["prelisten_s"], world, pool, c["duty"])
@@ -480,7 +479,7 @@ def main(inq, outq, cfg: dict, root=None):
                     paused_disk = False
                     made = make_next(pop, rng, c, atlas)
                     if made:
-                        fut = pool.submit(evaluate_staged, made[0], c.get("quick_s", 8.0), c["prelisten_s"],
+                        fut = pool.submit(evaluate_staged, made[0], c["quick_s"], c["prelisten_s"],
                                           c["min_fitness"], c["duty"], world)
                         pending[fut] = made
                         pop.save_state()                     # the id counter moved on

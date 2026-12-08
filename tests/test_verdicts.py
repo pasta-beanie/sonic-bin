@@ -108,7 +108,7 @@ class TestBreedingOff(unittest.TestCase):
         self.assertEqual([m[0] for m in lines], ["vote", "retire"])
 
     def test_with_a_local_breeder_votes_wait_in_its_inbox(self):
-        V.for_habitat({}, self.root).judge("a00001", 1, "pad", "ambient")
+        V.for_habitat({"breeder": "local"}, self.root).judge("a00001", 1, "pad", "ambient")
         self.assertEqual([m[:3] for m in take_inbox(self.root)], [("vote", "a00001", 1)])
 
 

@@ -71,8 +71,9 @@ class _Server(ThreadingHTTPServer):
 
 class WebBridge:
     def __init__(self, web_cfg: dict | None = None):
-        cfg = web_cfg or {}
-        self.port = int(cfg.get("port", 8765))
+        from ..config import filled
+        cfg = filled("web", web_cfg)
+        self.port = int(cfg["port"])
         self.server: ThreadingHTTPServer | None = None
         self.thread: threading.Thread | None = None
         self.clients: list[queue.Queue] = []
@@ -81,7 +82,7 @@ class WebBridge:
         self.dropped = 0
         self._snap = None             # the last status sent (as JSON) ...
         self._snap_t = 0.0            # ... and when
-        self.quit_when_closed = bool(cfg.get("quit_when_closed", True))
+        self.quit_when_closed = bool(cfg["quit_when_closed"])
         self._seen_page = False       # a page has been open ...
         self._gone_at = None          # ... and when the last one left (None while one is open)
         self.notes_root = cfg.get("notes_root")   # where the notes are kept (None: the population, evo/view.home())

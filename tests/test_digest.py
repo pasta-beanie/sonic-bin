@@ -46,11 +46,6 @@ class TestMorningSummary(unittest.TestCase):
         pop.save()
         pop.RECENT = 5
         pop.fossilise()                                          # the summary must read the fossils too
-        page, ratings = self.tmp / "page", self.tmp / "ratings"
-        page.mkdir()
-        ratings.mkdir()
-        (page / "clips.json").write_text(json.dumps([{"id": f"c{i:05d}"} for i in range(16, 21)]))
-        (ratings / "c00016.json").write_text('{"v": 1}')
         self.log = self.tmp / "overnight.log"
         self.log.write_text("\n".join([
             f"{stamp(30)} check: births {{}}; {{}}; 77.0 °C",                     # yesterday: not counted
@@ -62,7 +57,6 @@ class TestMorningSummary(unittest.TestCase):
             f"{stamp(4)} STOP: only 3.9 GB free on this disk",
             f"{stamp(2)} check: births {{}}; {{}}; 48.0 °C"]) + "\n")
         self.conf = defaults()
-        self.conf["clips"].update(page=str(page), ratings=str(ratings))
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -78,7 +72,7 @@ class TestMorningSummary(unittest.TestCase):
         self.assertTrue(lines[2].startswith("niches "), lines[2])
         self.assertEqual(lines[3], "taste: 2 voted on (1 by you) · model right 63% · 17 in all")
         self.assertEqual(lines[4], "  from 17 votes: the votes favour a steady pulse")
-        self.assertEqual(lines[5], "clips waiting: 4 · http://raspberrypi.local:8770/")
+        self.assertEqual(lines[5], "dream desk: http://raspberrypi.local:8770/")
         self.assertEqual(lines[6], "peak 81 °C, 1 heat pause")                     # the run's own peak, from its end line
         self.assertEqual(lines[7], "stopped: crashed, the breeder stopped; only 3.9 GB free on this disk")
         self.assertEqual(len(lines), 8)

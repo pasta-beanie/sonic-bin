@@ -52,7 +52,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from ..config import ROOT, load
+from ..config import DEFAULTS as _SETTINGS, ROOT, population_root, section
 from .verdicts import Silent, Verdicts, Visitor
 from ..web.pages import LIMITS, Bad, PageHandler
 
@@ -60,8 +60,8 @@ RADIO_S = 90.0             # one four on the radio
 SKIP_S = 32.0              # the opening build (accents come in at bar 7, 28 s): never on the radio
 FADE_S = 4.0               # each four fades in and out over this; the page crossfades on top
 RADIO_LUFS = -16.0         # a little under the old clip page's -15: listened to, not judged on a phone (taste call)
-TARGET = 10                # fours the radio holds
-PER_RUN = 1                # fours made per refill (one at a time: two in a row took the Pi to 78.5 °C, 7 Dec)
+TARGET = _SETTINGS["radio"]["target"]      # 10:               # fours the radio holds
+PER_RUN = _SETTINGS["radio"]["per_run"]    # 1:               # fours made per refill (one at a time: two in a row took the Pi to 78.5 °C, 7 Dec)
 HOT_C = 68.0               # no rendering above this (the nursery pauses at 80; a render adds several degrees)
 VISITOR_KICK = -2          # a visitor's kick, while there were kicks: a strong down-vote, never a retire
 KICKS = False              # visitors can't kick (Ben, 7 Dec); the kicks given before stay counted
@@ -79,12 +79,11 @@ CACHE_S = 15.0             # radio.json and stats.json are kept this long in mem
 
 
 def conf() -> dict:
-    c = load()
-    R = c.get("radio", {})
-    return {"root": ROOT / c["nursery"]["root"], "page": ROOT / R.get("page", "renders/radio"),
-            "host": R.get("host", "127.0.0.1"), "port": int(R.get("port", 8771)),
-            "target": int(R.get("target", TARGET)), "per_run": int(R.get("per_run", PER_RUN)),
-            "origins": tuple(R.get("origins", ORIGINS))}
+    R = section("radio")
+    return {"root": population_root(), "page": ROOT / R["page"],
+            "host": R["host"], "port": int(R["port"]),
+            "target": int(R["target"]), "per_run": int(R["per_run"]),
+            "origins": tuple(R["origins"] or ORIGINS)}
 
 
 # --- making fours -------------------------------------------------------------------------------

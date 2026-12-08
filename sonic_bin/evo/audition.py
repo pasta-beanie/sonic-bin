@@ -47,11 +47,9 @@ JUDGE_WORLD = "ambient"        # organisms are judged in the world they are hear
 
 def live_settings(cfg: dict | None = None) -> dict:
     """What the live set lays over every world (config.toml [nodes]): gains_db, styles."""
-    if cfg is None:
-        from ..config import load
-        cfg = load()
-    n = cfg.get("nodes", {})
-    return {"gains_db": n.get("gains_db"), "styles": n.get("styles")}
+    from ..config import section
+    n = section("nodes", cfg)
+    return {"gains_db": n["gains_db"], "styles": n["styles"]}
 
 
 def piece(genome: dict, world: str = JUDGE_WORLD, cfg: dict | None = None) -> types.ModuleType:

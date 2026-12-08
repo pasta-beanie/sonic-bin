@@ -31,8 +31,8 @@ NEAR = 0.05                 # a part this close to another (mean gene difference
 
 def home() -> Path:
     """The population every world plays from and the Pi breeds (config.toml [nursery] root)."""
-    from ..config import load
-    return ROOT / load()["nursery"]["root"]
+    from ..config import population_root
+    return population_root()
 
 
 def find_genome(gid: str, roots=None) -> dict:

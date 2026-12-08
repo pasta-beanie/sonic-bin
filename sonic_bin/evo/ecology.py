@@ -29,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..config import ROOT, load
+from ..config import ROOT, load, population_root, section
 from .population import Population, history
 
 # The map's axes: (name, the pre-listen measure, the edges between its bins, the bins in words).
@@ -363,7 +363,7 @@ def main(argv=None) -> int:
     ap.add_argument("--json", default=None, help="also write the measures to this file")
     a = ap.parse_args(argv)
     conf = load()
-    root = Path(a.root) if a.root else ROOT / conf.get("nursery", {}).get("root", "evo/styles/ambient")
+    root = Path(a.root) if a.root else population_root(conf)
     if a.what == "atlas":
         at = Atlas.of(births(root))
         print(f"{len(at.cells)} of {CELLS} cells reached\n")
@@ -376,7 +376,7 @@ def main(argv=None) -> int:
     if a.what == "report":
         print(words(m))
         return 0
-    now = int(conf.get("evolution", {}).get("curious_every", 0) or 0)
+    now = int(section("evolution", conf)["curious_every"] or 0)
     s = shadow(m, now)
     print(f"shadow: {s['action']} (curious_every {now} -> {s['curious_every']}); " + "; ".join(s["why"]))
     print("Nothing was changed: the shadow regulator only watches.")

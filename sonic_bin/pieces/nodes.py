@@ -5,23 +5,22 @@ out a lifespan (the evolution rate) and are replaced by newcomers while the othe
 world (sonic_bin/styles/ambient.py, the only one since 6 Dec) sets levels, weather and room.
 """
 import logging
-import os
 
 import numpy as np
 
-from sonic_bin.config import load
+from sonic_bin.config import section
 from sonic_bin.nodes.group import NODES, build_group
 
-_c = load().get("nodes", {})
-_style = str(_c.get("style", "ambient"))
-_donors = dict(_c.get("donors", {}))
-_seed = int(_c.get("seed", 1))
-if str(_c.get("opening", "population")) == "population":      # the population (the Pi's pulled copy)
+_c = section("nodes")                  # this run's settings (the app's, with its command line; else the files)
+_style = str(_c["style"])
+_donors = dict(_c["donors"])
+_seed = int(_c["seed"])
+if str(_c["opening"]) == "population":      # the population (the Pi's pulled copy)
     from sonic_bin.nodes.evolution import opening
     _donors = opening(_style, _donors, rng=np.random.default_rng(_seed))   # one seed, one opening (as the chords)
     logging.getLogger("sonic-bin").info("nodes: opening with %s", ", ".join(f"{r} {_donors.get(r)}" for r in NODES))
-_m = build_group(_donors, style=_style, gains_db=_c.get("gains_db"),
+_m = build_group(_donors, style=_style, gains_db=_c["gains_db"],
                  seed=_seed,
-                 candidates={}, rate=float(os.environ.get("SONICBIN_NODES_RATE") or _c.get("evolution_rate", 0.5)),   # newcomers: the breeder's
-                 styles=_c.get("styles"))
+                 candidates={}, rate=float(_c["evolution_rate"]),   # newcomers: the breeder's
+                 styles=_c["styles"])
 globals().update({k: v for k, v in vars(_m).items() if not k.startswith("__")})
