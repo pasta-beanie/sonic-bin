@@ -227,6 +227,65 @@ class TestServer(Base):
         self.assertEqual(self.req("/.visitor-salt")[0], 404)
 
 
+class TestFamily(Base):
+    """The family tree strip: each part's parents and grandparents, ids and generations only."""
+
+    def pop(self):
+        from types import SimpleNamespace
+        lineage = {"a00010": {"parents": ["a00008", "a00009"], "generation": 4, "fitness": [{"value": 0.7}],
+                              "describe": "secret-ish", "notes": "never"},
+                   "a00008": {"parents": ["a00005"], "generation": 3},
+                   "a00009": {"parents": ["a00001", "a00002"], "generation": 3},
+                   "f001": {"parents": [], "generation": 0}}
+        (self.root / "fossils").mkdir()
+        (self.root / "fossils" / "2026-11.jsonl").write_text(
+            json.dumps({"id": "a00005", "parents": ["f001"], "generation": 2}) + "\n")
+        return SimpleNamespace(lineage=lineage, root=self.root)
+
+    def test_parents_and_grandparents_with_generations(self):
+        fam = R.family_for(self.pop(), "a00010")
+        self.assertEqual(fam, [
+            {"id": "a00008", "gen": 3, "parents": [{"id": "a00005", "gen": 2}]},
+            {"id": "a00009", "gen": 3, "parents": [{"id": "a00001", "gen": None}, {"id": "a00002", "gen": None}]}])
+
+    def test_an_ancestor_that_left_play_is_found_in_the_fossils(self):
+        fam = R.family_for(self.pop(), "a00008")
+        self.assertEqual(fam, [{"id": "a00005", "gen": 2, "parents": [{"id": "f001", "gen": 0}]}])
+
+    def test_a_founder_has_no_family_and_an_unknown_one_none(self):
+        p = self.pop()
+        self.assertEqual(R.family_for(p, "f001"), [])
+        self.assertEqual(R.family_for(p, "zz999"), [])
+
+    def test_only_ids_and_generations_leave_the_pi(self):
+        def keys(nodes):
+            for n in nodes:
+                yield set(n)
+                yield from keys(n.get("parents", []))
+        for k in keys(R.family_for(self.pop(), "a00010")):
+            self.assertLessEqual(k, {"id", "gen", "parents"})
+
+    def test_small(self):
+        self.assertLess(len(json.dumps(R.family_for(self.pop(), "a00010"))), 300)
+
+    def test_a_four_with_a_family_and_an_older_one_without_both_go_on_air(self):
+        fam = R.family_for(self.pop(), "a00010")
+        new = json.loads(json.dumps(FOUR))
+        new["id"] = "r1796652999abcd"
+        new["parts"]["drone"]["family"] = fam
+        R.write_list(self.page, [new, FOUR])
+        srv = R.serve(self.page, self.root, "127.0.0.1", 0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/radio.json", timeout=5) as r:
+                items = json.loads(r.read())
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual(items[0]["parts"]["drone"]["family"], fam)
+        self.assertNotIn("family", items[1]["parts"]["drone"])
+
+
 class TestAnswers(unittest.TestCase):
     def test_made_once_then_kept_until_cleared(self):
         a, made = R.Answers(), []

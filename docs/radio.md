@@ -70,3 +70,14 @@ Check: `curl https://radio.bnsh.io/stats.json`.
 ## Settings
 
 `config.toml [radio]`: host, port, where the fours live (`renders/radio` on the Pi), how many are on air and how many each refill makes. The rules on verdicts (weights, limits) are at the top of `sonic_bin/evo/radio.py` and in IDEAS 52.
+
+## Public ecosystem (Dec 2026)
+
+A running log of the six features that bring more of the ecosystem to the radio page (family tree, crowd vs curator, steward's diary, Ears on air, dream hour, fossil record), one at a time.
+
+### 1. Family tree strip (8 Dec)
+
+- **What a visitor sees:** under each part, a small line drawing: grandparents on the left, parents in the middle, the organism playing on the right, with a plain line such as "1 parent · 1 grandparent" or "A founder: no parents". Hovering or tapping a dot shows its id and generation. Screen readers hear the whole tree as one sentence.
+- **What the Pi sends:** each part in `radio.json` gets an optional `family`: its parents (at most two) and their parents, ids and generations only, about 100 to 250 bytes a part. It is worked out once, when the four is rendered (`radio.family_for`), from the record in play, and from the fossils only when an ancestor has left it. Fours made before this carry no family and the page shows no strip for them; after about seven hours (10 fours × 40 min) every four on air has one.
+- **Cost on the Pi:** a tenth of a second of reading per four, no listening, no extra files.
+- **Not sure about:** most organisms have one parent (a mutated copy), so most strips are a straight line of three dots; a crossover shows the full fork.
