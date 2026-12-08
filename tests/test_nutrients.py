@@ -123,5 +123,129 @@ class TestDryRun(unittest.TestCase):
         self.assertNotIn("—", text)
 
 
+def population(tmp, living=("f", "a", "b", "c", "d", "x"), pop_max=6):
+    """The tree as a real population folder (a genome file each), all living."""
+    from sonic_bin.evo.population import Population
+    pop = Population(Path(tmp), pop_max)
+    H = tree()
+    for g in H:
+        H[g]["status"] = "living" if g in living else "archived"
+        (pop.living_dir if g in living else pop.archive_dir).joinpath(f"{g}.toml").write_text(f'id = "{g}"\n')
+    pop.lineage = H
+    pop.state["living"] = list(living)
+    pop.parts = lambda gid: {"pad"}                 # everyone plays one part: PART_KEEP holds 3 back
+    pop.niche = lambda gid, genome=None: "n"
+    pop.founder_roots = lambda gid: {"f"}
+    pop.shared_fitness = lambda gid, among=None: 0.8
+    pop.save()
+    return pop
+
+
+class TestLive(unittest.TestCase):
+    """mode = "on": the breeder's weather step on a real population folder."""
+
+    def test_off_is_the_default_and_on_is_a_choice(self):
+        from sonic_bin import config
+        self.assertEqual(config.DEFAULTS["nutrients"]["mode"], "off")
+        self.assertEqual(config.load()["nutrients"]["mode"], "off")          # config.toml: off until Ben's yes
+        self.assertEqual(config.CHOICES[("nutrients", "mode")], ("off", "on"))
+
+    def test_without_the_field_selection_and_the_pick_are_as_before(self):
+        from sonic_bin.evo.view import likelier
+        with tempfile.TemporaryDirectory() as tmp:
+            pop = population(tmp)
+            self.assertEqual(pop.chance("b"), 1.0)
+            before = pop.selection("b")
+            pop.state["nutrients"] = {"chance": {"b": 2.0}}
+            self.assertAlmostEqual(pop.selection("b"), 2 * before)
+            self.assertAlmostEqual(pop.selection("a"), before)               # not in it (born since): x1
+            st = {"votes": {}}
+            even = likelier(["a", "b"], pop.lineage, st)
+            self.assertAlmostEqual(even[0], even[1])
+            fed = likelier(["a", "b"], pop.lineage, {**st, "nutrients": {"chance": {"b": 2.0, "a": 0.5}}})
+            self.assertAlmostEqual(fed[1] / fed[0], 4.0, places=3)           # x2 against x0.5
+
+    def test_the_starved_sleep_the_fed_wake_and_nothing_is_deleted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pop = population(tmp)
+            files = lambda: sorted(p.name for p in Path(tmp).rglob("*.toml"))
+            every = files()
+            late = T0 + 7 * DAY                                              # a week nobody voted
+            slept, woke = N.weather(pop, R, protect={"f"}, now=late)
+            self.assertEqual((len(slept), woke), (3, []))                    # 6 hungry: the part keeps its last 3
+            self.assertNotIn("f", slept)                                     # never the protected
+            self.assertEqual(len(pop.state["living"]), 3)
+            self.assertEqual(sorted(pop.state["dormant"]), sorted(slept))
+            self.assertEqual(files(), every)                                 # every genome still on disk
+            self.assertTrue(all((pop.archive_dir / f"{g}.toml").exists() for g in slept))
+            self.assertEqual({pop.lineage[g]["status"] for g in slept}, {"dormant"})
+            self.assertTrue(set(slept) <= pop.in_play())                     # their entries stay: they may wake
+            self.assertEqual(set(pop.state["nutrients"]["chance"]), set(pop.state["living"]))
+            self.assertTrue(all(0.5 <= c < 1.0 for c in pop.state["nutrients"]["chance"].values()))
+            on_disk = json.loads(pop.state_path.read_text())
+            self.assertEqual(on_disk["dormant"], pop.state["dormant"])       # saved
+            g = slept[0]
+            pop.add_fitness(g, "vote", 1.0, by="user")                       # Ben likes a sleeper (a radio four still plays it)
+            pop.lineage[g]["fitness"][-1]["t"] = late
+            slept2, woke2 = N.weather(pop, R, protect={"f"}, now=late + 60)
+            self.assertIn(g, woke2)                                          # it wakes, and its family is fed
+            self.assertIn(g, pop.state["living"])
+            self.assertTrue((pop.living_dir / f"{g}.toml").exists())
+            self.assertEqual(pop.lineage[g]["status"], "living")
+            self.assertNotIn(g, pop.state["dormant"])
+            self.assertGreater(pop.state["nutrients"]["chance"][g], 1.0)
+            self.assertLessEqual(len(pop.state["living"]), pop.pop_max)
+            self.assertEqual(files(), every)
+
+    def test_a_woken_one_takes_a_place_when_the_population_is_full(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pop = population(tmp, living=("f", "a", "b", "c", "d"), pop_max=5)
+            pop.state["dormant"] = ["x"]
+            pop.lineage["x"]["status"] = "dormant"
+            pop.add_fitness("x", "vote", 1.0, by="user")
+            pop.lineage["x"]["fitness"][-1]["t"] = T0
+            slept, woke = N.weather(pop, R, protect=set(), now=T0)
+            self.assertEqual(woke, ["x"])
+            self.assertIn("x", pop.state["living"])
+            self.assertEqual(len(pop.state["living"]), 5)                    # one of the others made room (archived)
+
+    def test_a_famine_never_empties_the_house(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pop = population(tmp, pop_max=10)                                # 6 living, all starved; half of 10 stay awake
+            slept, _ = N.weather(pop, R, protect=set(), now=T0 + 7 * DAY)
+            self.assertEqual((len(slept), len(pop.state["living"])), (1, 5))
+
+    def test_at_most_a_population_of_sleepers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pop = population(tmp, living=("f", "a", "b", "c", "d", "x"), pop_max=1)
+            pop.cull = lambda protect: None
+            N.weather(pop, R, protect=set(), now=T0 + 7 * DAY)               # 3 would sleep; room for 1
+            self.assertEqual(len(pop.state["dormant"]), 1)
+            self.assertEqual(sum(L["status"] == "archived" for L in pop.lineage.values()), 2)
+
+    def test_switched_off_the_sleepers_wake_and_the_lean_is_gone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pop = population(tmp)
+            self.assertEqual(N.clear(pop), [])                               # never on: nothing to do
+            before = pop.state_path.read_bytes()
+            N.clear(pop)
+            self.assertEqual(pop.state_path.read_bytes(), before)            # and nothing written
+            slept, _ = N.weather(pop, R, protect={"f"}, now=T0 + 7 * DAY)
+            woke = N.clear(pop, protect={"f"})
+            self.assertEqual(sorted(woke), sorted(slept))
+            self.assertNotIn("nutrients", pop.state)
+            self.assertNotIn("dormant", pop.state)
+            self.assertEqual(len(pop.state["living"]), 6)
+            self.assertEqual(pop.chance("a"), 1.0)
+
+    def test_a_sleeper_kicked_out_leaves_the_sleepers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pop = population(tmp)
+            pop.sleep("x")
+            pop.archive("x")
+            self.assertEqual(pop.state["dormant"], [])
+            self.assertEqual(pop.lineage["x"]["status"], "archived")
+
+
 if __name__ == "__main__":
     unittest.main()

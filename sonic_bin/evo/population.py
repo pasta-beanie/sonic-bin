@@ -142,6 +142,7 @@ class Population:
     def in_play(self) -> set:
         st = self.state
         keep = set(st["living"]) | set(st.get("bookmarks", [])) | set(st.get("votes", {})) | {st.get("playing")}
+        keep |= set(st.get("dormant", []))           # asleep (evo/nutrients.py): they may wake
         for gid, L in self.lineage.items():
             if not L.get("parents") or L.get("bookmarked") or any(f["kind"] in ("vote", "live", "muted") for f in L["fitness"]):
                 keep.add(gid)
@@ -238,10 +239,38 @@ class Population:
         was_living = gid in self.state["living"]
         if was_living:
             self.state["living"].remove(gid)
+        if status != "dormant" and gid in self.state.get("dormant", ()):
+            self.state["dormant"].remove(gid)        # a sleeper retired for good
         if gid in self.lineage:
             self.lineage[gid]["status"] = status
             if was_living:
                 self.lineage[gid]["left"] = time.time()   # when it left the pool (the Nursery page's tree)
+
+    # --- votes as weather (evo/nutrients.py; only with [nutrients] mode = "on") -----------------
+    def sleep(self, gid: str):
+        """Dormant: out of the living, its genome kept in archive/, able to wake."""
+        self.archive(gid, status="dormant")
+        d = self.state.setdefault("dormant", [])
+        if gid not in d:
+            d.append(gid)
+
+    def wake(self, gid: str) -> bool:
+        """A dormant organism back among the living (False: its file or its entry is gone)."""
+        d = self.state.setdefault("dormant", [])
+        if gid in d:
+            d.remove(gid)
+        src = self.archive_dir / f"{gid}.toml"
+        if not src.exists() or gid not in self.lineage or gid in self.state["living"]:
+            return False
+        shutil.move(str(src), str(self.living_dir / f"{gid}.toml"))
+        self.state["living"].append(gid)
+        self.lineage[gid]["status"] = "living"
+        self.lineage[gid].pop("left", None)
+        return True
+
+    def chance(self, gid: str) -> float:
+        """x how likely by the nutrient field (0.5 to 2); 1 while the field is off or it was born since."""
+        return float(((self.state.get("nutrients") or {}).get("chance") or {}).get(gid, 1.0))
 
     def store_rejected(self, g: dict):
         G.save(g, self.archive_dir / f"{g['id']}.toml")
@@ -324,9 +353,10 @@ class Population:
         return f / crowd
 
     def selection(self, gid: str) -> float:
-        """What breeding and culling use: shared fitness, leaned toward your predicted taste."""
+        """What breeding and culling use: shared fitness, leaned toward your predicted taste and,
+        when votes are weather (evo/nutrients.py), by how well fed it is."""
         from .taste import factor
-        return self.shared_fitness(gid) * factor(self, gid)
+        return self.shared_fitness(gid) * factor(self, gid) * self.chance(gid)
 
     def founder_roots(self, gid: str) -> set:
         """The founder lines an organism descends from. Stored in its entry (`roots`) since block

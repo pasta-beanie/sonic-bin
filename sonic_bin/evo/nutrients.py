@@ -1,6 +1,7 @@
-"""Votes as weather (8 Dec, cybernetics feature 3): a nutrient field over the population. A DRY RUN:
-this module only computes. Nothing in the breeder, the nursery or the radio reads it, and it writes
-nothing into a population. It goes live only on Ben's yes.
+"""Votes as weather (8 Dec, cybernetics feature 3): a nutrient field over the population. Behind
+config.toml [nutrients] mode, "off" by default: off, nothing in the breeder, the nursery or the radio
+reads it and no population is touched (tools/nutrients_dry.py still shows what it would do). "on",
+the breeder (the population's only writer) runs `weather` every WEATHER_S: see "live" below.
 
 A vote no longer judges one organism; it feeds the ground around it:
 
@@ -33,7 +34,10 @@ Ben's taste calls (IDEAS 52).
 """
 from __future__ import annotations
 
+import json
+import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 DAY_S = 86400.0
 SOURCES = ("user", "visitor", "claude")
@@ -122,7 +126,7 @@ def field_at(history: dict, now: float, rules: Rules = Rules(), extra_votes: lis
         if t > now or gid not in F:
             continue
         amount = rules.weights.get(by, 0.0) * value * 0.5 ** ((now - t) / half)
-        if not amount:
+        if abs(amount) < 1e-4:                      # faded away (or a voter with weight 0)
             continue
         F[gid][by] += amount
         k = 1.0 if amount > 0 else rules.dislike_spread
@@ -150,3 +154,88 @@ def dormancy(F: dict, living, dormant, rules: Rules = Rules()) -> tuple:
     sleep = sorted(g for g in living if g in F and F[g]["total"] < rules.dormant_below)
     wake = sorted(g for g in dormant if g in F and F[g]["total"] > rules.wake_above)
     return sleep, wake
+
+
+# --- live (8 Dec, Ben: "Yes, build it"): only with [nutrients] mode = "on", only where the breeder runs ---
+# The breeder calls weather() at its start and every WEATHER_S. It leaves three things in state.json,
+# which is all anyone else reads (as with the taste model's guesses):
+#   nutrients.chance   living organism -> x0.5..x2. Population.selection (who breeds, who the cull
+#                      retires) and view.likelier (the opening four, the next newcomer, the radio's
+#                      fours) multiply by it; an organism not in it (born since) counts x1.
+#   nutrients.total    the same organisms' food, for the pages and the logs
+#   dormant            who sleeps: out of `living` (so out of breeding, the live set and new radio
+#                      fours), genome kept in archive/, entry kept in the record in play
+# A vote still counts in an organism's own fitness as before (population.score); the field is on top.
+WEATHER_S = 600.0           # between two readings of the field (it moves over days, and reading costs the Pi a second or two)
+AWAKE = 0.5                 # sleeping never takes the living under this share of the population's places (in the
+                            # trial of 8 Dec a week with no births and no votes put 21 of 24 to sleep without it)
+MONTHS = 2                  # fossil months read: with a half-life of days, older votes weigh nothing
+
+
+def record(root, months: int = MONTHS) -> dict:
+    """The family tree and votes the field needs: the newest `months` fossil files, then the record
+    in play (population.history reads every month ever written)."""
+    from .population import read_json
+    out = {}
+    for p in sorted((Path(root) / "fossils").glob("*.jsonl"))[-months:]:
+        try:
+            text = p.read_text()
+        except OSError:
+            continue
+        for ln in text.splitlines():
+            try:
+                d = json.loads(ln)
+                out[d.pop("id")] = d
+            except (ValueError, KeyError, AttributeError):
+                continue
+    out.update(read_json(Path(root) / "lineage.json", {}))
+    return out
+
+
+def weather(pop, rules: Rules = Rules(), protect=(), now: float | None = None) -> tuple:
+    """Read the field and act on it: wake the dormant whose food came back, put the starved to sleep,
+    leave everyone's chance in the state, save. Never asleep: the protected (the one playing, the
+    elite) and the last players of a part (Population.PART_KEEP), and never so many that fewer than
+    AWAKE of the places stay filled. At most as many sleepers as the
+    population has places; the longest asleep then becomes an ordinary archived organism (still on
+    disk). Returns (who went to sleep, who woke)."""
+    now = time.time() if now is None else now
+    H = record(pop.root)
+    H.update(pop.lineage)                           # the breeder's own copy is newer than the file
+    F = field_at(H, now, rules)
+    st = pop.state
+    dormant = st.setdefault("dormant", [])
+    sleep, wake = dormancy(F, st["living"], dormant, rules)
+    woke = [g for g in wake if pop.wake(g)]
+    slept = []
+    for g in sorted(sleep, key=lambda g: F[g]["total"]):            # the hungriest first
+        if len(st["living"]) <= max(1, int(pop.pop_max * AWAKE)):   # a famine never empties the house
+            break
+        if g in protect or g in pop.last_of_a_part():
+            continue
+        pop.sleep(g)
+        slept.append(g)
+    while len(dormant) > pop.pop_max:
+        pop.archive(dormant[0])                     # asleep the longest: archived, not deleted
+    if woke:
+        pop.cull(set(protect) | set(woke))          # a woken one takes a place, as a newborn does
+    alive = [g for g in st["living"] if g in F]
+    st["nutrients"] = {"t": now, "chance": {g: chance(F[g]["total"], rules) for g in alive},
+                       "total": {g: round(F[g]["total"], 3) for g in alive + [d for d in dormant if d in F]}}
+    pop.save()
+    return slept, woke
+
+
+def clear(pop, protect=()) -> list:
+    """Switched off: nobody's chance is leaned any more and every sleeper wakes (the cull then keeps
+    the population to its size by the old rules). Returns who woke. Nothing to do: nothing written."""
+    st = pop.state
+    if "nutrients" not in st and not st.get("dormant"):
+        return []
+    st.pop("nutrients", None)
+    woke = [g for g in list(st.get("dormant", [])) if pop.wake(g)]
+    st.pop("dormant", None)
+    if woke:
+        pop.cull(set(protect) | set(woke))
+    pop.save()
+    return woke

@@ -85,7 +85,7 @@ DEFAULTS: dict = {
                   "adaptive_mutation": True, "curious_every": 0},
     "web": {"port": 8765, "open_browser": True, "quit_when_closed": True},
     "steward": {"mode": "off", "seed": 1, "homeostat": False},
-    # votes as weather (evo/nutrients.py): a dry run only; every number is a proposal until Ben's yes
+    # votes as weather (evo/nutrients.py): off by default; the numbers are Ben's taste calls
     "nutrients": {"mode": "off", "weights": {"user": 1.0, "visitor": 0.5, "claude": 0.0}, "visitor_cap": 2.0,
                   "half_life_d": 3.0, "ration": 1.0, "kin": 0.85, "reach": 24, "dislike_spread": 0.5,
                   "dormant_below": 0.25, "wake_above": 0.5},
@@ -109,7 +109,7 @@ CHOICES: dict = {
     ("nodes", "breeder"): ("pi", "local"),
     ("nodes", "opening"): ("population", "donors"),
     ("steward", "mode"): ("off", "shadow", "act"),
-    ("nutrients", "mode"): ("off",),            # "on" does not exist yet: the nursery uses the field only on Ben's yes
+    ("nutrients", "mode"): ("off", "on"),       # "on": the breeder acts on the field (the Pi's, once it has this code)
 }
 _WORDS = {bool: "true or false", int: "a whole number", float: "a number", str: "text", dict: "a table", list: "a list"}
 

@@ -44,7 +44,10 @@ The 60-second ambient clip phase finished on 5 Dec 2026, and with it the rule th
 
 ## Votes as weather (feature 3 of the cybernetics plan, dry run built 8 Dec 2026)
 
-- **Going live:** the nursery and the radio do not read the field. Making breeding and the radio's pick use `chance`, and adding a dormant state to the population (stored, out of breeding, able to wake), waits for Ben's yes on the numbers in `config.toml [nutrients]` (8 Dec 2026).
+- **Switching it on at the Pi:** the live version is built and off. Turning it on means `mode = "on"` plus a code update on the Pi, both on Ben's yes (8 Dec 2026).
+- **A vote counts twice when it is on:** once in the organism's own fitness as before, once as food for it and its family. Taking the direct count out would be the purer "weather"; not done, it changes today's breeding.
+- **Dormancy rarely fires on the Pi:** organisms there live for hours and food takes six days to run out, so in practice only disliked families would sleep. A shorter half-life or a higher threshold would make sleep common; Ben's call.
+- **Show the field:** the Nursery page could show each organism's food and who sleeps. Not built.
 - **Breeding costs food:** today a vote's share falls with each step in the family tree (`kin`), which already makes a line that breeds fast lose its food fast. Making that explicit (a parent hands part of its food to each child) would make the field a real budget; more bookkeeping, same direction (8 Dec 2026).
 - **Kin by sound, not by blood:** the big family is one tangle (10 founders crossed together), so the family tree says little inside it. Feeding organisms that sound alike (the pre-listen's descriptors) may steer better than feeding relatives (8 Dec 2026).
 - **A vote on a four:** on the radio a visitor hears four organisms at once and votes on one part. The field could feed all four a little, since the liking was of the mix (8 Dec 2026).

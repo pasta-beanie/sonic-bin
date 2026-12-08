@@ -24,7 +24,7 @@ from .fitness import evaluate
 from .operators import crossover, mutate
 from .population import Population
 from .mailbox import take_inbox
-from ..config import filled
+from ..config import filled, section
 
 DEFAULTS = filled("evolution")      # [evolution]: Settings holds every default (sonic_bin/config.py)
 FOSSIL_EVERY = 50   # births between moves of what's out of play to the fossil record (block 5b)
@@ -426,6 +426,12 @@ def main(inq, outq, cfg: dict, root=None):
                                initargs=(os.getpid(),))
     relisten_stale(pop, put, c["prelisten_s"], world, pool, c["duty"])
     reseed_niches(pop, pop.root / "founders", put, c["prelisten_s"], world)
+    from . import nutrients as N                    # votes as weather: only with [nutrients] mode = "on"
+    nut = section("nutrients")
+    rules, weather_t = N.Rules.from_config(nut), (0.0 if nut["mode"] == "on" else float("inf"))
+    if nut["mode"] != "on":
+        for g in N.clear(pop, _protected(pop)):
+            put(("log", f"votes as weather is off: {g} woke"))
     pop.fossilise()                                 # block 5b: what's out of play leaves the record
     atlas = atlas_of(pop) if int(c.get("curious_every") or 0) > 0 else None   # curiosity's map (off: none)
     pending = {}
@@ -469,6 +475,16 @@ def main(inq, outq, cfg: dict, root=None):
                 except Exception as ex:                       # never let one child stop breeding
                     put(("log", f"breeding error: {type(ex).__name__}: {ex}"))
             now = time.time()
+            if now >= weather_t:
+                weather_t = now + N.WEATHER_S
+                try:
+                    slept, woke = N.weather(pop, rules, _protected(pop), now)
+                    for g in slept:
+                        put(("log", f"votes as weather: {g} ran out of food and went dormant (kept, it can wake)"))
+                    for g in woke:
+                        put(("log", f"votes as weather: {g} woke, its family was fed"))
+                except Exception as ex:                       # the weather never stops breeding
+                    put(("log", f"votes as weather error: {type(ex).__name__}: {ex}"))
             if not paused and len(pending) < workers and now >= next_t:
                 if pop.state["counter"] % 5 == 0 and disk_over(pop, c):
                     if not paused_disk:

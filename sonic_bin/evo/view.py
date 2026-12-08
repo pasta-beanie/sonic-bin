@@ -51,10 +51,14 @@ def find_genome(gid: str, roots=None) -> dict:
 
 def likelier(living, lin: dict, st: dict) -> np.ndarray:
     """Each organism's chance to be chosen: fitter and liked ones likelier (the breeder's fitness),
-    the taste model's guess counting as far as it has earned (its weight). Sums to 1."""
+    the taste model's guess counting as far as it has earned (its weight), and, when votes are
+    weather (evo/nutrients.py, written by the breeder), the well fed x up to 2, the hungry x down to
+    0.5. Sums to 1."""
     pred = (st.get("taste") or {}).get("pred", {})
     tw = (st.get("taste") or {}).get("weight", 0.0)
-    w = np.array([(score(lin.get(g), st, g) * (1 + tw * (pred.get(g, 0.5) - 0.5))) ** 2 + 1e-6 for g in living])
+    fed = (st.get("nutrients") or {}).get("chance") or {}
+    w = np.array([((score(lin.get(g), st, g) * (1 + tw * (pred.get(g, 0.5) - 0.5))) ** 2 + 1e-6) * fed.get(g, 1.0)
+                  for g in living])
     return w / w.sum()
 
 
