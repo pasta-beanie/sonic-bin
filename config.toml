@@ -113,6 +113,9 @@ per_run = 1            # fours made every 40 minutes (sonic-radio-refill.timer);
                        # if it helped (sonic_bin/nodes/steward.py). Its diary: logs/steward-diary.txt, on the habitat page
 mode = "act"           # "act" (Ben, 7 Dec): it swaps organisms live. "shadow": decides and logs only. "off": no steward
 seed = 1
+homeostat = false      # true: the homeostat steward (sonic_bin/nodes/homeostat.py, 8 Dec): each part's loudness and brightness
+                       # has a safe range; a part out of it for 45 s gets its level, room send and coupling rewired at
+                       # random, and a swap is only the last resort. Its log: logs/steward-rewires.txt. false: the steward as before
 
 [web]                  # the habitat page
 port = 8765            # http://127.0.0.1:8765/ (this Mac only; the next free port if it is taken)

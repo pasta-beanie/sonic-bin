@@ -53,6 +53,7 @@ class Depth:
         self.dwet, self.rwet = np.zeros((max_block, 2)), np.zeros((max_block, 2))
         self._base = (dict(c), {k: dict(v) for k, v in self.sends.items()})
         self._space_over = {}                     # a style's space (set_space): none
+        self.send_x = {}                          # part -> x its reverb send (the homeostat's, engine.wire); {}: as the world says
         self.hpf = None                           # the reverb input's high-pass (reverb_hpf_hz), and its state
         self.dhpf = None                          # ... and the echo input's
         self.mono_lo = None                       # with them: the wet return folded to mono below MONO_BELOW_HZ
@@ -129,6 +130,8 @@ class Depth:
                 xa = x * g if cut is None else x * (g * cut[:, None])
                 rest -= xa
                 pa, pr = dsd.get(name, a), rsd.get(name, r)
+                if self.send_x:
+                    pr *= self.send_x.get(name, 1.0)
                 if pa:
                     ds += pa * xa
                 if pr:

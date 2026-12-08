@@ -178,7 +178,7 @@ class Session:
             from .nodes.steward_live import for_session       # [steward] mode: off, shadow or act
             self.steward = for_session(self.cfg["steward"], self.console,
                                        getattr(self.ears, "ring", None), self.sr, ev,
-                                       sounding=lambda: bool(self.engine.playing))
+                                       sounding=lambda: bool(self.engine.playing), engine=self.engine)
 
     def _start_pump(self):
         from .osc.sender import EventPump, OscOut

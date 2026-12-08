@@ -56,11 +56,16 @@ def sentence(entry: dict, audition=None) -> str:
         other = "other accents" if role == "accents" else f"another {role}"
         if cond == "explore":
             return f"nothing was wrong and I was curious, so I'm trying {other} ({new} in for {old})."
+        if cond == "range" or "rewires" in why:
+            was = "were" if role == "accents" else "was"
+            return f"the {role} {was} still out of balance after rewiring, so I'm trying {other} ({new} in for {old})."
         return f"{WHY.get(cond, 'the mix drifted')}, so I'm trying {other} ({new} in for {old})."
     gain = entry.get("gain")
     if what == "keep":
         if cond == "explore":
             return f"kept {new} in the {role}: the mix stayed healthy with it."
+        if cond == "range" or "sits in its range" in why:
+            return f"kept {new} in the {role}: it sits in balance and the mix stayed healthy."
         if cond == "lowmid" and gain is not None:
             return f"kept {new} in the {role}: the mud cleared by {abs(gain):.1f} dB and the mix stayed healthy."
         if cond == "movement":
@@ -72,6 +77,8 @@ def sentence(entry: dict, audition=None) -> str:
             return f"{back}: {new} never settled in."
         if "health got worse" in why:
             return f"{back}: {new} made the mix too loud or too peaky."
+        if "still out of its range" in why:
+            return f"{back}: {new} was out of balance too."
         if "no clear change" in why:
             return f"{back}: {new} made no clear difference."
         if cond == "lowmid":

@@ -183,6 +183,7 @@ class Group:
         self.view: dict = {}
         self.couple = {"strength": 0.0, "scale": 1.0}   # the drone making room in the texture (Couple)
         self.couple_log: list = []                       # (t, drone dB, wanted 0-1, smoothed, density scale)
+        self.wires: dict = {}                            # the homeostat's wiring: part -> (level dB, room send x); {}: untouched
 
     def _in(self) -> list:
         """The parts playing now, as (part, seat)."""
@@ -474,6 +475,12 @@ class Group:
         """A newcomer for part r, built now; the group takes it once the old one is due, at a bar line."""
         self.seats[r].offer = Offer(gid, self.build(r, gid, genome), dict(info or {}))
 
+    def wire(self, r: str, level_db: float, send: float) -> None:
+        """The homeostat's (nodes/homeostat.py): part r's level and its send to the shared room glide
+        to these over a few seconds (the engine's: Engine.wire)."""
+        self.wires = {**self.wires, r: (round(float(level_db), 2), round(float(send), 3))}
+        self.p._engine.wire(r, 10.0 ** (float(level_db) / 20.0), float(send))
+
     def queue(self, combo: Pending) -> None:
         """A saved combination, from the next bar line."""
         self.pending = combo
@@ -513,7 +520,7 @@ class Group:
                           "ready": s.offer is not None, "silent": self.silent(r), "influence": self.influence(r)}
                       for r, s in self.seats.items()},
             "swell": round(sum((self.sc.swell(t, r) + 1) / 2 for r in ROLES) / 4, 3),
-            "motion": dict(self.motion), "couple": dict(self.couple),
+            "motion": dict(self.motion), "couple": dict(self.couple), "wires": dict(self.wires),
             "rate": round(self.rate, 3), "life_range": list(LIFE_BARS), "breeder": self.breeder,
             "breeder_note": self.breeder_note, "breeder_warn": self.breeder_warn,
             "style": self.style_name,

@@ -6,6 +6,11 @@ bar (BAR_S of audio) the steward (nodes/steward.py) is handed the last WINDOW_S 
                                "shadow": it decides and logs, and acts on nothing
                                "act": it auditions, keeps and reverts through the group's swap path
 
+  config.toml [steward] homeostat = true   the homeostat steward (nodes/homeostat.py) in its place, in the
+                               same mode: each part is heard on its own (a PartRing on the engine), rewired
+                               when it leaves its range, and the steward's audition is its last resort.
+                               false: the steward exactly as before, and nothing is added to the engine
+
 Acting, each audition, keep and revert is one sentence in the steward's diary (nodes/diary.py), which
 the habitat page shows under "what changed tonight". Its candidates are the population's living
 organisms (never one Ben kicked out), read again every POOL_EVERY_S; nothing in the population is
@@ -65,8 +70,9 @@ class LiveSteward:
     settles again (steward.SETTLE_S) once it plays."""
 
     def __init__(self, console, ring, sr: int, candidates, mode: str = "shadow", diary=None, seed: int = 1,
-                 sounding=lambda: True):
+                 sounding=lambda: True, parts=None, rewires=None):
         self.console, self.ring, self.sr = console, ring, int(sr)
+        self.parts, self.rewires = parts, rewires   # the homeostat's: each part's ring (None: the plain steward), its log
         self.candidates = candidates
         self.sounding = sounding    # is the set playing (not stopped)? A stopped set is never judged
         self.mode, self.diary, self.seed = mode, diary, seed
@@ -110,7 +116,12 @@ class LiveSteward:
         t = w / self.sr
         if g is not self._group or self.steward is None:       # a new group (start, reload): a new steward
             self._group = g
-            self.steward = Steward(self._pool(), mode=self.mode, seed=self.seed, diary=self.diary)
+            if self.parts is not None:
+                from .homeostat import Homeostat
+                self.steward = Homeostat(self._pool(), mode=self.mode, seed=self.seed, diary=self.diary,
+                                         rewires=self.rewires)
+            else:
+                self.steward = Steward(self._pool(), mode=self.mode, seed=self.seed, diary=self.diary)
             self.steward.since = self.steward.hold_since = t
             self._pool_at, self._said = t, 0
         elif t - self._pool_at >= POOL_EVERY_S and self.steward.aud is None:
@@ -122,7 +133,11 @@ class LiveSteward:
         x = window(self.ring, w, int(WINDOW_S * self.sr), self.sr)
         if x is None:
             return
-        self.steward.check(t, x, self.sr, g)
+        if self.parts is not None:
+            from .homeostat import RING_S
+            self.steward.check(t, x, self.sr, g, self.parts.last(min(RING_S, self.parts.written / self.sr), self.sr))
+        else:
+            self.steward.check(t, x, self.sr, g)
         self.fails = 0
         for d in self.steward.log[self._said:]:
             if d["what"] != "hold":
@@ -131,7 +146,7 @@ class LiveSteward:
 
 
 def for_session(cfg: dict, console, ring, sr: int, evolution, diary_path=None,
-                sounding=lambda: True) -> LiveSteward | None:
+                sounding=lambda: True, engine=None, rewires_path=None) -> LiveSteward | None:
     """The live set's steward from config.toml [steward], or None: mode "off", no live ring, or no
     population to audition from (evolve = false)."""
     mode = mode_of(cfg)
@@ -151,6 +166,14 @@ def for_session(cfg: dict, console, ring, sr: int, evolution, diary_path=None,
                 out[gid] = g
         return out
 
-    log.info("steward: %s (config.toml [steward] mode)", mode)
+    parts = rewires = None
+    if bool(filled("steward", cfg)["homeostat"]):
+        if engine is None:
+            log.warning("steward: the homeostat was asked for but there is no engine to listen to: the plain steward")
+        else:
+            from .homeostat import PartRing, Rewires
+            parts = engine.parts_tap = PartRing(int(sr))
+            rewires = Rewires(rewires_path) if mode == "act" else None
+    log.info("steward: %s%s (config.toml [steward])", mode, ", as a homeostat" if parts is not None else "")
     return LiveSteward(console, ring, sr, candidates, mode=mode, diary=Diary(diary_path) if mode == "act" else None,
-                       seed=int(filled("steward", cfg)["seed"]), sounding=sounding)
+                       seed=int(filled("steward", cfg)["seed"]), sounding=sounding, parts=parts, rewires=rewires)

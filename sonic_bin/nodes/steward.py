@@ -150,6 +150,7 @@ class Audition:
     before: dict                # the prompting measure before (median of the last windows)
     settled_at: float | None = None
     after: list = field(default_factory=list)
+    verdict: object = None      # cond "range" (the homeostat's last resort): a function, is the part in its range now?
 
 
 class Steward:
@@ -171,6 +172,7 @@ class Steward:
         self.hold_since = 0.0
         self.seen = (0, 0)                      # (chords, swaps) the group had at the last check
         self.genomes: dict = {}                 # id -> genome of everyone it has seen play (for reverts)
+        self.own = True                         # False (the homeostat's, nodes/homeostat.py): it starts no audition by itself
 
     def _say(self, t: float, what: str, role: str | None, why: str, **nums) -> None:
         self.log.append({"t": round(t, 1), "what": what, "role": role, "why": why, "mode": self.mode, **nums})
@@ -192,7 +194,7 @@ class Steward:
         if self.aud is not None:
             self._judge(t, M, settled, group)
             return
-        if not settled:
+        if not settled or not self.own:
             return
         conds = departures(M, self.healthy)
         for c in ("lowmid", "movement"):
@@ -248,6 +250,30 @@ class Steward:
             return True
         return False
 
+    def try_part(self, t: float, role: str, why: str, group, verdict) -> bool:
+        """The homeostat's last resort: audition one other organism (drawn at random) in this part.
+        It is kept if verdict() says the part sits in its range with it and the mix stayed healthy,
+        and the old one comes back if not. False: nobody to try, or the part is not free."""
+        seat = group.seats[role]
+        if self.aud is not None or self.cool.get(role, -1.0) > t or not seat.playing or seat.offer is not None:
+            return False
+        here = group.here()
+        pool = [(gid, g) for gid, g in self.pool.get(role, {}).items() if gid not in here]
+        if not pool:
+            return False
+        gid, g = pool[int(self.rng.integers(len(pool)))]
+        self.aud = Audition(role, "range", seat.node.gid, gid, t, self._recent(None), verdict=verdict)
+        self.genomes[gid] = g
+        M = self.history[-1][1] if self.history else {}
+        self._say(t, "audition", role, f"{why}: {seat.node.gid} -> {gid}", before=self.aud.before, **M)
+        if self.mode == "act":
+            group.offer(role, gid, g, {"parents": [], "steward": "range"})
+            group.kick(role, seat.node.gid)
+        else:
+            self.aud = None
+            self.cool[role] = t + COOLDOWN_S
+        return True
+
     def _recent(self, cond: str | None, n: int = 3) -> dict:
         rows = [m for _, m in self.history[-n:] if m.get("lowmid_db") is not None]
         if not rows:
@@ -271,6 +297,16 @@ class Steward:
         now = {k: float(np.median([m[k] for m in a.after[-SUSTAIN:]])) for k in ("lowmid_db", "movement", "level_db", "peak_db")}
         b = a.before
         healthy = now["peak_db"] <= max(PEAK_MAX_DB, b.get("peak_db", -99) + 0.5) and now["level_db"] - b.get("level_db", now["level_db"]) <= LOUDER_MAX_DB
+        if a.cond == "range":                       # the homeostat's: is the part in its range with the newcomer?
+            ok = a.verdict() if a.verdict is not None else None
+            nums = {"before": {k: round(v, 3) for k, v in b.items()}, "after": {k: round(v, 3) for k, v in now.items()}}
+            if not healthy:
+                self._end(t, "revert", "the mix's health got worse", group, **nums)
+            elif ok:
+                self._end(t, "keep", "the part sits in its range with it and the mix stayed healthy", group, **nums)
+            elif t - a.settled_at >= DEADLINE_S:
+                self._end(t, "revert", "still out of its range with the newcomer: back to what was known", group, **nums)
+            return
         if a.cond == "explore":                     # nothing to fix: it must not make either measure worse
             conds = departures(now, self.healthy)
             gain = min(_better("lowmid", b["lowmid_db"], now["lowmid_db"]) / MARGIN["lowmid"],

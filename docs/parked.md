@@ -24,3 +24,12 @@ The 60-second ambient clip phase finished on 5 Dec 2026, and with it the rule th
 - **Unrenderable claims:** dreams only say what the ambient world can play. Things Ears hears but the world can't steer (the 24 s repeat, the stereo flips, the exact thump times) are left out of the bank (7 Dec 2026).
 - **Dreaming from a dream:** feed a dream render's Ears notes back in as the next source, a chain of mishearings drifting further each step (7 Dec 2026).
 - **Longer dreams:** renders are 20 s, so slow swells and the source's 24 s repeat can't show; a 60 s run is one flag away (`--seconds 60`) but five times slower (7 Dec 2026).
+
+## Homeostat steward (feature 1 of the cybernetics plan, built 8 Dec 2026)
+
+- **A rule against jumps that go the wrong way:** a rewire is blind, so a part that is already too loud can be jumped louder still (seen: +5.6 dB on a pad 9 dB over). Option: still random, but never further in the direction that is already wrong. Roughly doubles the hit rate; less pure Ashby. Ben's call (8 Dec 2026).
+- **A random feedback gain in place of a random level:** closer to Ashby's machine. Each rewire would draw how strongly a part's level follows its own loudness error (and the other part's), so a good draw corrects itself continuously and a bad one runs away and is redrawn. Bigger change; parked until Ben has heard the simple version (8 Dec 2026).
+- **A tone lever:** level, room send and coupling cannot move a part's own brightness, so a part that is only too bright or too dark goes straight to a swap. A gentle tilt filter per part would give the homeostat something to rewire for brightness. New DSP on the audio thread, so not without Ben (8 Dec 2026).
+- **Ranges from more than one liked four:** the brightness ranges come from one four and are narrow (the drone's is 47 to 60 Hz, one key). Live, most newcomers would sit outside them. Measure two or three more liked sessions, or widen by hand, before the homeostat runs live. The accents have no range at all: that four's accents never play (8 Dec 2026).
+- **The wiring on the habitat page:** the group already publishes each part's level and room send (`wires`); the page does not show them (8 Dec 2026).
+- **Rewires in the steward's diary:** they are in their own log (`logs/steward-rewires.txt`) because the diary is public on the radio page. Ben decides if and when they join it (8 Dec 2026).

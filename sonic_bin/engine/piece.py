@@ -38,17 +38,18 @@ _load_counter = itertools.count()
 
 
 class Layer:
-    __slots__ = ("index", "name", "gain", "muted", "soloed")
+    __slots__ = ("index", "name", "gain", "muted", "soloed", "trim")
 
     def __init__(self, index: int, name: str):
         self.index, self.name = index, name
         self.gain = 1.0
+        self.trim = 1.0        # the homeostat's level for this layer's part (engine: Engine.wire); 1 = untouched
         self.muted = False
         self.soloed = True     # engine sets False for non-solo layers when a solo is active
 
     @property
     def eff(self) -> float:
-        return 0.0 if (self.muted or not self.soloed) else self.gain
+        return 0.0 if (self.muted or not self.soloed) else self.gain * self.trim
 
 
 def list_pieces() -> list[str]:

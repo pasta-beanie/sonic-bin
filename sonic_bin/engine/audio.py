@@ -10,6 +10,8 @@ from __future__ import annotations
 import time
 import traceback
 
+import math
+
 import numpy as np
 
 from .bus import Bus
@@ -66,6 +68,8 @@ class Engine:
         self.out_full = np.zeros((max_block, 2), np.float32)
         self.depth = None                       # the room and the echo (engine/depth.py; set_depth)
         self.depth_parts = None                 # {part: [layer index]}: the piece's parts, each sent on its own
+        self.parts_tap = None                   # the homeostat's ears (nodes/homeostat.PartRing): each part alone, before the room
+        self.wires = None                       # the homeostat's hands: {part: (level gain, room send x)}, glided to (wire())
         self.sense_bus = None                   # ... and the organism-only master chain its sensors hear
         self.cyber_rings = None                 # live: shared-memory rings read by the control process
         self.inline_control_s = 0.0             # offline: time spent computing control ticks inline
@@ -74,6 +78,28 @@ class Engine:
         self.s1 = np.zeros(max_block)
         self.s2 = np.zeros(max_block)
         self.s3 = np.zeros(max_block)
+
+    WIRE_S = 3.0                                # a rewire glides in over about three of these (never a click)
+
+    def wire(self, part: str, level: float = 1.0, send: float = 1.0) -> None:
+        """The homeostat's (nodes/homeostat.py): part's level (a gain on its layers) and its send to
+        the shared room (x its world send) glide to these. Never called: nothing is touched, and the
+        sound is bit for bit as before."""
+        w = dict(self.wires or {})
+        w[part] = (float(level), float(send))
+        self.wires = w                          # (one assignment: the audio thread sees the old or the new)
+
+    def _glide_wires(self, n: int) -> None:
+        k = 1.0 - math.exp(-n / (self.WIRE_S * self.sr))
+        layers = self.piece.layers if self.piece is not None else []
+        ix = self.depth_parts or {}
+        for part, (level, send) in self.wires.items():
+            for i in ix.get(part, ()):
+                lay = layers[i]
+                lay.trim += (level - lay.trim) * k
+            if self.depth is not None and hasattr(self.depth, "send_x"):
+                cur = self.depth.send_x.get(part, 1.0)
+                self.depth.send_x[part] = cur + (send - cur) * k
 
     def set_depth(self, depth) -> None:
         """The room and the echo around the piece (engine/depth.py)."""
@@ -122,6 +148,8 @@ class Engine:
             self.layer_buf[:nl, :n].fill(0.0)
         if cy is not None:
             self._apply_cyber(bstart)           # results due by the start of this (tick-aligned) block
+        if self.wires is not None:
+            self._glide_wires(n)
         if self.playing and self.piece is not None:
             self._sequence(bstart, bend)
         self._render_voices(mix, bstart, n)
@@ -129,6 +157,8 @@ class Engine:
             mix += self.layer_buf[:nl, :n].sum(axis=0)
         if self.layer_meter is not None:
             self.layer_meter.add(self.layer_buf[:nl, :n], bstart)
+        if self.parts_tap is not None and self.depth_parts is not None:
+            self.parts_tap.write(self.layer_buf, self.depth_parts, n)
         if self.pre_tap is not None:            # offline timing checks: the dry mix, before effects
             self.pre_tap.append(mix.copy())
         if cy is not None:
@@ -264,6 +294,9 @@ class Engine:
             self.layer_meter = LayerMeter(self.sr)
         else:
             self.layer_meter = None
+        self.wires = None                               # a new piece: nobody has rewired it
+        if self.depth is not None and hasattr(self.depth, "send_x"):
+            self.depth.send_x = {}
         dp = getattr(inst.module, "DEPTH_PARTS", None)     # layer -> part (drone, pad ...): each its own sends
         if dp:
             ix = {}
