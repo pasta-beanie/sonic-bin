@@ -14,7 +14,8 @@ was dreamed with what came out. The point is new sounds: hot dreams push away fr
 
 - Never write into `ears/sessions/` and never change how Ears works. Everything goes in `ears/dreams/`
   (git-ignored); the tool refuses any other place.
-- Read only: nothing under `evo/`, no `config.toml` edits, no breeding, nothing sent to the Pi.
+- Read only: nothing under `evo/`, no `config.toml` edits, no breeding. The one thing sent to the Pi is the
+  dreams themselves, to its dream page (step 4).
 - Python: `.venv/bin/python` from the repo root.
 - Ben doesn't read code: report what each dream says, what it sounds like, and what Ears measured.
 
@@ -109,7 +110,16 @@ Then how to play them:
 for f in ears/dreams/<run>/t*/dream.wav; do echo "$f"; afplay "$f"; done
 ```
 
-Ask Ben for + or − on each, coolest first. When he answers:
+Always send the dreams to the Pi's dream page (Ben's standing yes, 9 Dec 2026), so he can vote from his phone,
+then check they arrived and give him http://raspberrypi.local:8770/:
+
+```
+.venv/bin/python -m sonic_bin.dreaming send-dreams ears/dreams/<run or listening set>
+curl -s http://raspberrypi.local:8770/dreams.json
+```
+
+A + there makes a founder on the Pi at once. If he votes here instead, ask for + or − on each, coolest
+first. When he answers:
 
 ```
 .venv/bin/python -m sonic_bin.dreaming vote ears/dreams/<run> --votes "+ - + + -" --note "<his note>"
