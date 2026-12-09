@@ -70,6 +70,10 @@ LABELS = {
     "weather": {"swell_s": "the two slow swells' periods", "depth": "how deep the slow swells are",
                 "chord_s": "how long each chord holds (shortest, longest)"},
 }
+QUORUM_LABELS = {"quorum": "how crowded the room may get before this part backs off",   # every part has these
+                 "quorum_hyst": "the gap between backing off and coming back (no flicker)"}  # (evo/genome.py QUORUM)
+for _part in ("drone", "pad", "texture", "accents"):
+    LABELS[_part].update(QUORUM_LABELS)
 UNITS = {"root_hz": "Hz", "drift_cents": "cents", "detune_cents": "cents", "grain_ms": "ms", "density_hz": "/s",
          "per_min": "/min", "delay_l_ms": "ms", "delay_r_ms": "ms", "reverb_hpf_hz": "Hz", "field_band": "Hz"}
 
