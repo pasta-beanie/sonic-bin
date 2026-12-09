@@ -4,9 +4,16 @@ A cybernetic experiment: a population of sound organisms that evolves on its own
 
 ## Start
 
-The easiest way is the **Sonic Bin** app (since 9 Dec): open it from Spotlight, Launchpad or `~/Applications`. sonic-bin starts in the background with no Terminal window, the habitat page opens, and closing the page leaves it playing. A waveform in the menu bar (dimmed when stopped) has **Open page**, **Stop / Start sonic-bin**, **Show log** (`logs/launcher.log`) and **Quit** (which stops sonic-bin too). Opening the app again shows the page, or starts sonic-bin if it was stopped. If a set is already playing (started from a terminal), the app uses that one rather than starting a second.
+The easiest way is the **Sonic Bin** app (since 9 Dec): open it from Spotlight, Launchpad or `~/Applications`. sonic-bin starts in the background with no Terminal window, the habitat page opens, and closing the page leaves it playing. Opening the app again shows the page, or starts sonic-bin if it was stopped. If a set is already playing (started from a terminal), the app uses that one rather than starting a second.
 
-The app is built from `launcher/SonicBin.swift` by `launcher/build.sh` (run it again after changing the Swift file; it needs Xcode's command-line tools). It runs `run.py nodes --keep-playing`.
+In the menu bar, four small bars move with the drone, pad, texture and accents (flat when paused, dimmed when stopped, still if macOS is set to reduce motion). Its menu:
+
+- the state and the chord (e.g. "sonic-bin is playing · I ionian");
+- the four playing now, each with **−** and **+**: one vote, exactly like the page's (a part that makes no sound is greyed out). The menu stays open, so you can vote on several;
+- **Save this four**, **Pause / Play** and a **volume** slider (it can only turn sonic-bin down, like the page's);
+- **Open page**, **Stop / Start sonic-bin**, **Show log** (`logs/launcher.log`) and **Quit**, which stops sonic-bin too (so does any other way the app is closed).
+
+The app talks to sonic-bin the way the page does, on this Mac only. It is built from `launcher/SonicBin.swift` and its icon from `launcher/icon.swift` (`launcher/icon-preview.png` shows it) by `launcher/build.sh`; run that again after changing either (it needs Xcode's command-line tools). It runs `run.py nodes --keep-playing`. For a silent test with no page: `open -n --env SONICBIN_EXTRA="--device none --no-browser" ~/Applications/Sonic\ Bin.app`.
 
 Or double-click **Sonic Bin.command** in this folder, or open a terminal and run:
 
@@ -38,6 +45,7 @@ Useful variations:
 | `python3 run.py --device "MacBook"` | play through a particular output, matched by part of its name |
 | `python3 run.py --no-gui` | no page: terminal keys only |
 | `python3 run.py --keep-playing` | closing the page doesn't quit (the app uses this) |
+| `python3 run.py --no-browser` | serve the page without opening it (for tests) |
 | `python3 run.py --osc-verbose` | send every OSC message (the older `/sonicbin/...` set and the CHOP mirror), not only the `/sb/...` set |
 
 ### The habitat page

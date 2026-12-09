@@ -520,6 +520,7 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--seconds", type=float, help="quit automatically after this many seconds")
     ap.add_argument("--no-keys", action="store_true", help="ignore terminal keys")
     ap.add_argument("--no-gui", action="store_true", help="no habitat page (terminal only)")
+    ap.add_argument("--no-browser", action="store_true", help="serve the habitat page but don't open it (for tests)")
     ap.add_argument("--keep-playing", action="store_true",
                     help="closing the habitat page doesn't quit (the menu-bar launcher uses this; it stops sonic-bin itself)")
     ap.add_argument("--osc-verbose", action="store_true",
@@ -561,6 +562,8 @@ def run(argv: list[str]) -> int:
         cfg["osc"]["verbose"] = True
     if args.keep_playing:
         cfg["web"]["quit_when_closed"] = False
+    if args.no_browser:
+        cfg["web"]["open_browser"] = False
     if args.rate is not None:
         cfg["nodes"]["evolution_rate"] = min(1.0, max(0.0, args.rate))
     config_mod.use(cfg)                              # this run's settings, for the group and every page
