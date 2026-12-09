@@ -25,3 +25,26 @@ Dreaming Ears runs: invented descriptions of real Ears sessions, what the real E
 - **0.5 drifting** +: A disused salt mine, deep underground. The rumble is a conveyor belt still turning in a far gallery, grinding and patient. The tones are air moving through long brass pipes, heavy open fifths, bittersweet. Up the shaft, the ventilation fans hum through a broken door. Grit trickles down the walls in fine, crumbling grains. The cavern is enormous: every sound takes sixteen seconds to die. Ears: A moderate, dark, pure-toned texture: sparse (0.1 onsets/s) and irregular, repeating with variation. Claims heard 1/2; from liked 0.8.
 - **0.7 dreaming** +: A planetarium after closing time. The projector's fan breathes under the floor, quieter than before. Overhead a floating chord turns slowly, like the star field drifting across the dome. Clouds of light are drawn backwards over the curve of the ceiling, swelling and gone. Out in space a transmission crackles in and fades. Once or twice a far bell pings, like a satellite passing. Ears: A moderate, dark, pure-toned texture: sparse (0.2 onsets/s) and irregular, repeating with variation. Claims heard 2/2; from liked 0.7.
 - **0.9 lucid** +: A hayloft in a summer storm, the barn huge and dark around it. Up in the loft an old harmonium holds a thick, warm suspended chord, wheezing slowly. Under the boards a tractor idles in the next field, low and steady, with no breath in it. Outside, wet leaves move in the wind. Fine grains tick on the roof like the last of the rain. Now and then a soft pluck, like a hand brushing a fence wire. Ears: A moderate, dark, pure-toned texture: sparse (0.0 onsets/s) and irregular, repeating with variation. Claims heard 0/1; from liked 0.2.
+
+## 20261209 dream hour (blind set of 16, voted on the Pi page)
+
+About 115 dreams in 23 rounds (13:32 to 14:15), all synth but one, with the big room kept on purpose. Ben picked 16 blind and voted 13 + and 3 −. Below: the kind, what the dream said, then Ben's words.
+
+- **frozen** +: a temple gong touched once, its hum swells and freezes in the hall.
+- **motif** +: the sleeper hums five slow notes, each caught by a long echo so the tune overlaps itself. Ben: "boards of canada vibes".
+- **dropped** +: a stone knocks down a well, a long silence, a far splash, the well rings.
+- **mouth** +: a cave ritual, a deep drum answered by a hummed voice, three times. Ben: "cinematic".
+- **pulse** +: a one-minute procession: hummed chord, a big drum at walking pace, a small drum three against two, a bell.
+- **pulse** +: a heartbeat heard from inside, with a soft chord far above.
+- **wind** +: one minute of wind through a roofless church's organ pipes, in gusts. Ben: "spooky in a good way".
+- **pulse** +: a night train's wheels across the fields over a low chord.
+- **mouth** +: one minute of a foggy harbour, two ships' horns answering across the water.
+- **baseline** (ambient world) +: a lighthouse in fog. Ben: "so cool".
+- **struck** +: a church bell under a reservoir, tolling slowly in the current.
+- **pulse** −: one minute of a gamelan far below, the second player dropping out and back.
+- **motif** −: a carousel winding down, its last notes sagging.
+- **deep** −: something huge walking across a flooded quarry, 55 Hz steps.
+- **motif** +: three flute notes piling into a chord through a long echo.
+- **cut** +: a film-score chord swells for half a minute, cuts dead, then far thuds and two glass notes.
+
+Pattern: the dreams he liked are places with one event or one slow line, given room (a bell, a well, horns, wind, a hum). The three he dropped all repeat a busy or steady figure for the whole clip (a gamelan loop, a slowing tune, a regular low step).

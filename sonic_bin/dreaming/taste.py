@@ -91,6 +91,8 @@ def gather(fetch: bool = True) -> list[dict]:
     """Every vote on a dream: [{folder, v (1 or -1), mechanism, comment, from}], one per dream (the latest wins)."""
     seen: dict = {}
     for x in _mac_votes() + _pi_votes(fetch):
+        if x["mechanism"] == "?" and x["folder"] in seen:   # the Pi didn't know the kind: keep the Mac's label
+            x = dict(x, mechanism=seen[x["folder"]]["mechanism"])
         seen[x["folder"]] = x
     return list(seen.values())
 
