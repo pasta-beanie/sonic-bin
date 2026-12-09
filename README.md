@@ -4,7 +4,11 @@ A cybernetic experiment: a population of sound organisms that evolves on its own
 
 ## Start
 
-Double-click **Sonic Bin.command** in this folder (drag it to the Dock to keep it there), or open a terminal and run:
+The easiest way is the **Sonic Bin** app (since 9 Dec): open it from Spotlight, Launchpad or `~/Applications`. sonic-bin starts in the background with no Terminal window, the habitat page opens, and closing the page leaves it playing. A waveform in the menu bar (dimmed when stopped) has **Open page**, **Stop / Start sonic-bin**, **Show log** (`logs/launcher.log`) and **Quit** (which stops sonic-bin too). Opening the app again shows the page, or starts sonic-bin if it was stopped. If a set is already playing (started from a terminal), the app uses that one rather than starting a second.
+
+The app is built from `launcher/SonicBin.swift` by `launcher/build.sh` (run it again after changing the Swift file; it needs Xcode's command-line tools). It runs `run.py nodes --keep-playing`.
+
+Or double-click **Sonic Bin.command** in this folder, or open a terminal and run:
 
 ```
 cd ~/Documents/claude/sound/python-music
@@ -33,6 +37,7 @@ Useful variations:
 | `python3 run.py --device none` | silent: visuals and OSC only, for building a TouchDesigner patch |
 | `python3 run.py --device "MacBook"` | play through a particular output, matched by part of its name |
 | `python3 run.py --no-gui` | no page: terminal keys only |
+| `python3 run.py --keep-playing` | closing the page doesn't quit (the app uses this) |
 | `python3 run.py --osc-verbose` | send every OSC message (the older `/sonicbin/...` set and the CHOP mirror), not only the `/sb/...` set |
 
 ### The habitat page

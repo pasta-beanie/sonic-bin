@@ -520,6 +520,8 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--seconds", type=float, help="quit automatically after this many seconds")
     ap.add_argument("--no-keys", action="store_true", help="ignore terminal keys")
     ap.add_argument("--no-gui", action="store_true", help="no habitat page (terminal only)")
+    ap.add_argument("--keep-playing", action="store_true",
+                    help="closing the habitat page doesn't quit (the menu-bar launcher uses this; it stops sonic-bin itself)")
     ap.add_argument("--osc-verbose", action="store_true",
                     help="send every OSC message (the /sonicbin/... set, CHOP mirror, tree), not only the /sb/ contract")
     ap.add_argument("--coupling", type=float, help="TouchDesigner loop: start with the loop ON at this coupling 0-1 "
@@ -529,6 +531,11 @@ def run(argv: list[str]) -> int:
     args = ap.parse_args(argv)
 
     sys.setswitchinterval(0.001)     # let the audio thread get the interpreter quickly
+    import signal
+
+    def _polite_stop(*_):            # the launcher's Stop (or kill) ends the set the same way as Esc: a fade, then a tidy close
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _polite_stop)
     gc_pauses = []
     if os.environ.get("SONICBIN_DIAG"):
         _gc_t = {}
@@ -552,6 +559,8 @@ def run(argv: list[str]) -> int:
         cfg["td"]["loop_on"] = True
     if args.osc_verbose:
         cfg["osc"]["verbose"] = True
+    if args.keep_playing:
+        cfg["web"]["quit_when_closed"] = False
     if args.rate is not None:
         cfg["nodes"]["evolution_rate"] = min(1.0, max(0.0, args.rate))
     config_mod.use(cfg)                              # this run's settings, for the group and every page
