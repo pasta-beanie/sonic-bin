@@ -13,7 +13,7 @@ In the menu bar, four small bars move with the drone, pad, texture and accents (
 - **Save this four**, **Pause / Play** and a **volume** slider (it can only turn sonic-bin down, like the page's);
 - **Open page**, **Stop / Start sonic-bin**, **Show log** (`logs/launcher.log`) and **Quit**, which stops sonic-bin too (so does any other way the app is closed).
 
-The app talks to sonic-bin the way the page does, on this Mac only. It is built from `launcher/SonicBin.swift` and its icon from `launcher/icon.swift` (`launcher/icon-preview.png` shows it) by `launcher/build.sh`; run that again after changing either (it needs Xcode's command-line tools). It runs `run.py nodes --keep-playing`. For a silent test with no page: `open -n --env SONICBIN_EXTRA="--device none --no-browser" ~/Applications/Sonic\ Bin.app`.
+The app talks to sonic-bin the way the page does, on this Mac only. It is built from `launcher/SonicBin.swift` and its icon from `launcher/icon.swift` (`launcher/icon-preview.png` shows it) by `launcher/build.sh`; run that again after changing either (it needs Xcode's command-line tools; add `--preview` to refresh the preview picture after changing the icon). Stop and Quit end any set the app finds playing, whoever started it, with the same fade as Esc. It runs `run.py nodes --keep-playing`. For a silent test with no page: `open -n --env SONICBIN_EXTRA="--device none --no-browser" ~/Applications/Sonic\ Bin.app`.
 
 Or double-click **Sonic Bin.command** in this folder, or open a terminal and run:
 

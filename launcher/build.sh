@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Builds "Sonic Bin.app" (the menu-bar launcher) into ~/Applications, pointed at this repo.
 # Run again after changing launcher/SonicBin.swift. Needs Xcode's command-line tools (swiftc).
+# --preview also refreshes launcher/icon-preview.png (in the repo) after changing launcher/icon.swift.
 set -e
 here="${0:A:h}"
 repo="${here:h}"
@@ -12,7 +13,7 @@ mkdir -p "$app/Contents/Resources"
 tmp="$(mktemp -d)"
 swift "$here/icon.swift" "$tmp/AppIcon.iconset" >/dev/null
 iconutil -c icns -o "$app/Contents/Resources/AppIcon.icns" "$tmp/AppIcon.iconset"
-cp "$tmp/AppIcon.iconset/icon_512x512@2x.png" "$here/icon-preview.png"
+[[ "$1" == "--preview" ]] && cp "$tmp/AppIcon.iconset/icon_512x512@2x.png" "$here/icon-preview.png"
 rm -rf "$tmp"
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

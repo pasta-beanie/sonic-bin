@@ -46,9 +46,15 @@ class TestWebBridge(unittest.TestCase):
     def test_commands_come_only_from_the_page(self):
         cmd = json.dumps({"cmd": "play_toggle"})
         self.assertEqual(self.req("POST", "/cmd", cmd)[0], 403)              # without the page's header
-        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "quit"}), {"X-Sonicbin": "1"})[0], 400)
+        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "dance"}), {"X-Sonicbin": "1"})[0], 400)
+        self.assertEqual(self.req("POST", "/", cmd, {"X-Sonicbin": "1"})[0], 404)          # commands go to /cmd only
         self.assertEqual(self.req("POST", "/cmd", cmd, {"X-Sonicbin": "1"})[0], 204)
         self.assertEqual(list(self.b.commands()), [("play_toggle",)])
+
+    def test_the_menu_bar_app_can_end_the_set(self):
+        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "quit"}))[0], 403)   # not from other pages
+        self.assertEqual(self.req("POST", "/cmd", json.dumps({"cmd": "quit"}), {"X-Sonicbin": "1"})[0], 204)
+        self.assertEqual(list(self.b.commands()), [("quit",)])
 
     def test_the_evolution_rate_slider_sends_a_value_between_0_and_1(self):
         h = {"X-Sonicbin": "1"}

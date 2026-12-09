@@ -17,7 +17,8 @@ POST /verdict  Ben's verdict on one organism, by id (evo/verdicts.py), kept at o
                                                                     (vote 0: a note alone)
                {"id", "role", "world", "kick": true}                kick it out (confirmed on the page); the
                                                                     group lets it go at the next bar line
-POST /cmd      {"cmd": "play_toggle" | "panic" | "td_toggle" | "td_up" | "td_down" | "save" | "load"},
+POST /cmd      {"cmd": "play_toggle" | "panic" | "td_toggle" | "td_up" | "td_down" | "save" | "load" | "quit"},
+               ("quit" ends the set as Esc does: the menu-bar app's Stop and Quit),
                or {"cmd": "evo_rate", "value": 0-1} (the evolution rate slider),
                or {"cmd": "volume", "value": 0-1} (the master gain, before the limiter; it can only turn down),
                or {"cmd": "mute", "role": "texture", "on": true | false} (silence one voice, from the page only)
@@ -50,7 +51,8 @@ CLASSIC = Path(__file__).with_name("habitat.html")
 WORKBENCH = Path(__file__).with_name("workbench.html")
 COMMANDS = {"play_toggle": ("play_toggle",), "panic": ("panic",), "td_toggle": ("td", "toggle"),
             "td_up": ("td", "up"), "td_down": ("td", "down"),
-            "save": ("nodes", "save"), "load": ("nodes", "load"), "new": ("nodes", "new")}
+            "save": ("nodes", "save"), "load": ("nodes", "load"), "new": ("nodes", "new"),
+            "quit": ("quit",)}
 VOTE_ROLES = ("drone", "pad", "texture", "accents")
 SNAP_KEYS = ("piece", "playing", "layers", "warn", "td", "nodes", "volume", "meters", "mutes")
 SNAP_EVERY_S = 0.1           # the status goes out at most this often (and only when it changed)
@@ -196,10 +198,13 @@ class WebBridge:
             def do_POST(self):
                 if not self._local() or self.headers.get("X-Sonicbin") != "1":
                     return self.reply(403)
-                if self.path.split("?", 1)[0] == "/workbench/render":
+                path = self.path.split("?", 1)[0]
+                if path == "/workbench/render":
                     return self._workbench_render()
-                if self.path.split("?", 1)[0] == "/verdict":
+                if path == "/verdict":
                     return self._verdict_post()
+                if path != "/cmd":
+                    return self.reply(404)
                 try:
                     body = self.read_json(LIMITS["habitat command"])
                     cmd = COMMANDS.get(body.get("cmd"))
