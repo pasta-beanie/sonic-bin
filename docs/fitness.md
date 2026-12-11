@@ -44,6 +44,10 @@ Every pre-listen records its scoring version. After a rule change, `rescore_livi
 
 **The quick listen** (10 s) only rejects unhealthy output. Music is judged on the full listen, so slow openings get a fair hearing.
 
+## Where breeding happens
+
+Only on the Raspberry Pi, around the clock (`docs/plan-pi-nursery.md`; the service `sonic-nursery`, 2 helpers at duty 0.5, a pause at 80 °C). Every offspring is pre-listened there with this critic, in the ambient world. The Mac never breeds `evo/styles/ambient`: it plays a pulled copy (`[nodes] breeder = "pi"`) and sends votes, saves and live reports to the Pi's inbox. In the first week (JOURNAL 17) that was about 1,400 births a day, 0.7 % rejected by the gate. On top of fitness, the taste model (`sonic_bin/evo/taste.py`, weight 0.21 of 0.8 on 11 December) and, since 8 December, the votes' nutrient field (`[nutrients]`) lean on which organisms breed and survive.
+
 ## Selection
 
 These shape which organisms breed, which survive, and which you hear:

@@ -445,3 +445,72 @@ Ben's redesigned habitat page (built outside the repo as a prototype) is now `so
 - **Dropped on purpose:** the spores and the chaos `r` readout. The readout was a logistic map running in the page itself, not anything sonic-bin measured, so it carried no information and was not put back.
 - **Monochrome (Ben):** the page is greys only; the four agents (and their ripples, haze and dots) keep their colours. The core turns white.
 - **Sound:** unchanged at the default volume of 1 (the gain stage does nothing then); tests pin the ceiling with volume moving under a +9.5 dBFS signal.
+
+## Experiment 17: the Pi nursery's first week (2026-12-04 to 2026-12-11)
+
+**Question.** With the Pi breeding around the clock and Ben voting from his phone and the Mac (Experiment 16, `docs/plan-pi-nursery.md`): does the taste model's accuracy climb as votes come in, does the living population move toward what the votes favour, and does the Pi stay healthy?
+
+**What changed during the week.** The plan was written for chip. The Pi bred chip until 5 December 13:35, then ambient (`evo/styles/ambient`, seeded from the ten founders); chip's files moved to `~/retired-chip-2026-12-06` on the Pi on 6 December. The worlds were merged on 6 December (fitness s4m). The phone clip page was retired on 7 December and replaced by the dream desk; the bnsh.io radio opened the same day; votes as weather (`[nutrients]`) went live on 8 December. So "the week" is one day of chip and six of ambient, and the numbers below keep them apart.
+
+**Sources (all read only).** The Pi's morning summaries (`logs/nursery-digest.log`), its 10-minute checks (`logs/overnight.log`), every vote's timestamp in the record (`history()`), and the services' state. Accuracy is the model's own leave-one-out check. Day-by-day accuracy recomputed from the record uses today's pre-listens (the population was relistened under s4m on 6 December), so it is close to, not identical with, what the model saw that day; the summaries' figures are what it saw.
+
+**1. The taste model's accuracy did not climb.** It settled at about 70 % and stayed there, because the votes stopped.
+
+| morning summary | votes in the model (Ben's) | right when each vote is left out | population |
+|---|---|---|---|
+| 4 Dec 16:04 | 15 (15) | 80 % | chip |
+| 4 Dec 16:30 (baseline) | 29 (29) | 76 %, weight 0.32 | chip |
+| 5 Dec 08:40 | 55 (54) | 73 % | chip |
+| 6 Dec 08:40 | 268 (40) | 71 % | ambient |
+| 7 Dec 08:40 | 318 | 70 % | ambient |
+| 8 Dec 08:40 | 321 | 70 % | ambient |
+| 9 to 11 Dec 08:40 | 328 (67 Ben's, 256 Claude's, 5 visitors') | 71 %, weight 0.21 of 0.8 | ambient |
+
+Votes cast on ambient, by day (every vote, not only the first per organism, which is what the model trains on):
+
+| day | Ben | Claude | radio visitors |
+|---|---|---|---|
+| 5 Dec | 153 (34 +, 119 −; mostly − on the habitat page) | 3 | |
+| 6 Dec | 37 | 457 (an overnight offline review) | |
+| 7 Dec | 2 | | 1 |
+| 8 Dec | 3 | | 4 |
+| 9 to 11 Dec | 0 | 0 | 0 |
+
+- Phone ratings: 72 in all, every one in the first three days: 36 on chip on 4 December (9 likes, 27 dislikes) and 36 on ambient on 5 and 6 December (23 likes, 13 dislikes). Then the clip page was retired.
+- On Ben's votes alone the model is right 70 % of the time with 40 of them (5 Dec), 66 % with 62 and 67 % with 67. More of his votes did not make it better. Claude's 256 overnight verdicts tripled the training set in one night and moved the overall figure by a point.
+- What the model favours turned over with the instrument: chip's 55 votes favoured wider stereo, quieter and brighter; ambient's 328 favour darker, quieter, a spectrum that changes faster and timbre that stays put. Ben's 67 ambient votes alone favour darker, faster-changing and wider. **Darker** is the strongest preference in both readings.
+
+**2. The living population moved toward the model's likes, except on the axis it weighs most.** The model's average chance that Ben likes a living organism (Ears descriptors from each one's latest pre-listen):
+
+| | start | end | the model's preference |
+|---|---|---|---|
+| ambient, P(like), all votes | 0.63 (the 10 founders, 5 Dec 13:35) | 0.79 (16 living, 11 Dec) | |
+| ambient, P(like), Ben's votes only | 0.56 | 0.72 | |
+| brightness (0-1) | 0.395 | 0.397 | darker (strongest) |
+| width | 0.48 | 0.79 | wider (Ben's votes); neutral (all) |
+| spectral change | 0.31 | 0.59 | faster |
+| loudness | 0.75 | 0.69 | quieter (all votes) |
+| chip, P(like) | 0.75 (4 Dec 16:27) | 0.71 (5 Dec, retired) | chip moved slightly away: narrower (0.43 to 0.32) against "wider" |
+
+Caveats: the taste factor itself steers selection (weight 0.21), so part of the rise is the model agreeing with its own choices; and the critic rewards change and width on its own (drift, space), so these two would likely have moved without votes. The one direction only votes ask for, darker, did not move at all.
+
+**Heard (Ears, one radio four rendered by the Pi this morning, 90 s; `ears/sessions/20261211-093349_week1_radio_four_end`).** The rumble floor and a pulsing 110 Hz drone carry it, under a bright band near 950 Hz and thin steady lines at 3-6 kHz; grain clouds thicken from almost nothing to 10-20 starts a second. Very wide, with the low end smeared (left and right correlate 0.06 under 180 Hz, the whole mix −0.27). Ease 0.00 (18 % of the loudness in 2-5 kHz). It sounds like the measured drift: wide and moving, not darker. One four is not the population; a founders-against-now comparison by ear was not made (the Mac was busy with another job, so no new renders).
+
+**3. Health.**
+
+| | |
+|---|---|
+| births (last 24 h at each summary) | 1,281 · 1,292 · 1,358 · 1,390 · 1,454 · 1,518 · 1,546 (5 to 11 Dec): about 11,100 from 4 Dec 13:00 to 11 Dec 08:40, about 1,550 of them chip |
+| rejected | 79 (0.7 %) |
+| peak temperature | 70 · 77 · 64 · 78 · 78 · 76 · 76 °C; the pause is at 80 °C, and there were no pauses |
+| stops and crashes | none. Every end in the log is a clean one: the bench, test runs and restarts for code updates (39 since 4 Dec 13:00, 32 of them on 4 to 6 December); the nursery has run since 8 Dec 18:07 without one, and systemd counts 0 restarts |
+| uptime | 6 days 17 h (since the reboot test on 4 December) |
+| disk | 219 GiB free of 235 (3 % used); the population folder is 85 MB, the record now kept small by fossils |
+| diversity | 4 of 4 niches throughout; biggest family 8 to 6; sound distance 0.46 to 0.51 (not comparable with chip's 0.84, a different measure of a different instrument) |
+| services | sonic-nursery and sonic-clip-page (now the dream desk and the Nursery page) running; sonic-digest.timer ran at 08:40 today; sonic-clips.timer is gone on purpose (clip page retired 7 Dec); sonic-radio and its refill timer, added 7 Dec, running |
+
+The bench's 55 °C peak (Experiment 16) became 76-78 °C under ambient: its pre-listens are longer (70 s, room on) and the radio renders a four every 40 minutes on top. The margin to the pause is 2-4 °C. A pause is safe (breeding waits), but a warm room would start causing them.
+
+**Verdict.** The Pi holds: about 1,400 births a day for a week, cool enough, nothing broken. Taste is still the bottleneck, now more than ever: in the last three days there were about 4,500 births and no votes at all, and the model is stuck near 70 % (two-thirds on Ben's own votes). The population drifted where the critic and the model agree (wider, more changing) but not where only Ben's taste points (darker).
+
+**Open (taste).** How Ben would like to vote now the phone page is gone (IDEAS 59); whether darkness should count in the critic, or only through votes.

@@ -257,6 +257,8 @@ peak 62 °C, no pauses
 
 ## Afterwards
 
+**Done 11 December** (JOURNAL 17; README "How the experiment is supervised"; `docs/fitness.md` "Where breeding happens"; IDEAS 59-61). In short: the Pi held all week (about 1,400 births a day, peaks 76-78 °C, no pauses or crashes); the taste model stayed near 70 % because the votes stopped after 8 December; the population moved wider and more changing, but not darker, the one direction only the votes ask for.
+
 All blocks and their checks were done on 4 December. A week of data starts then: the first write-up is due around 11 December.
 
 - Update README ("How the experiment is supervised"), `docs/fitness.md` (where breeding happens) and a JOURNAL experiment with the first week's numbers. The questions to answer: does the taste model's accuracy climb with phone ratings, and does the living chip population sound more like Ben's votes?
