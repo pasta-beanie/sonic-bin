@@ -10,8 +10,8 @@ Request: add a /api/history endpoint to the sonic-bin radio that returns the las
 - [x] 0 preflight (11 Dec 2026)
 - [x] 1 council: Opus, Sonnet, Fable, Codex answered; Gemini failed (CLI no longer supported). Files in superteam/council/
 - [x] 2 design doc: superteam/DESIGN.md (base P3 Opus, 28.7/30)
-- [x] 3 Ben's approval: "Approve" (11 Dec 2026). Open questions not answered: "went on air" taken as approved with the design; Pi deploy NOT authorised, ask at the end.
-- [ ] 4 build + verify
+- [x] 3 Ben's approval: "Approve" (11 Dec 2026). Open questions not answered: "went on air" taken as approved with the design; Pi deploy: Ben later said verbatim "Deploy to the Pi at the end too" (git pull + restart sonic-radio after stage 7; run `pi` first).
+- [x] 4 build + verify: Ben asked for the lighter path ("Lighter path"): full suite stopped, one verifier PASS (radio tests 42 OK, live local serve checked). Stages 5-7 skipped by Ben's choice.
 - [ ] 5 reviews
 - [ ] 6 fixes
 - [ ] 7 final verify, push

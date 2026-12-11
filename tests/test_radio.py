@@ -148,6 +148,90 @@ class TestRefill(Base):
         self.assertEqual(len(R.read_list(self.page)), 1)
 
 
+class TestHistory(Base):
+    """/api/history: the last HISTORY fours the Pi put on air, kept by the refill in history.json."""
+
+    def four(self, i):
+        parts = {r: {**p, "family": [{"id": "a09999", "gen": 1, "parents": []}],
+                     "visitors": {"up": 1, "down": 0, "kicks": 0, "notes": 1}} for r, p in FOUR["parts"].items()}
+        return {**FOUR, "id": f"r{i:010d}beef", "made": i, "liner": "a liner", "ears": "dark", "parts": parts}
+
+    def refill(self, n, start=1, fail_history=False):
+        from unittest import mock
+        made = iter(self.four(i) for i in range(start, start + n))
+
+        def make(page, root):
+            f = next(made)
+            (page / "fours" / f"{f['id']}.mp3").write_bytes(b"ID3")
+            return f
+        with mock.patch.object(R, "make_one", make), mock.patch.object(R, "temperature", lambda: 50.0):
+            if fail_history:
+                with mock.patch.object(R, "write_history", side_effect=OSError("disk said no")):
+                    return [R.refill(self.page, self.root, target=10, per_run=1) for _ in range(n)]
+            return [R.refill(self.page, self.root, target=10, per_run=1) for _ in range(n)]
+
+    def answer(self):
+        srv = R.serve(self.page, self.root, "127.0.0.1", 0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            r = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/history",
+                                       headers={"Origin": "https://bnsh.io"})
+            with urllib.request.urlopen(r, timeout=5) as resp:
+                return resp.status, resp.read(), resp.headers
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_twenty_newest_first_and_the_ten_on_air_marked(self):
+        self.refill(25)
+        kept = R.read_history(self.page)
+        self.assertEqual([f["id"] for f in kept], [f"r{i:010d}beef" for i in range(25, 5, -1)])
+        code, body, h = self.answer()
+        self.assertEqual(code, 200)
+        self.assertEqual(h["Cache-Control"], "public, max-age=60")
+        self.assertEqual(h["Access-Control-Allow-Origin"], "https://bnsh.io")
+        tracks = json.loads(body)["tracks"]
+        self.assertEqual(len(tracks), R.HISTORY)
+        self.assertEqual(len({t["id"] for t in tracks}), len(tracks))
+        self.assertEqual([t["on_air"] for t in tracks], [True] * 10 + [False] * 10)
+        for t in tracks[10:]:                                     # its MP3 is gone, it is still listed
+            self.assertFalse((self.page / "fours" / f"{t['id']}.mp3").exists())
+        for t in tracks[:10]:
+            self.assertTrue((self.page / "fours" / f"{t['id']}.mp3").exists())
+
+    def test_none_kept_yet_answers_what_is_on_air(self):
+        self.assertFalse((self.page / "history.json").exists())
+        code, body, _ = self.answer()
+        self.assertEqual(code, 200)
+        tracks = json.loads(body)["tracks"]
+        self.assertEqual([(t["id"], t["on_air"]) for t in tracks], [(FID, True)])
+
+    def test_a_lost_history_write_never_stops_the_radio_and_is_made_good(self):
+        self.refill(3)
+        out = self.refill(1, start=4, fail_history=True)[0]
+        self.assertEqual(out["made"], ["r0000000004beef"])                 # on air all the same
+        self.assertEqual(R.read_list(self.page)[0]["id"], "r0000000004beef")
+        self.assertNotIn("r0000000004beef", [f["id"] for f in R.read_history(self.page)])
+        self.refill(1, start=5)
+        self.assertEqual([f["id"] for f in R.read_history(self.page)][:3],
+                         ["r0000000005beef", "r0000000004beef", "r0000000003beef"])
+
+    def test_nothing_about_visitors_leaves_the_pi(self):
+        self.refill(3)
+        L = R.Ledger(self.page, self.root)
+        who = L.visitor("203.0.113.7")
+        f = R.read_list(self.page)[0]
+        L.give(who, f, "drone", "a00001", "vote", 1)
+        L.give(who, f, "texture", "a00003", "note", text="a private thought")
+        _, body, _ = self.answer()
+        for bad in (b"203.0.113", who.encode(), b"private thought", b"visitors", b"family", b"a09999",
+                    b"silent"):
+            self.assertNotIn(bad, body)
+        t = json.loads(body)["tracks"][0]
+        self.assertEqual(set(t), {"id", "made", "seconds", "key", "liner", "ears", "parts", "on_air"})
+        self.assertEqual(set(t["parts"]["drone"]), {"id", "gen"})
+
+
 class TestServer(Base):
     def setUp(self):
         super().setUp()

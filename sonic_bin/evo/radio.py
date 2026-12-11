@@ -31,6 +31,10 @@ The server answers:
                               line from the genes, evo/liner.py), its ears line (what the mix sounds
                               like, ears_for) and the visitors' tallies
   GET  /fours/<id>.mp3        one four
+  GET  /api/history           the last HISTORY fours that went on air, newest first: {"tracks": [...]},
+                              each slim (id, made, seconds, key, liner, ears, parts' ids and gens) with
+                              "on_air" true while its MP3 is still playable. "Played" means put on air
+                              by the Pi (a station log): the Pi never knows what any listener heard
   GET  /stats.json            the nursery (running or not, living, births), every verdict counted and
                               crowd vs curator as two numbers (tools/crowd.public) and the
                               steward's diary's newest lines of tonight (diary_lines)
@@ -64,6 +68,7 @@ SKIP_S = 32.0              # the opening build (accents come in at bar 7, 28 s):
 FADE_S = 4.0               # each four fades in and out over this; the page crossfades on top
 RADIO_LUFS = -16.0         # a little under the old clip page's -15: listened to, not judged on a phone (taste call)
 TARGET = _SETTINGS["radio"]["target"]      # 10:               # fours the radio holds
+HISTORY = 20               # fours /api/history remembers (page/history.json, rewritten by each refill)
 PER_RUN = _SETTINGS["radio"]["per_run"]    # 1:               # fours made per refill (one at a time: two in a row took the Pi to 78.5 °C, 7 Dec)
 HOT_C = 68.0               # no rendering above this (the nursery pauses at 80; a render adds several degrees)
 VISITOR_KICK = -2          # a visitor's kick, while there were kicks: a strong down-vote, never a retire
@@ -214,11 +219,38 @@ def read_list(page: Path) -> list:
         return []
 
 
-def write_list(page: Path, items: list) -> None:
+def write_list(page: Path, items: list, name: str = "radio.json") -> None:
     page.mkdir(parents=True, exist_ok=True)
-    tmp = page / f".radio.json.{os.getpid()}.part"
+    tmp = page / f".{name}.{os.getpid()}.part"
     tmp.write_text(json.dumps(items))
-    tmp.replace(page / "radio.json")                    # whole: the server reads it meanwhile
+    tmp.replace(page / name)                            # whole: the server reads it meanwhile
+
+
+def slim(four: dict) -> dict:
+    """A four as the history keeps it: only what radio.json already publishes, and of each part only
+    its id and generation (no family, no visitors' tallies)."""
+    out = {k: four[k] for k in ("id", "made", "seconds", "key", "liner", "ears") if k in four}
+    out["parts"] = {r: {"id": p.get("id"), "gen": p.get("gen")} for r, p in (four.get("parts") or {}).items()}
+    return out
+
+
+def read_history(page: Path) -> list:
+    try:
+        items = json.loads((Path(page) / "history.json").read_text())
+    except (OSError, ValueError):
+        return []
+    return [f for f in items if isinstance(f, dict) and "id" in f] if isinstance(items, list) else []
+
+
+def write_history(page: Path, on_air: list) -> None:
+    """The fours on air now, then the history before, without repeats, the newest HISTORY. Built from the
+    whole playlist on air, so a write that was lost is made good by the next refill."""
+    seen, out = set(), []
+    for f in [slim(f) for f in on_air] + read_history(page):
+        if f["id"] not in seen:
+            seen.add(f["id"])
+            out.append(f)
+    write_list(page, out[:HISTORY], "history.json")
 
 
 def refill(page: Path, root: Path, target: int = TARGET, per_run: int = PER_RUN, hot_c: float = HOT_C) -> dict:
@@ -237,6 +269,10 @@ def refill(page: Path, root: Path, target: int = TARGET, per_run: int = PER_RUN,
     items = made[::-1] + read_list(page)
     keep, gone = items[:target], items[target:]
     write_list(page, keep)
+    try:
+        write_history(page, keep)
+    except Exception as ex:                              # the history never stops the radio
+        print("no history:", ex, file=sys.stderr, flush=True)
     for f in gone:
         (page / "fours" / f"{f['id']}.mp3").unlink(missing_ok=True)
     return {"made": [f["id"] for f in made], "dropped": [f["id"] for f in gone], "on_air": len(keep),
@@ -455,6 +491,8 @@ class Handler(PageHandler):
         if path == "/verdicts.json":
             mids = [m for m in parse_qs(q).get("mids", [""])[0].split(",") if re.fullmatch(MID, m)]
             return self.reply_json(code=200, obj=self.ledger.states(mids[:100]))
+        if path == "/api/history":
+            return self.reply_json(code=200, obj=self.answers.get(path, self._history), cache="public, max-age=60")
         m = re.fullmatch(r"/fours/(r\d{10}[a-f0-9]{4})\.mp3", path)
         if m and (f := self.page / "fours" / f"{m.group(1)}.mp3").is_file():
             return self.reply(200, f.read_bytes(), "audio/mpeg", cache="public, max-age=604800, immutable")
@@ -468,6 +506,14 @@ class Handler(PageHandler):
             for p in f["parts"].values():
                 p["visitors"] = tal.get(p["id"], {"up": 0, "down": 0, "kicks": 0, "notes": 0})
         return items
+
+    def _history(self) -> dict:
+        on_air = read_list(self.page)
+        ids = {f["id"] for f in on_air}
+        tracks = [slim(f) for f in (read_history(self.page) or on_air)[:HISTORY]]   # none yet: what's on air
+        for f in tracks:
+            f["on_air"] = f["id"] in ids
+        return {"tracks": tracks}
 
     def _stats(self) -> dict:
         from .pi_pages import nursery_state

@@ -108,3 +108,12 @@ A running log of the six features that bring more of the ecosystem to the radio 
 ### 5. Dream hour: dropped (8 Dec)
 
 Ben dropped it before anything was built: the radio keeps picking its fours from the living as before, with no daily "dreamed" four. Nothing changed on the Pi or the page.
+
+## History (11 Dec)
+
+- **The route:** `GET /api/history` answers `{"tracks": [...]}`: the last 20 fours the radio played, newest first.
+- **What "played" means:** a four the Pi put on air, like a broadcaster's station log. The Pi has no stream: each listener's browser fetches `radio.json` and plays the MP3s itself, so the Pi never knows what anyone actually heard, and counting MP3 downloads would be wrong (they are cached and preloaded). `made` is when the four was rendered, which is when it went on air.
+- **What each track carries:** only what `radio.json` already publishes: `id`, `made`, `seconds`, `key`, `liner`, `ears`, and for each part its `id` and `gen`. No family strips, no visitors' tallies, nothing from the ledger. Each track also has `on_air`: true while it is still in the playlist and its MP3 can be played; only the newest 10 are (the refill deletes older MP3s). A test checks that no visitor hash, note text, address, tallies or family ever appear.
+- **How it is kept:** each refill (and a hand-run `make`) writes `history.json` next to `radio.json`, whole, right after the playlist: the fours on air now, then the history before, without repeats, cut to 20. Because it is rebuilt from the whole playlist, a write that is lost is made good by the next refill. If the write fails, the log says so and the four still goes on air.
+- **First deploy:** with no `history.json` yet, the route answers with the fours on air now. It reaches 20 after about seven hours (10 more refills). Nothing is back-filled.
+- **Cost on the Pi:** one file of about 5 KB written every 40 minutes; at most one small read every 15 s, and the answer may be kept by Cloudflare for 60 s (`on_air` can be about a minute stale). `/radio.json` and the MP3s are unchanged. Needs a `git pull` and a restart of `sonic-radio` on the Pi (a second or two off air; breeding is not touched).
