@@ -35,3 +35,6 @@ examples/
 
 # Ben's own samples (6 Dec, mostly Epidemic Sound): other people's recordings, never in the public repo
 sonic_bin/samples/
+
+# superteam council logs (external CLI output)
+superteam/council/logs/
