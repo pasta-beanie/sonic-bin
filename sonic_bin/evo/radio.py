@@ -60,6 +60,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from ..config import DEFAULTS as _SETTINGS, ROOT, population_root, section
+from . import notes
 from .verdicts import Silent, Verdicts, Visitor
 from ..web.pages import LIMITS, Bad, PageHandler
 
@@ -330,6 +331,9 @@ class Ledger:
             raise Refused(400, "kicks are off on the radio: vote − instead")
         if kind not in ("vote", "note"):
             raise Refused(400, "a verdict is a vote or a note")
+        text = notes.visitor_text(text)              # a stranger's text, as it will be kept (control characters out, 500 max)
+        if kind == "note" and not text:
+            raise Refused(400, "an empty note")
         silent = four["parts"][role].get("silent") or ""
         visitor = Visitor(who, four["id"])
         with self._lock:

@@ -125,7 +125,7 @@ class Page(unittest.TestCase):
                 res = urllib.request.urlopen(req)
                 self.assertEqual((res.status, res.read()), (206, bytes(range(7))))
                 post = urllib.request.Request(base + "/vote", data=json.dumps({"id": "d12071600_02", "v": -1}).encode(),
-                                              headers={"Content-Type": "application/json"})
+                                              headers={"Content-Type": "application/json", "Origin": base})
                 self.assertEqual(json.loads(urllib.request.urlopen(post).read())["v"], -1)
                 for bad in ("/clips.json", "/status.json", "/dreams/d12071600_01.json", "/dreams/../config.toml"):
                     with self.subTest(path=bad), self.assertRaises(urllib.error.HTTPError):
@@ -134,6 +134,75 @@ class Page(unittest.TestCase):
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+
+class VoteOrigin(unittest.TestCase):
+    """POST /vote is the desk's own page only: a cross-site page on the LAN cannot vote (Pi hardening, 16 Dec)."""
+
+    def setUp(self):
+        from sonic_bin.evo import pi_pages as C
+        self.tmp = tempfile.TemporaryDirectory()
+        r = Path(self.tmp.name)
+        self.page = a_page(r)
+        self.srv = C.serve(self.page, "127.0.0.1", 0, root=r / "pop", log=r / "log")
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.tmp.cleanup()
+
+    def post(self, headers):
+        import io
+        import contextlib
+        req = urllib.request.Request(self.base + "/vote",
+                                     data=json.dumps({"id": "d12071600_01", "v": 1}).encode(),
+                                     headers={"Content-Type": "application/json", **headers}, method="POST")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            try:
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    code, body = resp.status, json.loads(resp.read())
+            except urllib.error.HTTPError as e:
+                code, body = e.code, json.loads(e.read())
+                e.close()
+        return code, body, out.getvalue()
+
+    def test_same_origin_is_accepted(self):
+        code, body, log = self.post({"Origin": self.base})
+        self.assertEqual((code, body["v"]), (200, 1))
+        self.assertEqual(log, "")
+        self.assertTrue((self.page / "votes" / "d12071600_01.json").exists())
+
+    def test_same_site_referer_is_accepted_when_there_is_no_origin(self):
+        code, _, _ = self.post({"Referer": self.base + "/"})
+        self.assertEqual(code, 200)
+
+    def test_a_foreign_origin_is_refused_and_logged_once(self):
+        code, body, log = self.post({"Origin": "http://evil.example"})
+        self.assertEqual((code, body), (403, {"error": "not from this page"}))
+        self.assertEqual(len(log.strip().splitlines()), 1)
+        self.assertIn("evil.example", log)
+        self.assertFalse((self.page / "votes" / "d12071600_01.json").exists())
+
+    def test_a_foreign_referer_with_no_origin_is_refused(self):
+        code, _, _ = self.post({"Referer": "http://evil.example/page"})
+        self.assertEqual(code, 403)
+
+    def test_a_foreign_origin_wins_over_a_same_site_referer(self):
+        code, _, _ = self.post({"Origin": "http://evil.example", "Referer": self.base + "/"})
+        self.assertEqual(code, 403)
+
+    def test_a_null_origin_is_refused(self):
+        code, _, _ = self.post({"Origin": "null"})
+        self.assertEqual(code, 403)
+
+    def test_missing_both_is_refused_and_logged_once(self):
+        code, body, log = self.post({})
+        self.assertEqual((code, body), (403, {"error": "not from this page"}))
+        self.assertEqual(len(log.strip().splitlines()), 1)
+        self.assertFalse((self.page / "votes" / "d12071600_01.json").exists())
 
 
 if __name__ == "__main__":

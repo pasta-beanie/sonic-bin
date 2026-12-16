@@ -25,6 +25,7 @@ import re
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 GRACE_MIN = 1.0
 ID = re.compile(r"d\d{8}_\d{2}")                # d<MMDDHHMM>_<nn>: one dream sent from the Mac
@@ -88,10 +89,27 @@ PAGE_HTML = Path(__file__).resolve().parents[2] / "deploy" / "dream_page.html"
 MP3 = re.compile(r"/dreams/(d\d{8}_\d{2})\.mp3")
 
 
+def same_site(h) -> bool:
+    """A POST from the desk's own page only: its Origin (or, with no Origin, its Referer) names the
+    host:port the request was sent to (its Host header). A browser sends Origin on every cross-site
+    POST, so a page on another site cannot vote here; a request with neither is refused too."""
+    host = (h.headers.get("Host") or "").lower()
+    src = h.headers.get("Origin")
+    if src is None:
+        src = h.headers.get("Referer")
+    if not host or not src:
+        return False
+    try:
+        return urlsplit(src).netloc.lower() == host
+    except ValueError:
+        return False
+
+
 def answer(h, method: str, path: str, page: Path) -> bool:
     """The dream desk's web addresses, answered on h (a web/pages.PageHandler); False if not its own:
       GET  /                   the page         GET  /dreams.json      listing()
-      GET  /dreams/<id>.mp3    one dream        POST /vote             {"id", "v": 1 | -1 | 0, "comment"}"""
+      GET  /dreams/<id>.mp3    one dream        POST /vote             {"id", "v": 1 | -1 | 0, "comment"}
+    A POST /vote not from this page's own host:port gets 403 and one line in the log."""
     from ..web.pages import LIMITS, Bad
     if method == "GET":
         if path in ("/", "/index.html"):
@@ -105,6 +123,11 @@ def answer(h, method: str, path: str, page: Path) -> bool:
             return False
         return True
     if method == "POST" and path == "/vote":
+        if not same_site(h):
+            shown = (h.headers.get("Origin") or h.headers.get("Referer") or "no origin")[:80]
+            print(f"dream desk: vote refused, not from this page (origin {shown!r})", flush=True)
+            h.refuse(Bad(403, "not from this page"))
+            return True
         try:
             d = h.read_json(LIMITS["dream desk vote"])
             h.reply_json(vote(page, str(d["id"]), int(d["v"]), str(d.get("comment", ""))))
