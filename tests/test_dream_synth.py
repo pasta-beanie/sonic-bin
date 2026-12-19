@@ -40,8 +40,47 @@ class Checking(unittest.TestCase):
             synth.validate(spec(voices=[{**EXAMPLE["voices"][0], "time": {"type": "punctuate", "count": [1, 3]}}]))
         synth.validate(spec(voices=[{**EXAMPLE["voices"][0], "pan": [-1, 1]}]))
 
+    def test_a_setting_that_takes_one_number_refuses_a_glide_by_name(self):
+        for body, name in (({"type": "modes", "hz": 440, "decay_s": [1, 2]}, "decay_s"),
+                           ({"type": "echo", "feedback": [0.2, 0.6]}, "feedback"),
+                           ({"type": "formant", "q": [4, 12]}, "q")):
+            with self.subTest(name=name):
+                with self.assertRaises(synth.SpecError) as e:
+                    synth.validate(spec(voices=[{**EXAMPLE["voices"][0], "body": [body]}]))
+                self.assertIn(f".{name}:", str(e.exception))
+        with self.assertRaises(synth.SpecError) as e:
+            synth.validate(spec(voices=[{**EXAMPLE["voices"][0], "time": {"type": "held", "dur": [1, 2]}}]))
+        self.assertIn(".dur:", str(e.exception))
+
 
 class Rendering(unittest.TestCase):
+    def test_a_howl_heard_above_a_kilohertz_dreams_a_valid_spec(self):
+        for hz in (1500.0, 3000.0):
+            d = sketch.dream(np.random.default_rng(4), 0.7, 4, 16.0, "howl", {"hz": hz, "period_s": None})
+            synth.validate(d["spec"])
+            self.assertEqual(d["spec"]["voices"][0]["body"][0]["ms"], 1.0)
+
+    def test_bursts_fit_inside_the_shortest_clock_spacing_without_a_hint(self):
+        for seed in range(40):
+            v = sketch.dream(np.random.default_rng([seed, 1]), 0.9, seed, 16.0, "noise_rhythm")["spec"]["voices"][0]
+            clock = v["time"]["period_s"]
+            short = clock if isinstance(clock, float) else min(clock)
+            with self.subTest(seed=seed):
+                self.assertLessEqual(v["time"]["dur"], short)
+                self.assertLessEqual(v["source"]["release_s"], short)
+
+    def test_a_bowed_glide_that_rises_says_so(self):
+        seen = set()
+        for seed in range(60):
+            d = sketch.dream(np.random.default_rng([seed, 2]), 0.9, seed, 16.0, "bowed")
+            hz = d["spec"]["voices"][0]["body"][0]["hz"]
+            if isinstance(hz, list):
+                rising = hz[1] > hz[0]
+                seen.add(rising)
+                with self.subTest(seed=seed):
+                    self.assertIn("climbs" if rising else "sags", d["text"])
+        self.assertEqual(seen, {True, False})
+
     def test_same_spec_same_sound_new_seed_new_sound(self):
         a, b = synth.render(spec()), synth.render(spec())
         c = synth.render(spec(seed=8))

@@ -216,7 +216,7 @@ function fromPos(s, p) {
   if (s.kind === "choice") return s.choices[p];
   if (s.log) { const v = s.min * Math.pow(s.max / s.min, p / 1000); return Math.round(v * 100) / 100; }
   const v = Number(p);
-  return s.step >= 1 ? Math.round(v) : Math.round(v / s.step) * s.step;
+  return s.step >= 1 ? Math.round(v) : Number((Math.round(v / s.step) * s.step).toFixed(10));
 }
 function fill(inp) {
   const lo = Number(inp.min), hi = Number(inp.max);

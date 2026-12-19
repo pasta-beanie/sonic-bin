@@ -38,7 +38,7 @@ LINEUP_B = {"drone": "a02020", "pad": "a02043", "texture": "a01089", "accents": 
 # the pad's conditions (styles/ambient.py laid over; nothing else in the world changes)
 WASH = {"with": "pad", "source": "pad", "octave": 1, "level": 0.22, "factor": 12, "window_s": 0.8, "spread": 0.15,
         "band": (90.0, 1500.0)}
-ORIGINAL = {}
+ORIGINAL = {}   # 1: the live world as it stands, the pad at -10 dB and the wash at 0.13 (styles/ambient.py): same as 3
 SHARED = {"stretch": ({**WASH, "voice": "pad"},)}                       # 2: the wash stretched from the pad's voice
 INDEPENDENT = {"gains_db": {"pad": -10.0}, "stretch": ({**WASH, "level": 0.13},)}   # 3: the pad heard, the wash lower
 
@@ -180,7 +180,7 @@ def sketches(seconds_solo: float = 40.0, seconds_mix: float = 90.0) -> None:
         m.add(name, x, sr, {"ears": ears(x, sr, 20.0), "health": health(x, times, sr),
                             "low_mid_150_400_db": band_db(x, sr, 150, 400)})
     m.finish("Pad sources in the whole mix",
-             "Lineup A, seed 17, 90 s. world_original: the world as it is (pad silent, the world's wash). The others: "
+             "Lineup A, seed 17, 90 s. world_original: the world as it is (the pad heard at -10 dB, wash 0.13, the same settings as condition 3). The others: "
              "condition 3, the pad heard at -10 dB with the wash lowered from 0.22 to 0.13. The pad comes in at bar 2 (8 s), "
              "the accents at bar 7 (28 s).")
 
@@ -214,7 +214,7 @@ def pads(seconds: float = 120.0) -> None:
         diffs[cond] = round(float(10 * np.log10(max(1e-30, (d ** 2).mean()) / max(1e-30, (a[:n] ** 2).mean()))), 2)
     s.finish("Two pads in each of the pad's three conditions",
              "Lineup A, seed 17, 120 s; only the pad organism differs within a condition (a resonator pad, bowed, vs an FM "
-             "pad that blooms; same pad genes otherwise). 1 original: the pad silent, the world's fixed wash. 2 shared: the "
+             "pad that blooms; same pad genes otherwise). 1 original: the live world as it stands (the pad heard at -10 dB, wash 0.13), the same settings as 3, so 1 and 3 render identically. 2 shared: the "
              "wash is stretched from the pad's own voice. 3 independent: the pad heard at -10 dB, the wash lowered. "
              f"Difference between the two pads, as energy of (A - B) relative to A, dB (lower = more alike; -inf = identical): "
              f"{diffs}", groups=[[l for l in labels if l.startswith(c)] for c in ("1_", "2_", "3_")])
@@ -330,10 +330,11 @@ def main():
     ap.add_argument("--seconds", type=float, default=None)
     a = ap.parse_args()
     k = {} if a.seconds is None else {"seconds": a.seconds}
+    ks = {} if a.seconds is None else {"seconds_solo": a.seconds, "seconds_mix": a.seconds}
     run = {"sketches": sketches, "pads": pads, "lineage": lineage, "couple": couple, "long": long_take}
     for name in (run if a.what == "all" else [a.what]):
         print(f"== {name}", flush=True)
-        run[name](**({} if name == "sketches" else k))
+        run[name](**(ks if name == "sketches" else k))
 
 
 if __name__ == "__main__":

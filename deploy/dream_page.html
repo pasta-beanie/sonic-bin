@@ -75,6 +75,7 @@ const num = id => id.slice(-2);
 
 function stateText(d) {
   if (d.vote == null || d.vote === 0) return "";
+  if (d.why) return d.why;                          // a + that failed: the vote stands and it keeps trying
   const left = Math.max(0, Math.ceil((d.t + data.grace_min * 60000 - Date.now()) / 1000));
   const what = d.vote === 1 ? "becomes a founder" : "dropped";
   return left > 0 ? `${what} in ${left} s (tap again to undo)` : `${what}: settling…`;
@@ -94,7 +95,7 @@ async function send(d, v, comment) {
   try {
     const r = await fetch("/vote", {method: "POST", headers: {"Content-Type": "application/json"},
                                     body: JSON.stringify({id: d.id, v, comment})});
-    if (r.status === 409) { st.textContent = "already decided"; return refresh(); }
+    if (r.status === 409) { st.textContent = "too late to change, your vote stands"; return refresh(); }
     if (!r.ok) throw new Error(r.status);
     Object.assign(d, {vote: v, comment, t: (await r.json()).t});
     paint(d);

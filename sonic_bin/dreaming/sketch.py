@@ -156,9 +156,11 @@ def bowed(P: Pick, hint=None):
                    "feedback": fb, "bright": bright}],
          "time": {"type": "held", "at": at}, "pan": r3(P.num(-0.3, 0.3, log=False))}
     g = grit if isinstance(grit, float) else grit[0]
+    bh = v["body"][0]["hz"]
     words = [f"A {'thick' if hz < 120 else 'thin'} wire around {hz:.0f} Hz is dragged with something rough, "
              f"{'a slow stutter of catches' if g < 60 else 'a fast grinding hiss'} feeding it.",
-             ("Its pitch sags as the pull goes on." if isinstance(v["body"][0]["hz"], list) else "It holds one pitch, stubborn."),
+             (("Its pitch sags as the pull goes on." if bh[1] < bh[0] else "Its pitch climbs as the pull goes on.")
+              if isinstance(bh, list) else "It holds one pitch, stubborn."),
              f"{'Dark and woody' if bright < 0.4 else 'Glassy and metallic'} at the edges."]
     v["body"] += twist(P, words)
     return [v], {"t60": r3(P.num(0.5, 6.0)), "mix": r3(P.num(0.1, 0.4, log=False))}, words
@@ -278,14 +280,16 @@ def frozen(P: Pick, hint=None):
 def noise_rhythm(P: Pick, hint=None):
     """Dry bursts of noise in a breaking rhythm, each thrown somewhere else, through a slot that slides."""
     period = r3(hint["period_s"] if hint and hint.get("period_s") else P.num(0.06, 0.5))
+    clock = period if hint else P.glide(0.05, 0.6, 3.0)      # no hint: the clock glides, bursts fit its shortest gap
+    short = clock if isinstance(clock, float) else min(clock)
     hz = P.glide(300.0, 5000.0, 8.0)
     q = r3(P.num(0.7, 18.0))
     v = {"source": {"type": "noise", "color": P.one(["white", "pink"]), "attack_s": 0.001,
-                    "release_s": r3(period * P.num(0.1, 0.8, log=False))},
+                    "release_s": r3(short * P.num(0.1, 0.8, log=False))},
          "body": [{"type": "filter", "mode": "bp", "hz": hz, "q": q}],
-         "time": {"type": "pattern", "period_s": P.glide(0.05, 0.6, 3.0) if not hint else period,
+         "time": {"type": "pattern", "period_s": clock,
                   "break": r3(P.num(0.2, 1.0, log=False)), "accent": P.one([0, 2, 3, 5]),
-                  "jitter": r3(P.num(0.0, 0.1, log=False)), "dur": r3(period * 0.9)},
+                  "jitter": r3(P.num(0.0, 0.1, log=False)), "dur": r3(short * 0.9)},
          "scatter_pan": r3(P.num(0.4, 1.0, log=False)), "vel": r3(P.num(0.0, 0.7, log=False))}
     h0 = hz if isinstance(hz, float) else hz[0]
     words = [f"Short dry bursts of {'hiss' if h0 > 1500 else 'breathy noise'} in a rhythm, "
@@ -338,7 +342,7 @@ def rhythm_to_pitch(P: Pick, hint=None):
 
 def howl(P: Pick, hint=None):
     """Feedback in an empty room: a loop that grows from almost nothing into a howl, then chokes."""
-    ms = P.glide(1.5, 40.0, 3.0) if not (hint and hint.get("hz")) else r3(1000.0 / hint["hz"])
+    ms = P.glide(1.5, 40.0, 3.0) if not (hint and hint.get("hz")) else r3(min(max(1000.0 / hint["hz"], 1.0), 500.0))
     peak = r3(P.num(1.05, 1.5, log=False))
     v = {"source": {"type": P.one(["dust", "noise"]), "per_s": r3(P.num(0.5, 6.0)), "color": "pink",
                     "attack_s": 0.5, "release_s": 0.5},

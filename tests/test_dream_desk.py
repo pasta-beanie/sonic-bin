@@ -84,6 +84,29 @@ class Desk(unittest.TestCase):
         self.assertEqual(len(desk.listing(self.page)["open"]), 2)
         self.assertFalse((self.pop / "founders").exists())
 
+    def test_a_vote_cannot_change_once_its_grace_is_over(self):
+        desk.vote(self.page, "d12071600_01", 1)
+        vf = self.page / "votes" / "d12071600_01.json"
+        row = json.loads(vf.read_text())
+        row["t"] -= 61000                                   # the minute has gone by; settle() has not run yet
+        vf.write_text(json.dumps(row))
+        with self.assertRaises(PermissionError):
+            desk.vote(self.page, "d12071600_01", -1)
+        self.assertEqual(json.loads(vf.read_text())["v"], 1)
+
+    def test_a_plus_that_cannot_become_a_founder_says_why_and_keeps_its_vote(self):
+        def gone(gid):
+            raise KeyError(gid)
+        dream = json.loads((self.page / "d12071600_02.json").read_text())
+        dream.update(spec={}, render={"donors": {"drone": "gone1"}})         # a donor dream, its donor gone
+        (self.page / "d12071600_02.json").write_text(json.dumps(dream))
+        desk.vote(self.page, "d12071600_02", 1)
+        self.assertEqual(desk.settle(self.page, self.pop, 0, now=time.time() + 1, find=gone), [])
+        self.assertTrue((self.page / "votes" / "d12071600_02.json").exists())
+        self.assertFalse((self.page / "decided.json").exists())
+        item = [d for d in desk.listing(self.page)["open"] if d["id"] == "d12071600_02"][0]
+        self.assertEqual((item["vote"], "KeyError" in item["why"]), (1, True))
+
     def test_nonsense_is_refused(self):
         for did, v in (("../x", 1), ("d12071600_01", 2)):
             with self.assertRaises(ValueError):

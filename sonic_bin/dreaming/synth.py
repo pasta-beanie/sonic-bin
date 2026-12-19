@@ -5,9 +5,10 @@ needs none of that: a seed and a small spec are enough. Each voice is
 
     source (how it is excited)  ->  body (what it is pushed through, in order)  ->  time (when it sounds)
 
-and the voices meet in one room (or none: dry). Every number may be a glide, [start, end], which moves
-over the clip (exponential when both ends are positive). The spec is checked before anything renders
-(validate), and the same spec and seed always give the same sound.
+and the voices meet in one room (or none: dry). Most numbers may be a glide, [start, end], which moves
+over the clip (exponential when both ends are positive); the ones that take a single number are refused
+(a modes body rings at the start of its hz glide).
+The spec is checked before anything renders (validate), and the same spec and seed always give the same sound.
 
     {"kind": "synth", "seed": 7, "seconds": 16,
      "voices": [{"source": {"type": "impulse", "hardness_ms": 0.1},
@@ -95,6 +96,11 @@ VOICE = {"gain_db": (-40.0, 12.0), "pan": (-1.0, 1.0), "pitch_st": (0.0, 24.0), 
          "notes": "notes", "mutate": (0.0, 1.0), "twin": (0.0, 1.0)}
 SPACE = {"t60": (0.0, 16.0), "mix": (0.0, 1.0), "damp_hz": (300.0, 16000.0), "top_hz": (500.0, 12000.0)}
 INT_KEYS = {"count", "accent"}
+# settings the renderers read as one number (float() on them, or only their start): a glide is refused here
+NO_GLIDE = {"attack_s", "release_s", "hardness_ms", "detune_cents", "smooth", "decay_s", "tilt", "spread_cents",
+            "mix", "feedback", "bright", "lp_hz", "q", "bits", "reach_s", "pitch_st", "reverse", "width", "window_s",
+            "shift", "at", "dur", "jitter", "break", "start", "stop", "gap_s", "first_gap_s", "ratio",
+            "gain_db", "vel", "scatter_pan", "twin", "mutate", "t60", "damp_hz", "top_hz"}
 
 
 class SpecError(ValueError):
@@ -113,6 +119,9 @@ def _check_params(where: str, got: dict, allowed: dict, errs: list):
             continue
         if k not in allowed:
             errs.append(f"{where}: unknown setting {k!r} (has: {', '.join(allowed)})")
+            continue
+        if isinstance(v, list) and k in NO_GLIDE:
+            errs.append(f"{where}.{k}: a single number, not a glide")
             continue
         rule = allowed[k]
         if rule == "notes":

@@ -63,6 +63,11 @@ class TestWorkbench(unittest.TestCase):
             else:
                 self.assertIn(s["value"], s["choices"])
 
+    def test_every_seconds_gene_says_seconds(self):
+        seconds = [s for s in W.genes("nebula")["genes"] if s["gene"].endswith("_s")]
+        self.assertEqual(len(seconds), 12)            # ten seconds genes; the two pairs are two sliders each
+        self.assertEqual({s["unit"] for s in seconds}, {"s"})
+
     def test_an_edit_is_kept_inside_the_limits_on_a_copy(self):
         before = snapshot(self.tmp)
         g, repairs = W.edited("nebula", {"pad": {"bright": 5.0}, "drone": {"level": 0.1}, "nope": {"x": 1}})

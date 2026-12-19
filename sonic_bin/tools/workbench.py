@@ -75,7 +75,9 @@ QUORUM_LABELS = {"quorum": "how crowded the room may get before this part backs 
 for _part in ("drone", "pad", "texture", "accents"):
     LABELS[_part].update(QUORUM_LABELS)
 UNITS = {"root_hz": "Hz", "drift_cents": "cents", "detune_cents": "cents", "grain_ms": "ms", "density_hz": "/s",
-         "per_min": "/min", "delay_l_ms": "ms", "delay_r_ms": "ms", "reverb_hpf_hz": "Hz", "field_band": "Hz"}
+         "per_min": "/min", "delay_l_ms": "ms", "delay_r_ms": "ms", "reverb_hpf_hz": "Hz", "field_band": "Hz",
+         **{g: "s" for g in ("drift_s", "attack_s", "release_s", "lfo_s", "cloud_s", "decay_s", "reverb_s", "swell_s",
+                             "chord_s")}}
 
 
 # --- the population, read ----------------------------------------------------------------

@@ -30,6 +30,7 @@ from urllib.parse import urlsplit
 GRACE_MIN = 1.0
 ID = re.compile(r"d\d{8}_\d{2}")                # d<MMDDHHMM>_<nn>: one dream sent from the Mac
 _lock = threading.Lock()
+_stuck: dict = {}                               # (page, id) -> why a + vote's founder keeps failing (shown on the page)
 
 
 def _read(p: Path, default):
@@ -65,18 +66,23 @@ def listing(page: Path) -> dict:
         d = _read(f, {})
         v = _read(page / "votes" / f"{did}.json", None)
         out.append({"id": did, "seconds": d.get("seconds"), "vote": v and v.get("v"),
-                    "comment": (v or {}).get("comment", ""), "t": (v or {}).get("t")})
+                    "comment": (v or {}).get("comment", ""), "t": (v or {}).get("t"),
+                    "why": _stuck.get((page, did))})
     recent = sorted(({"id": k, **x} for k, x in decided.items()), key=lambda x: x.get("t", 0), reverse=True)[:30]
     return {"open": out, "decided": recent, "grace_min": GRACE_MIN}
 
 
 def vote(page: Path, did: str, v: int, comment: str = "") -> dict:
-    """Save a vote in its grace. Raises KeyError for no such open dream, PermissionError once decided."""
+    """Save a vote in its grace. Raises KeyError for no such open dream, PermissionError once decided
+    or once the vote before it has stood its grace (settle() makes that one final)."""
     if not ID.fullmatch(did) or v not in (-1, 0, 1):
         raise ValueError("a dream id and a vote of 1, -1 or 0")
     with _lock:
         if did in _read(page / "decided.json", {}):
             raise PermissionError("already decided")
+        old = _read(page / "votes" / f"{did}.json", None)
+        if old and old.get("v") and time.time() - old.get("t", 0) / 1000.0 >= GRACE_MIN * 60:
+            raise PermissionError("grace is over")
         if not (page / f"{did}.json").exists():
             raise KeyError(did)
         row = {"v": int(v), "comment": " ".join(str(comment or "").split())[:500], "t": int(time.time() * 1000)}
@@ -168,6 +174,7 @@ def settle(page: Path, root: Path, grace_s: float = 60.0 * GRACE_MIN, now: float
                 try:
                     g = founder_for(d, f"dream_{did[1:]}", v.get("comment", ""), root, find)
                 except Exception as e:                # a dream that can't be made a founder: say so, keep the vote
+                    _stuck[(page, did)] = f"could not become a founder ({type(e).__name__}: {e}), trying again"
                     print(f"dream {did}: no founder ({type(e).__name__}: {e})", flush=True)
                     continue
                 fid = g["id"]
