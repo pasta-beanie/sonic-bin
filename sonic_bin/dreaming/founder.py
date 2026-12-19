@@ -36,6 +36,12 @@ def founder_id(run_name: str, temp: float) -> str:
     return f"dream_{stamp}_t{int(round(temp * 10))}"
 
 
+def first_words(dream: dict) -> str:
+    """What a founder's about line quotes from its dream."""
+    heard = [dream.get("readings", {}).get(m, m) for m in dream.get("misheard") or []]   # bank dreams: the readings
+    return ("misheard " + "; ".join(heard))[:140] if heard else dream.get("text", "")[:110]
+
+
 def build(dream: dict, run_name: str, find=None) -> dict:
     """The founder genome for one dream (validated). find(id) -> genome; default: evo/'s find_genome."""
     from ..evo import genome as G
@@ -63,8 +69,7 @@ def build(dream: dict, run_name: str, find=None) -> dict:
     if "delay_feedback" in room:
         g.setdefault("space", {})["feedback"] = float(room["delay_feedback"])
     world = [k for k in WORLD_ONLY if k in s]
-    heard = [dream.get("readings", {}).get(m, m) for m in dream.get("misheard") or []]   # bank dreams: the readings
-    first = ("misheard " + "; ".join(heard))[:140] if heard else dream["text"][:110]
+    first = first_words(dream)
     g.update(id=founder_id(run_name, dream["temperature"]), kind="ambient", family="dream",
              seed=int(spec.get("seed", g.get("seed", 1))),
              about=f"dream-born ({dream['temperature']} {dream['name']}): {first}"
@@ -158,6 +163,7 @@ def from_set(set_folder: Path, folder: Path = FOUNDERS, host_id: str | None = No
     a donor dream, is built from its donors as before (founder_for). Writes to evo/founders/ only:
     nothing is sent."""
     import json
+    from ..evo import genome as G
     from .vote_page import load_votes
     set_folder = Path(set_folder)
     key = json.loads((set_folder / "key.json").read_text())
@@ -165,10 +171,16 @@ def from_set(set_folder: Path, folder: Path = FOUNDERS, host_id: str | None = No
     stamp = re.sub(r"[^0-9]", "", set_folder.name)[4:8] or "0000"
     out = []
     for c in key["clips"]:
-        if votes.get(c["clip"], {}).get("vote") != "+":
-            set_aside(Path(folder) / f"dream_{stamp}_set{c['clip']}.toml")
+        vote = votes.get(c["clip"], {}).get("vote")
+        if not vote:
             continue
         d = json.loads((ROOT / c["folder"] / "dream.json").read_text())
+        if vote != "+":
+            old = Path(folder) / f"dream_{stamp}_set{c['clip']}.toml"
+            about = G.load(old).get("about", "") if old.exists() else ""     # another set of that day shares the name
+            if any(w and w in about for w in (d.get("text", "")[:110], first_words(d))):
+                set_aside(old)
+            continue
         host_id = host_id or (best_host() if d.get("spec", {}).get("kind") == "synth" else None)
         g = founder_for(d, f"dream_{stamp}_set{c['clip']}", votes[c["clip"]].get("comment", ""),
                         find=find, host_id=host_id)

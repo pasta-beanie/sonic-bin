@@ -120,6 +120,15 @@ class Founders(unittest.TestCase):
             self.assertEqual(g["synth"]["spec"], SPEC)
             self.assertEqual(g["drone"], host()["drone"])
             self.assertEqual(g["family"], "dream")
+            other = root / "20261207_later"               # same day, so the same founder names, but other dreams
+            other.mkdir()
+            (root / "c").mkdir()
+            (root / "c" / "dream.json").write_text(json.dumps({"temperature": 0.9, "text": "rain on tin", "spec": SPEC}))
+            (other / "key.json").write_text(json.dumps({"clips": [{"clip": "01", "folder": str(root / "c")}]}))
+            for votes in ({}, {"01": {"vote": "−", "comment": ""}}):
+                (other / "votes.json").write_text(json.dumps(votes))
+                founder.from_set(other, root / "founders", host_id="h1", find=lambda gid: host())
+                self.assertTrue(got[0].exists(), votes)
             (st / "votes.json").write_text(json.dumps({"01": {"vote": "−", "comment": ""}}))
             self.assertEqual(founder.from_set(st, root / "founders", host_id="h1", find=lambda gid: host()), [])
             self.assertEqual([p.name for p in (root / "founders").iterdir()], ["dream_1207_set01.toml.off"])
