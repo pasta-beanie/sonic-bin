@@ -275,10 +275,11 @@ def events(t: dict, seconds: float, rng: np.random.Generator) -> list[tuple[floa
     elif kind == "punctuate":
         n = int(t.get("count", 3))
         gap = float(t.get("gap_s", 2.0))
-        span = max(T - 1.0, 0.6)                            # a clip under 1.6 s: the window stays open
+        first = min(0.6, T / 4)
+        span = max(T - 1.0, first + (T - first) / 2)        # a short clip: the window stays open, with room for the hits
         for _ in range(200):                                # irregular times, never closer than the gap
-            xs = np.sort(rng.uniform(0.6, span, n))
-            if n == 1 or np.diff(xs).min() >= min(gap, span / (n + 1)):
+            xs = np.sort(rng.uniform(first, span, n))
+            if n == 1 or np.diff(xs).min() >= min(gap, (span - first) / (n + 1)):
                 break
         out = [(float(x), 1.0, float(t.get("dur", 0.05))) for x in xs]
     elif kind == "bounce":

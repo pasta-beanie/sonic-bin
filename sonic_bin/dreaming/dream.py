@@ -379,10 +379,7 @@ def cmd_vote(folder: str, votes: str, note: str = "") -> int:
         p.write_text(json.dumps({**json.loads(p.read_text()), "vote": v}, indent=1))
         if v != "+" and d.pop("founder", None):      # liked before, not now: set its founder aside, so it isn't sent
             from . import founder
-            old = founder.FOUNDERS / f"{founder.founder_id(f.name, d['temperature'])}.toml"
-            if old.exists():
-                old.replace(old.with_name(old.name + ".off"))
-                print(f"set aside {old.name}.off (if it was already sent to the Pi, it is still there)")
+            founder.set_aside(founder.FOUNDERS / f"{founder.founder_id(f.name, d['temperature'])}.toml")
     (f / "run.json").write_text(json.dumps(run, indent=1))
     (f / "DREAMS.md").write_text(run_md(run))
     if not LOG.exists():

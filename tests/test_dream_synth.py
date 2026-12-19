@@ -134,6 +134,13 @@ class Rendering(unittest.TestCase):
             y = synth.render(spec(seconds=secs, voices=[v]))
             self.assertEqual(y.shape, (int(secs * synth.SR), 2))
 
+    def test_short_clips_keep_the_hits_of_a_punctuate_voice_apart(self):
+        for secs, n in ((1.0, 2), (1.2, 3), (1.5, 2), (2.0, 3), (6.0, 3)):
+            hits = [t for t, *_ in synth.events({"type": "punctuate", "count": n, "gap_s": 0.3}, secs,
+                                                np.random.default_rng(3))]
+            self.assertGreater(min(np.diff(hits)), 0.08, (secs, hits))
+            self.assertLess(max(hits), secs)
+
 
 class TheDreamWorkflowStillWorks(unittest.TestCase):
     def test_a_dreams_file_may_carry_a_synth_spec(self):

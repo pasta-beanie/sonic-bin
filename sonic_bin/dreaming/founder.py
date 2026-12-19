@@ -145,6 +145,13 @@ def synth_founder(dream: dict, fid: str, host: dict, level: float = SYNTH_LEVEL)
     return G.validate(g)[0]
 
 
+def set_aside(path: Path) -> None:
+    """A founder Ben liked before and does not now: keep its file but rename it, so it isn't sent."""
+    if path.exists():
+        path.replace(path.with_name(path.name + ".off"))
+        print(f"set aside {path.name}.off (if it was already sent to the Pi, it is still there)")
+
+
 def from_set(set_folder: Path, folder: Path = FOUNDERS, host_id: str | None = None, find=None) -> list[Path]:
     """Founders for every clip of a blind listening set that Ben voted + (its votes.json or VOTES.md):
     a synth dream rides on a host organism (host_id, default the fittest living one); a baseline,
@@ -159,6 +166,7 @@ def from_set(set_folder: Path, folder: Path = FOUNDERS, host_id: str | None = No
     out = []
     for c in key["clips"]:
         if votes.get(c["clip"], {}).get("vote") != "+":
+            set_aside(Path(folder) / f"dream_{stamp}_set{c['clip']}.toml")
             continue
         d = json.loads((ROOT / c["folder"] / "dream.json").read_text())
         host_id = host_id or (best_host() if d.get("spec", {}).get("kind") == "synth" else None)

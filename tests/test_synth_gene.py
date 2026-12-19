@@ -120,6 +120,9 @@ class Founders(unittest.TestCase):
             self.assertEqual(g["synth"]["spec"], SPEC)
             self.assertEqual(g["drone"], host()["drone"])
             self.assertEqual(g["family"], "dream")
+            (st / "votes.json").write_text(json.dumps({"01": {"vote": "−", "comment": ""}}))
+            self.assertEqual(founder.from_set(st, root / "founders", host_id="h1", find=lambda gid: host()), [])
+            self.assertEqual([p.name for p in (root / "founders").iterdir()], ["dream_1207_set01.toml.off"])
 
 
 if __name__ == "__main__":
