@@ -53,7 +53,7 @@ def load_votes(folder: Path) -> dict:
     out = {}
     for line in sheet.read_text().splitlines():
         m = re.match(r"\|\s*(\d+)\s*\|[^|]*\|\s*([+\-−]?)\s*\|\s*(.*?)\s*\|\s*$", line)
-        if m and (m.group(2) or m.group(3)):
+        if m:                                   # a row left blank by hand clears that clip's saved vote
             out[m.group(1)] = {"vote": VOTE.get(m.group(2), ""), "comment": m.group(3)}
     sheet_newer = not p.exists() or sheet.stat().st_mtime >= p.stat().st_mtime
     return {**saved, **out} if sheet_newer else {**out, **saved}

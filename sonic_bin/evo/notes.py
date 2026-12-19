@@ -242,8 +242,10 @@ def report(root, new_only: bool = False, moments=None) -> str:
     by_id: dict = {}
     for d in read(root):
         by_id.setdefault(d["id"], []).append(d)
+    kicked = {g for g, ds in by_id.items() if any(d["kind"] == "kick" for d in ds)}
     if new_only:
-        by_id = {g: ds for g, ds in by_id.items() if any(float(d.get("t", 0)) > since for d in ds)}
+        by_id = {g: [d for d in ds if float(d.get("t", 0)) > since] for g, ds in by_id.items()}
+        by_id = {g: ds for g, ds in by_id.items() if ds}
     lin = history(root) if (root / "lineage.json").exists() else {}
     st = read_json(root / "state.json", {})
     living = set(st.get("living", []))
@@ -257,13 +259,12 @@ def report(root, new_only: bool = False, moments=None) -> str:
         return "\n".join(lines)
     n_good = sum(1 for ds in by_id.values() for d in ds if d.get("tone") == "good")
     n_bad = sum(1 for ds in by_id.values() for d in ds if d.get("tone") == "bad")
-    n_kick = sum(1 for ds in by_id.values() if any(d["kind"] == "kick" for d in ds))
+    n_kick = len(kicked & by_id.keys())                    # a kick from before the review still counts
     lines += [f"{n_good} good notes, {n_bad} bad notes, {n_kick} kicked out.", ""]
     order = sorted(by_id, key=lambda g: -max(float(d.get("t", 0)) for d in by_id[g]))
     for g in order:
         L = lin.get(g, {})
-        kicks = [d for d in by_id[g] if d["kind"] == "kick"]
-        where = ("kicked out" + (" (still living on the Pi's last copy)" if g in living else "")) if kicks \
+        where = ("kicked out" + (" (still living on the Pi's last copy)" if g in living else "")) if g in kicked \
             else "living" if g in living else (L.get("status") or "not in this population (a donor?)")
         lines.append(f"## {g} ({where})")
         if L:

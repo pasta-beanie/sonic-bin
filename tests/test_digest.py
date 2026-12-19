@@ -65,6 +65,17 @@ class TestMorningSummary(unittest.TestCase):
         with mock.patch.object(R, "load", lambda: self.conf):
             return R.report(self.root, self.log, NOW)
 
+    def test_a_living_organism_with_no_pre_listen_does_not_make_a_fifth_niche(self):
+        before = self.text().splitlines()[2]
+        pop = Population(self.root)
+        g = {**G.load(FOUNDER), "id": "c00099"}
+        pop.record(g, ["c00000"], [], {"total": 0.5, "descriptors": {}}, "living")
+        pop.add_living(g)
+        pop.save()
+        self.assertEqual(pop.niche("c00099"), None)                             # living, but no descriptors to place it
+        self.assertEqual(self.text().splitlines()[2], before)
+        self.assertNotIn("5 of 4", self.text())
+
     def test_the_last_24_hours_in_a_few_lines(self):
         lines = self.text().splitlines()
         self.assertEqual(lines[0], "15 born, 2 rejected (last 24 h)")             # c00016-c00030; c00020, c00030

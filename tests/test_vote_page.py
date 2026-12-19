@@ -61,6 +61,22 @@ class Votes(unittest.TestCase):
         self.assertEqual(V.load_votes(self.f)["02"], {"vote": "−", "comment": "typed later"})
         self.assertIn("| 02 | 4 s | − | typed later |", sheet.read_text())
 
+    def test_a_row_blanked_by_hand_clears_the_saved_vote_but_a_missing_row_does_not(self):
+        V.save_vote(self.f, "01", "+", "nice")                            # votes.json and the sheet both say +
+        sheet = self.f / "VOTES.md"
+        sheet.write_text(sheet.read_text().replace("| 01 | 4 s | + | nice |", "| 01 | 4 s |  |  |"))
+        later = time.time() + 60
+        os.utime(sheet, (later, later))                                   # the blanked sheet is the newer file
+        self.assertEqual(V.clips(self.f)[0]["vote"], "")
+        self.assertEqual(V.clips(self.f)[0]["comment"], "")
+        self.assertEqual(V.load_votes(self.f)["02"], {"vote": "+", "comment": "typed by hand"})
+        V.save_vote(self.f, "01", "-")                                    # a later page save still works
+        self.assertEqual(V.clips(self.f)[0]["vote"], "−")
+        V.save_vote(self.f, "01", "+")
+        sheet.write_text("| clip | length | +/− | comment |\n|---|---|---|---|\n| 02 | 4 s | + | typed by hand |\n")
+        os.utime(sheet, (later + 60, later + 60))                         # a clip missing from the sheet keeps its vote
+        self.assertEqual(V.clips(self.f)[0]["vote"], "+")
+
     def test_the_key_stays_shut_until_every_clip_has_a_vote(self):
         with self.assertRaises(PermissionError):
             V.reveal(self.f)

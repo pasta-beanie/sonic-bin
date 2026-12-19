@@ -69,6 +69,18 @@ class TestNotes(unittest.TestCase):
         self.assertIn("a00002", text)
         self.assertNotIn("a00001", text)
 
+    def test_an_old_note_on_an_organism_with_a_new_one_is_not_shown_as_new(self):
+        N.add(self.tmp, "a00003", "old bad note", "bad")
+        N.kick(self.tmp, "a00003", "drone")
+        N.mark_reviewed(self.tmp)
+        with mock.patch("time.time", return_value=4e9):
+            N.add(self.tmp, "a00003", "new good note", "good")
+        text = N.report(self.tmp, new_only=True)
+        self.assertIn("new good note", text)
+        self.assertNotIn("old bad note", text)
+        self.assertIn("1 good notes, 0 bad notes, 1 kicked out.", text)
+        self.assertIn("## a00003 (kicked out)", text)
+
 
 class TestKickOut(unittest.TestCase):
     def setUp(self):

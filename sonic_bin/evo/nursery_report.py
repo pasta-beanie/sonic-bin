@@ -82,7 +82,7 @@ def report(root: Path | None = None, log: Path | None = None, now: float | None 
     lines = [
         f"{len(born)} born, {rejected} rejected (last 24 h)",
         f"living {d['living']}: {d['keys']} keys · biggest family {d['biggest_family']}",
-        f"niches {len(d['niches'])} of {len(Population.NICHES)} · sound distance {d['distance']:.2f}",
+        f"niches {len([n for n in d['niches'] if n])} of {len(Population.NICHES)} · sound distance {d['distance']:.2f}",
         f"taste: {len(voted)} voted on ({yours} by you)"
         + (f" · model right {acc:.0%}" if acc is not None else "") + f" · {taste.get('votes', 0)} in all",
         f"dream desk: {_desk(conf)}",
