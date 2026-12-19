@@ -383,6 +383,34 @@ class TestReview(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_the_judge_command_takes_only_a_plus_or_minus_one(self):
+        from unittest import mock
+        from sonic_bin.evo import review
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            with mock.patch.object(review, "population_root", lambda: tmp):
+                self.assertEqual(review.main(["judge", "g00001", "5", "why"]), 1)
+                self.assertEqual(review.take_inbox(tmp), [])          # nothing recorded for a bad value
+                self.assertEqual(review.main(["judge", "g00001", "-1", "a loop"]), 0)
+            self.assertEqual([m[:3] for m in review.take_inbox(tmp)], [("vote", "g00001", -1)])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_review_after_one_birth_has_no_second_half(self):
+        from unittest import mock
+        from sonic_bin.evo import review
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            lin = {"g00002": {"born": time.time(), "parents": ["g00001"], "status": "accepted", "generation": 1,
+                              "fitness": [{"kind": "prelisten", "value": 0.6, "components": {"sound": 0.5}}]}}
+            with mock.patch.object(review, "Population", lambda root: mock.Mock(state={"living": []})), \
+                    mock.patch.object(review, "history", lambda root: lin):
+                text = review.report(root=tmp, listen=0)
+            self.assertIn("Offspring fitness: median 0.60; sound median 0.50.", text)
+            self.assertNotIn("second half", text)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
 class TestRecords(unittest.TestCase):
     """Learning records stay trustworthy: selection reads the latest evidence, and what a
     controller learned live is inherited."""

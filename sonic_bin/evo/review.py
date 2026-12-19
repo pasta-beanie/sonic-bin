@@ -56,10 +56,11 @@ def report(root=None, listen: int = 2, seconds: float = 60.0) -> str:
                  f"Highest generation: {max((L.get('generation', 0) for L in lin.values()), default=0)}. "
                  f"Votes so far: {sum(1 for L in lin.values() for f in L['fitness'] if f['kind'] == 'vote')}.")
     if tot:
-        half = len(tot) // 2 or 1
-        lines.append(f"Offspring fitness: median {np.median(tot):.2f} (first half {np.median(tot[:half]):.2f}, "
-                     f"second half {np.median(tot[half:]):.2f})"
-                     + (f"; sound median {np.median(snd):.2f}." if snd else "."))
+        fit = f"Offspring fitness: median {np.median(tot):.2f}"
+        if len(tot) >= 2:                                 # halves need two births (one leaves the second empty)
+            half = len(tot) // 2
+            fit += f" (first half {np.median(tot[:half]):.2f}, second half {np.median(tot[half:]):.2f})"
+        lines.append(fit + (f"; sound median {np.median(snd):.2f}." if snd else "."))
     lines += ["", "## Living, best first", "",
               "| id | gen | fitness | sound | form | LUFS | centroid Hz | onsets/s | silence | made of |",
               "|---|---|---|---|---|---|---|---|---|---|"]
@@ -104,11 +105,12 @@ def _one_breath(folder) -> str:
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "judge":
-        if len(argv) < 3:
+        if len(argv) < 3 or argv[2] not in ("+1", "-1", "1"):
             print('usage: python -m sonic_bin.evo.review judge ID +1|-1 "why"')
             return 1
-        judge(argv[1], int(argv[2]), " ".join(argv[3:]))
-        print(f"verdict on {argv[1]}: {argv[2]} (the breeder picks it up)")
+        value = int(argv[2])
+        judge(argv[1], value, " ".join(argv[3:]))
+        print(f"verdict on {argv[1]}: {value:+d} (the breeder picks it up)")
         return 0
     print(report(listen=int(argv[0]) if argv else 2))
     return 0
