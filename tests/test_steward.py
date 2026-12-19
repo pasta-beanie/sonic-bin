@@ -158,5 +158,30 @@ class TestSteward(unittest.TestCase):
             self.assertNotIn(f".{word}(", src)
 
 
+class TestCalibrate(unittest.TestCase):
+    def test_the_healthy_range_comes_from_the_healthy_lineups_only(self):
+        """D and E are the unhealthy test cases: pooling them would loosen the low-mid ceiling."""
+        import contextlib
+        import io
+        import tempfile
+        from pathlib import Path
+        from sonic_bin.tools import steward_run as R
+        lowmid = {"A": -20.0, "B": -20.0, "C": -20.0, "D": -8.0, "E": -12.0}
+
+        def fake_run(four, seconds):
+            name = next(k for k, v in R.LINEUPS.items() if v is four)
+            return np.full((6000, 2), lowmid[name]), 100, None, None
+
+        def fake_measures(x, sr):
+            return {"lowmid_db": float(x[0, 0]), "movement": 0.5, "level_db": -10.0}
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(R, "run", fake_run), \
+                mock.patch.object(R, "OUT", Path(tmp)), \
+                mock.patch("sonic_bin.nodes.steward.measures", fake_measures), contextlib.redirect_stdout(io.StringIO()):
+            res = R.calibrate(60.0)
+        self.assertEqual(res["healthy"]["lowmid_max_db"], -19.0)
+        self.assertEqual(set(res["per_lineup"]), {"A", "B", "C"})
+
+
 if __name__ == "__main__":
     unittest.main()

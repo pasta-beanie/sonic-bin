@@ -378,5 +378,26 @@ class TestLiveTap(unittest.TestCase):
         self.assertFalse((tmp / "live.json").exists())
 
 
+class Goniometer(unittest.TestCase):
+    def test_only_negative_low_end_correlation_is_out_of_phase(self):
+        import matplotlib.axes
+        from types import SimpleNamespace
+        from sonic_bin.ears import plots
+        cap = SimpleNamespace(audio=rng.standard_normal((4000, 2)))
+        real_text = matplotlib.axes.Axes.text
+        for lc, word in ((0.9, "solid"), (0.5, "LOOSE"), (0.1, "SMEARED"), (-0.6, "OUT OF PHASE")):
+            F = {"summary": {"stereo": {"correlation": 0.1, "width": 0.5, "low_correlation": lc}},
+                 "onsets": [], "rhythm_detail": {}}
+            texts = []
+
+            def spy(self, x, y, s, *a, **k):
+                texts.append(str(s))
+                return real_text(self, x, y, s, *a, **k)
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(matplotlib.axes.Axes, "text", spy):
+                plots.goniometer(cap, F, Path(tmp) / "g.png")
+            line = next(t for t in texts if t.startswith("correlation"))
+            self.assertTrue(line.endswith(word), (lc, line))
+
+
 if __name__ == "__main__":
     unittest.main()

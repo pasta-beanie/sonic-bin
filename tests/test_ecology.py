@@ -93,6 +93,15 @@ class TestMap(Pop):
         self.assertTrue(E.vetoed(pop.lineage["kicked"]) and E.vetoed(pop.lineage["disliked"]))
         self.assertFalse(E.vetoed(pop.lineage["bored"]) or E.vetoed(pop.lineage["visitors"]))
 
+    def test_the_words_count_only_niches_with_a_scored_organism(self):
+        add(self.pop, "still", desc(bright=900, lra=1.0))
+        add(self.pop, "moving", desc(bright=900, lra=12.0))
+        add(self.pop, "unheard", {})                    # living, with no pre-listen descriptors: no niche yet
+        self.pop.save()
+        niches = {n for n in self.pop.niche_counts() if n}
+        self.assertEqual(len(niches), 2)
+        self.assertIn(f"in {len(niches)} of 4 niches", E.words(E.measure(self.tmp, window=10)))
+
     def test_measure_reads_and_changes_nothing(self):
         pop = self.pop
         rng = np.random.default_rng(3)

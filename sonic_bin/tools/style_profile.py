@@ -52,6 +52,12 @@ def _get(d, path):
     return d
 
 
+def _median(vals):
+    """The median over the windows that measured a feature, as make takes it (None if none did)."""
+    v = [x for x in vals if x is not None]
+    return float(np.median(v)) if v else None
+
+
 def measure(x: np.ndarray, sr: int, seconds: float) -> dict:
     """Every PROFILE feature, straight from Ears' summary (the s4 measures live in features.py)."""
     from ..ears.aspects import beat_strength
@@ -121,9 +127,9 @@ def make(style: str, paths) -> dict:
         v = np.array([r[k] for r in rows if r[k] is not None], float)
         prof["features"][k] = {"median": float(np.median(v)), "p10": float(np.percentile(v, 10)),
                                "p90": float(np.percentile(v, 90)), "unit": unit, "what": what}
-    if sw:
-        prof["features"][SWELL[0]] = {"median": float(np.median(sw)), "p10": float(min(sw)), "p90": float(max(sw)),
-                                      "unit": SWELL[1], "what": SWELL[2]}
+    if len(sw) >= 2:                                 # one track has no range, so swell is left out
+        prof["features"][SWELL[0]] = {"median": float(np.median(sw)), "p10": float(np.percentile(sw, 10)),
+                                      "p90": float(np.percentile(sw, 90)), "unit": SWELL[1], "what": SWELL[2]}
     prof["loudness"] = reference_loudness(paths)
     PROFILES.mkdir(parents=True, exist_ok=True)
     (PROFILES / f"{style}.json").write_text(json.dumps(prof, indent=1))
@@ -191,9 +197,11 @@ def gaps(prof: dict, got: dict) -> list:
 def compare(style: str, paths, seconds: float = WINDOW_S) -> str:
     prof = json.loads((PROFILES / f"{style}.json").read_text())
     lines = []
+    if SWELL[0] not in prof["features"]:
+        lines.append("Swell has no known range (fewer than two reference tracks), so it is left out of the ranking.\n\n")
     for p in paths:
-        rows, sw = measure_file(p, seconds, 1)
-        got = dict(rows[0])
+        rows, sw = measure_file(p, seconds)
+        got = {k: _median([r[k] for r in rows]) for k in PROFILE}
         got[SWELL[0]] = sw
         g = gaps(prof, got)
         lines.append(f"## {Path(p).name}  (sum of gaps {sum(abs(x[3]) for x in g):.1f})\n")

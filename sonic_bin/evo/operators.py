@@ -19,7 +19,7 @@ import copy
 
 import numpy as np
 
-from .genome import COMPONENTS, RATIO_SETS, SCHEMA, validate
+from .genome import COMPONENTS, RATIO_SETS, SCHEMA, dumps, validate
 
 STEP = 0.12                        # a nudge: a normal step of this share of the gene's range
 SECTIONS = tuple(SCHEMA)           # tuning, drone, pad, texture, accents, space, weather
@@ -110,9 +110,22 @@ SYNTH_WEIGHT = 0.25                # a genome carrying a synth dream (7 Dec, evo
 OPERATORS = [(op_nudge, 0.62), (op_choice, 0.16), (op_root, 0.06), (op_ratios, 0.04), (op_pair, 0.08), (op_seed, 0.04)]
 
 
+MUTATE_TRIES = 4                   # a draw that changes nothing (a gene held at its bound) is drawn again, this many times at most
+
+
 def mutate(parent: dict, rng, n_ops: int | None = None) -> tuple[dict, list[str]]:
-    """A changed copy of parent and what changed. n_ops: how many changes (default 1-3)."""
-    g = copy.deepcopy(validate(parent)[0])
+    """A changed copy of parent and what changed. n_ops: how many changes (default 1-3).
+    Only a draw that leaves the genome as it was is drawn again, so a changed child is never redrawn."""
+    base = validate(parent)[0]
+    for _ in range(MUTATE_TRIES):
+        g, notes = _mutate_once(base, rng, n_ops)
+        if dumps(g) != dumps(base):
+            break
+    return g, notes
+
+
+def _mutate_once(base: dict, rng, n_ops: int | None) -> tuple[dict, list[str]]:
+    g = copy.deepcopy(base)
     n = int(n_ops) if n_ops else int(rng.choice([1, 1, 2, 2, 3]))
     table = OPERATORS + [(op_source, SOURCE_WEIGHT)] if (SOURCE_WEIGHT and "source" in g) else OPERATORS
     if SYNTH_WEIGHT and "synth" in g:

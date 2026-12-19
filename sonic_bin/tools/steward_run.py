@@ -31,6 +31,7 @@ LINEUPS = {
     # E: Ben's save with a louder, denser texture and no recording under it (a01450: clouds around 290 Hz)
     "E": {"drone": "a00716", "pad": "a00724", "texture": "a01450", "accents": "a00715"},
 }
+CALIBRATION = ("A", "B", "C")          # the healthy lineups only: D and E are the unhealthy test cases
 
 
 def pool(per_role: int = 40, seed: int = 3) -> dict:
@@ -90,8 +91,8 @@ def run(four: dict, seconds: float, steward=None, seed: int = SEED, world: dict 
 def calibrate(seconds: float = 300.0) -> dict:
     from sonic_bin.nodes.steward import WINDOW_S, measures
     rows = []
-    for name, four in LINEUPS.items():
-        x, sr, g, _ = run(four, seconds)
+    for name in CALIBRATION:
+        x, sr, g, _ = run(LINEUPS[name], seconds)
         w = int(WINDOW_S * sr)
         for e in range(int(40 * sr), len(x) + 1, 4 * sr):        # after the opening build
             M = measures(x[e - w:e], sr)
@@ -104,7 +105,7 @@ def calibrate(seconds: float = 300.0) -> dict:
            "movement": {p: round(float(np.percentile(mv, p)), 3) for p in (5, 50, 95)},
            "per_lineup": {n: {"lowmid_median": round(float(np.median([r[2]["lowmid_db"] for r in rows if r[0] == n])), 2),
                               "movement_median": round(float(np.median([r[2]["movement"] for r in rows if r[0] == n])), 3)}
-                          for n in LINEUPS}}
+                          for n in CALIBRATION}}
     res["healthy"] = {"lowmid_max_db": round(res["lowmid_db"][95] + 1.0, 1), "movement_min": round(res["movement"][5] * 0.8, 3)}
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "calibration.json").write_text(json.dumps(res, indent=1))

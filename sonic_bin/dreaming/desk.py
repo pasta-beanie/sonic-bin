@@ -74,19 +74,22 @@ def listing(page: Path) -> dict:
 
 def vote(page: Path, did: str, v: int, comment: str = "") -> dict:
     """Save a vote in its grace. Raises KeyError for no such open dream, PermissionError once decided
-    or once the vote before it has stood its grace (settle() makes that one final)."""
+    or once the vote before it has stood its grace (settle() makes that one final). A + whose founder
+    failed (_stuck) is still open, so it may change again."""
     if not ID.fullmatch(did) or v not in (-1, 0, 1):
         raise ValueError("a dream id and a vote of 1, -1 or 0")
     with _lock:
         if did in _read(page / "decided.json", {}):
             raise PermissionError("already decided")
         old = _read(page / "votes" / f"{did}.json", None)
-        if old and old.get("v") and time.time() - old.get("t", 0) / 1000.0 >= GRACE_MIN * 60:
+        stuck = (page, did) in _stuck
+        if old and old.get("v") and not stuck and time.time() - old.get("t", 0) / 1000.0 >= GRACE_MIN * 60:
             raise PermissionError("grace is over")
         if not (page / f"{did}.json").exists():
             raise KeyError(did)
         row = {"v": int(v), "comment": " ".join(str(comment or "").split())[:500], "t": int(time.time() * 1000)}
         _write(page / "votes" / f"{did}.json", row)
+        _stuck.pop((page, did), None)                  # the vote changed: its old reason no longer holds
     return row
 
 
@@ -185,6 +188,7 @@ def settle(page: Path, root: Path, grace_s: float = 60.0 * GRACE_MIN, now: float
             decided[did] = {"v": v["v"], "comment": v.get("comment", ""), "t": v.get("t"), "founder": fid,
                             "what": what(d)}
             _write(page / "decided.json", decided)
+            _stuck.pop((page, did), None)
             vf.unlink(missing_ok=True)
             done.append((did, v["v"], fid))
     return done

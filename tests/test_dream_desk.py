@@ -107,6 +107,24 @@ class Desk(unittest.TestCase):
         item = [d for d in desk.listing(self.page)["open"] if d["id"] == "d12071600_02"][0]
         self.assertEqual((item["vote"], "KeyError" in item["why"]), (1, True))
 
+    def test_a_plus_that_failed_can_be_changed_after_its_grace_and_the_reason_clears(self):
+        def gone(gid):
+            raise KeyError(gid)
+        dream = json.loads((self.page / "d12071600_02.json").read_text())
+        dream.update(spec={}, render={"donors": {"drone": "gone1"}})
+        (self.page / "d12071600_02.json").write_text(json.dumps(dream))
+        desk.vote(self.page, "d12071600_02", 1)
+        self.assertEqual(desk.settle(self.page, self.pop, 0, now=time.time() + 1, find=gone), [])
+        vf = self.page / "votes" / "d12071600_02.json"
+        row = json.loads(vf.read_text())
+        row["t"] -= 61000                                   # its grace is over, but its founder failed
+        vf.write_text(json.dumps(row))
+        desk.vote(self.page, "d12071600_02", -1)            # no longer refused: the dream is dropped instead
+        item = [d for d in desk.listing(self.page)["open"] if d["id"] == "d12071600_02"][0]
+        self.assertEqual((item["vote"], item["why"]), (-1, None))
+        self.assertEqual(desk.settle(self.page, self.pop, 0, now=time.time() + 1, find=gone),
+                         [("d12071600_02", -1, None)])
+
     def test_nonsense_is_refused(self):
         for did, v in (("../x", 1), ("d12071600_01", 2)):
             with self.assertRaises(ValueError):

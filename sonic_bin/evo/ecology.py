@@ -286,7 +286,7 @@ def words(m: dict) -> str:
     lines = [
         f"{m['births']} births heard under today's rules, {m['first']} to {m['last']} ({m['hours']} h).",
         f"Diversity: the {d['living']} living sit {d['living_distance']} apart on average (all births: "
-        f"{d['births_distance']}), in {len(d['living_niches'])} of 4 niches and {d['living_cells']} of {c['cells']} map cells, "
+        f"{d['births_distance']}), in {len([n for n in d['living_niches'] if n])} of 4 niches and {d['living_cells']} of {c['cells']} map cells, "
         f"{d['keys']} keys.",
         f"Coverage: births have reached {c['reached']} of {c['cells']} cells; {c['good']} hold something scoring "
         f"{GOOD}+; {c['good_not_living']} of those have no living organism. The busiest cell took "

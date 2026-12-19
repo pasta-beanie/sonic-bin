@@ -1,6 +1,8 @@
 """Ears' motif report (sonic_bin/ears/motifs.py) against the motif test piece's own clips."""
 import unittest
 
+import numpy as np
+
 from sonic_bin.ears import motifs
 from sonic_bin.pieces import motif_test as piece
 from sonic_bin.tools.motif_test import render_clip
@@ -34,6 +36,21 @@ class Stems(unittest.TestCase):
             a = int(round(n.t * cap.sr))
             self.assertGreater(abs(st["tex"][a]).max(), 0.1, n.t)
             self.assertEqual(abs(st["tex"][a - 20:a]).max(), 0.0, n.t)
+
+
+class Silence(unittest.TestCase):
+    def test_a_note_over_silence_is_not_supported(self):
+        sr = 8000
+        n = motifs.Note(t=0.5, dur=0.3, layer="melody", role="melody", voice="lead", hz=440.0)
+        db = motifs.mix_salience(n, np.zeros(sr * 2), sr)
+        self.assertEqual(db, -motifs.MARGIN_CAP_DB)
+        self.assertEqual(motifs.verdict(None, db), "not supported")
+
+    def test_a_bar_silent_in_the_stems_has_no_presence_level(self):
+        sr = 1000
+        stems = {"melody": np.r_[np.ones(1000), np.zeros(3000)] * 0.5, "bass": np.zeros(4000)}
+        bar_t = {0: 0.0, 1: 1.0, 2: 2.0, 3: 3.0}
+        self.assertEqual(motifs._presence(stems, None, sr, ["melody"], bar_t, 2), {"checked": False, "silent": True})
 
 
 class Clips(unittest.TestCase):

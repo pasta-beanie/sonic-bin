@@ -122,6 +122,23 @@ class TestDryRun(unittest.TestCase):
         self.assertIn("Nothing here has happened", text)
         self.assertNotIn("—", text)
 
+    def test_the_voted_count_is_members_not_votes(self):
+        """Two votes on one member and one on another read as 2 of 6 members, not 3."""
+        from sonic_bin.tools import nutrients_dry as D
+        H = tree()
+        for g in H:
+            H[g]["status"] = "living"
+        H["b"]["fitness"].append(vote(T0 + 100, "user", 1.0))
+        H["c"]["fitness"].append(vote(T0 + 150, "user", 1.0))
+        H["c"]["fitness"].append(vote(T0 + 200, "user", -1.0))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "lineage.json").write_text(json.dumps(H))
+            (root / "state.json").write_text(json.dumps({"counter": 6, "living": list(H), "bookmarks": [], "playing": None,
+                                                         "votes": {"b": 1}, "unhealthy": [], "births": 6, "rejected": 0}))
+            info = D.report(days_ahead=2, busy=5, root=root, now=T0 + DAY)
+        self.assertIn("Ben voted on 2 of its 6 living members directly", D.words(info))
+
 
 def population(tmp, living=("f", "a", "b", "c", "d", "x"), pop_max=6):
     """The tree as a real population folder (a genome file each), all living."""

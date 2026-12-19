@@ -48,6 +48,7 @@ class Depth:
         self.sends = {k: {**DEFAULTS[k], **(c.get(k) or {})} for k in ("delay_send", "reverb_send")}
         self.delay = FeedbackDelay(sr, max_s=2.0, damping_hz=3500.0)
         self.delay.set(time=0.375, feedback=float(c["delay_feedback"]), mix=1.0)
+        self.delay.pingpong = bool(c["delay_pingpong"])
         self.reverb = FDNReverb(sr, float(c["reverb_seconds"]))
         self.dsend, self.rsend = np.zeros((max_block, 2)), np.zeros((max_block, 2))
         self.dwet, self.rwet = np.zeros((max_block, 2)), np.zeros((max_block, 2))

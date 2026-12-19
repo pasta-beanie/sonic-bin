@@ -191,7 +191,7 @@ def words(info: dict) -> str:
     for n in names:
         d = L[n]
         rows = [x for x in info["rows"] if x["line"] == n]
-        own = sum(x["votes"]["user"][0] + x["votes"]["user"][1] for x in rows)
+        own = sum(1 for x in rows if x["votes"]["user"][0] + x["votes"]["user"][1] > 0)
         ben = sum(x["food"]["user"] for x in rows) / len(rows)
         judge = sum(x["food"]["claude"] for x in rows) / len(rows)
         vis = sum(x["food"]["visitor"] for x in rows) / len(rows)
@@ -200,7 +200,7 @@ def words(info: dict) -> str:
         why = (f"through the family tree its members hold {ben:+.2f} from Ben's votes, {judge:+.2f} from the live judge's and {vis:+.2f} from visitors'"
                if abs(ben) + abs(judge) + abs(vis) > 0.02 else "nobody has voted on it or near it, so it lives on its birth ration, which is running down")
         out.append(f"- **{n}** ({len(d['members'])} living): {d['now']:.2f} each now, {d['quiet']:.2f} after {info['busy']['days']} quiet days. "
-                   f"It {trend} (chance x{ch:.2f}): {why}. Ben voted on {own} of its living members directly.")
+                   f"It {trend} (chance x{ch:.2f}): {why}. Ben voted on {own} of its {len(d['members'])} living members directly.")
     out += ["", "## Who would go dormant", "",
             f"- Today: {', '.join(info['dormant_now']) or 'nobody'}.",
             f"- After {info['busy']['days']} days with no votes: {', '.join(info['dormant_after_quiet']) or 'nobody'}.",

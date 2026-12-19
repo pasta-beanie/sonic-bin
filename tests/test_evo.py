@@ -159,6 +159,14 @@ class TestVariation(unittest.TestCase):
             audition.piece(g)
         self.assertGreater(len(keys), 5)                               # keys wander by fourths and fifths
 
+    def test_a_single_change_always_changes_the_genome(self):
+        # a nudge at its bound used to come back unchanged (about 1 child in 20): such draws are redrawn now
+        for g0 in founders():
+            text = G.dumps(g0)
+            for s in range(60):
+                g, _ = mutate(g0, np.random.default_rng(s), 1)
+                self.assertNotEqual(G.dumps(g), text, f"seed {s} returned the parent unchanged")
+
     def test_crossover_takes_whole_sections_from_each_parent(self):
         fs = founders()
         rng = np.random.default_rng(8)
