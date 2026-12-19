@@ -129,6 +129,21 @@ class TestFaster(unittest.TestCase):
                 os.kill(h, 0)
 
 
+class TestReseed(unittest.TestCase):
+    def test_no_founder_is_listened_to_when_every_niche_is_full(self):
+        from unittest import mock
+        from sonic_bin.evo import breeder as B
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            founders_dir = few_founders(tmp)
+            pop = Population(tmp, pop_max=8)
+            with mock.patch.object(Population, "niche_counts", lambda self: {n: 2 for n in self.NICHES}), \
+                    mock.patch.object(B, "evaluate", return_value={"gate": 1, "total": 0.5}) as ev:
+                self.assertEqual(B.reseed_niches(pop, founders_dir, seconds=5.0), [])
+            self.assertEqual(ev.call_count, 0)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
 class TestTaste(unittest.TestCase):
     def test_learns_a_synthetic_listener(self):
         rng = np.random.default_rng(0)
@@ -356,6 +371,17 @@ class TestReview(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+
+    def test_a_verdict_with_no_root_goes_to_the_nursery_population(self):
+        from unittest import mock
+        from sonic_bin.evo import review
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            with mock.patch.object(review, "population_root", lambda: tmp):
+                review.judge("g00001", -1, "a loop in place")
+            self.assertEqual([m[:3] for m in review.take_inbox(tmp)], [("vote", "g00001", -1)])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 class TestRecords(unittest.TestCase):
     """Learning records stay trustworthy: selection reads the latest evidence, and what a

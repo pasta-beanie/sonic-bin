@@ -147,7 +147,7 @@ class Verdicts:
         st = self.pop.state()
         prefix = st.get("prefix")
         return (gid in st.get("living", []) or gid in self.pop.lineage()
-                or bool(prefix and re.fullmatch(re.escape(prefix) + r"\d{5}", gid)))
+                or bool(prefix and re.fullmatch(re.escape(prefix) + r"\d{5,}", gid)))
 
     def _box(self, gid: str) -> Mailbox:
         return self.box if self._mine(gid) else self.donor_box

@@ -137,7 +137,7 @@ Each dream is rendered (20 s, the same safe chain as `/sound`), then the real Ea
 
 ## How the experiment is supervised
 
-Claude is the outer loop. After a run, Claude reads `python -m sonic_bin.evo.review` (what evolved, plus Ears listening to the best and worst), looks at the images, and records verdicts with `python -m sonic_bin.evo.review judge ID +1|-1 "why"`. Verdicts count as votes, so breeding learns from them, and every review is kept in `evo/reviews/`. Your own + / − votes count exactly the same way.
+Claude is the outer loop. After a run, Claude reads `python -m sonic_bin.evo.review` (what evolved, plus Ears listening to the best and worst), looks at the images, and records verdicts with `python -m sonic_bin.evo.review judge ID +1|-1 "why"`. Verdicts count as votes, so breeding learns from them, and every review is kept in `reviews/` under the population folder (`evo/styles/ambient` on the Mac). Your own + / − votes count exactly the same way.
 
 Since December the Pi does the breeding, so supervision means reading it rather than running it. Each morning the Pi writes its summary (births, the living, votes, the model's accuracy, the peak temperature); Claude reads it with `python -m sonic_bin.tools.pi_sync status` and the Nursery page, only reads on the Pi, and reports anything broken instead of fixing it there. Once a week the numbers go into `JOURNAL.md` (the first week is Experiment 17: about 1,400 births a day, peaks of 76-78 °C with no pauses, and the taste model stuck near 70 % because the votes stopped after 8 December). Votes stay yours: Claude's verdicts weigh half, and Claude never votes on the Pi's pages.
 

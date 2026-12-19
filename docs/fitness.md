@@ -40,7 +40,7 @@ Offspring scoring below `min_fitness` are also rejected. Rejected genomes are ar
 
 Known leniency: the ten founders score 0.66–1.00, and calm and cohesion are 1.00 for most of them. So selection mostly works through warmth, swell, drift and space.
 
-Every pre-listen records its scoring version. After a rule change, `rescore_living` in `evo/breeder.py` pre-listens the living population again; selection always reads each organism's latest pre-listen.
+Every pre-listen records its scoring version. After a rule change, `relisten_stale` in `evo/breeder.py` pre-listens the living population again at the next start; selection always reads each organism's latest pre-listen.
 
 **The quick listen** (10 s) only rejects unhealthy output. Music is judged on the full listen, so slow openings get a fair hearing.
 

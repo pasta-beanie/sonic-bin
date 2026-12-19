@@ -69,6 +69,10 @@ class TestVerdicts(unittest.TestCase):
         self.v.judge("a00077", 1, "pad", "ambient")             # the Pi's prefix: not a donor
         self.assertEqual([m[1] for m in self.sent], ["a00077"])
 
+    def test_a_six_digit_id_past_99999_is_still_this_population_s(self):
+        self.v.judge("a100001", 1, "pad", "ambient")            # fossilised: in neither lineage nor the group
+        self.assertEqual([m[1] for m in self.sent], ["a100001"])
+
     def test_a_kick_is_noted_voted_down_hard_and_retired(self):
         got = self.v.kick("a00002", "pad", "ambient")
         self.assertEqual(got, {"id": "a00002", "vote": -V.KICK_VOTES, "note": None, "kicked": True, "mid": None})

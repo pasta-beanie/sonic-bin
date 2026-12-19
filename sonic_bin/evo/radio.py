@@ -139,12 +139,12 @@ def make_one(page: Path, root: Path, four: dict | None = None) -> dict:
     finally:
         wav.unlink(missing_ok=True)
     g, pop = r.group, Population(root)
-    parts = {}
+    parts, fossils = {}, {}
     for role in ROLES:
         gid = four[role]
         parts[role] = {"id": gid, "gen": pop.lineage.get(gid, {}).get("generation", 0),
                        "silent": g.silent(role) if g is not None else None,
-                       "family": family_for(pop, gid)}
+                       "family": family_for(pop, gid, fossils)}
     t = pop.genome(four["drone"]).get("tuning", {})
     key = f"{t.get('mode', '')} on {float(t.get('root_hz', 0)):.0f} Hz".strip()
     item = {"id": fid, "made": int(time.time()), "seconds": RADIO_S, "key": key, "parts": parts,
@@ -173,21 +173,21 @@ def ears_for(audio, sr: int, hot_c: float = HOT_C) -> str:
         return ""
 
 
-def family_for(pop, gid: str) -> list:
+def family_for(pop, gid: str, fossils: dict | None = None) -> list:
     """An organism's parents and grandparents for the page's family tree strip, small: [{"id", "gen",
     "parents": [{"id", "gen"}]}], [] for a founder. Read from the record in play, and from the fossils
-    only for an ancestor that has left it (once per four, so no weight on the Pi). gen is None for an
-    ancestor found in neither. Nothing but ids and generations: no fitness, votes or notes."""
-    old = None
+    only for an ancestor that has left it. `fossils` is a dict shared by the four parts of one four, so
+    the archive is read once per four and dropped after it. gen is None for an ancestor found in neither.
+    Nothing but ids and generations: no fitness, votes or notes."""
+    fossils = {} if fossils is None else fossils
 
     def entry(x: str) -> dict:
-        nonlocal old
         if x in pop.lineage:
             return pop.lineage[x]
-        if old is None:
+        if "all" not in fossils:
             from .population import history
-            old = history(pop.root)
-        return old.get(x, {})
+            fossils["all"] = history(pop.root)
+        return fossils["all"].get(x, {})
 
     def gen(x: str):
         g = entry(x).get("generation")

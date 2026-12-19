@@ -225,6 +225,45 @@ class TestVariation(unittest.TestCase):
         self.assertTrue(np.isfinite(r.audio).all())
         self.assertLessEqual(float(np.abs(r.audio).max()), 10 ** (-1 / 20) + 1e-6)
 
+    def test_a_living_organism_whose_genome_file_is_gone_is_never_a_parent(self):
+        from sonic_bin.evo import breeder as B
+        from sonic_bin.evo.population import genome_path
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            pop = Population(tmp)
+            for i, g in enumerate(founders()[:5]):
+                g = {**g, "id": f"g{i:05d}"}
+                pop.record(g, [], [], {"total": 0.4 + 0.1 * i}, "living")
+                pop.add_living(g)
+            genome_path(tmp, "g00003").unlink()
+            rng = np.random.default_rng(5)
+            cfg = {**DEFAULTS, "crossover": 0.0}
+            for _ in range(60):
+                child, parents, _ = B.make_child(pop, rng, cfg)
+                self.assertNotIn("g00003", parents)
+            self.assertIn("g00003", pop.state["living"])      # skipped, not deleted
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_crossover_with_no_second_parent_left_falls_back_to_mutation(self):
+        from sonic_bin.evo import breeder as B
+        from sonic_bin.evo.population import genome_path
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            pop = Population(tmp)
+            for i, g in enumerate(founders()[:2]):
+                g = {**g, "id": f"g{i:05d}"}
+                pop.record(g, [], [], {"total": 0.4 + 0.1 * i}, "living")
+                pop.add_living(g)
+            genome_path(tmp, "g00001").unlink()           # only g00000 is left with a genome file
+            rng = np.random.default_rng(3)
+            cfg = {**DEFAULTS, "crossover": 1.0}
+            for _ in range(20):
+                child, parents, _ = B.make_child(pop, rng, cfg)
+                self.assertEqual(parents, ["g00000"])
+            self.assertIn("g00001", pop.state["living"])      # skipped, not deleted
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 class TestFitness(unittest.TestCase):
     def test_fitness_has_its_six_parts_and_a_gate(self):

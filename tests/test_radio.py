@@ -398,6 +398,15 @@ class TestFamily(Base):
         fam = R.family_for(self.pop(), "a00008")
         self.assertEqual(fam, [{"id": "a00005", "gen": 2, "parents": [{"id": "f001", "gen": 0}]}])
 
+    def test_the_fossils_are_read_once_for_a_whole_four(self):
+        from unittest import mock
+        from sonic_bin.evo import population
+        p, fossils = self.pop(), {}
+        with mock.patch.object(population, "history", wraps=population.history) as h:
+            for gid in ("a00008", "a00010", "a00009"):
+                R.family_for(p, gid, fossils)
+        self.assertEqual(h.call_count, 1)
+
     def test_a_founder_has_no_family_and_an_unknown_one_none(self):
         p = self.pop()
         self.assertEqual(R.family_for(p, "f001"), [])

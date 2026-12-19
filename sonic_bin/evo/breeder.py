@@ -22,7 +22,7 @@ import numpy as np
 from . import genome as G
 from .fitness import evaluate
 from .operators import crossover, mutate
-from .population import Population
+from .population import Population, genome_path
 from .mailbox import take_inbox
 from ..config import filled, section
 
@@ -110,6 +110,9 @@ def reseed_niches(pop: Population, founders_dir, out=None, seconds: float = 40.0
     A founder is extinct when no living organism descends from it. The returning copy gets a new
     id and the founder as its parent, and is protected from the cull that makes room for it."""
     share = pop.pop_max / len(pop.NICHES)
+    counts = pop.niche_counts()
+    if all(counts.get(n, 0) >= share for n in pop.NICHES):     # every niche full: none can take a founder back
+        return []
     alive_roots = set()
     for g in pop.state["living"]:
         alive_roots |= pop.founder_roots(g)
@@ -142,6 +145,9 @@ def reseed_niches(pop: Population, founders_dir, out=None, seconds: float = 40.0
 
 def pick_parent(pop: Population, rng, k: int, exclude=()):
     alive = [g for g in pop.healthy_living() if g not in exclude]
+    for g in [g for g in alive if genome_path(pop.root, g) is None]:      # its file is gone: skip, never delete
+        print(f"living {g} has no genome file: not used as a parent", flush=True)
+        alive.remove(g)
     if not alive:
         return None
     cand = [alive[int(i)] for i in rng.choice(len(alive), min(k, len(alive)), replace=False)]
@@ -171,8 +177,10 @@ def make_child(pop: Population, rng, cfg: dict):
     if a is None:
         return None
     ga = pop.genome(a)
+    b = None
     if rng.random() < cfg["crossover"] and len(pop.healthy_living()) > 1:
-        b = pick_parent(pop, rng, cfg["tournament"], exclude={a})
+        b = pick_parent(pop, rng, cfg["tournament"], exclude={a})      # None if no second parent has a file
+    if b is not None:
         child, notes = crossover(ga, pop.genome(b), rng)
         parents = [a, b]
         child, more = mutate(child, rng, 1) if rng.random() < 0.5 else (child, [])

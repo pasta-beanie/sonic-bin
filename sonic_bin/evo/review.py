@@ -5,9 +5,9 @@
   python -m sonic_bin.evo.review judge ID +1 "why"  record a verdict (+1 / -1) on an organism
 
 A verdict is a vote, labelled `by: claude`, so the taste model learns from it exactly as
-from the user's + / - keys. Verdicts go through evo/inbox.jsonl: the breeder (the only
+from the user's + / - keys. Verdicts go through the population's inbox: the breeder (the only
 writer of the population) picks them up within a second, or at its next start.
-Reports are kept in evo/reviews/.
+Reports are kept in reviews/ under the population folder (config.population_root).
 """
 from __future__ import annotations
 
@@ -17,14 +17,15 @@ import time
 
 import numpy as np
 
-from .population import EVO, Population, history
+from ..config import population_root
+from .population import Population, history
 from .mailbox import INBOX, InboxBox, drop_in, take_inbox  # noqa: F401  (the breeder's mailbox, sonic_bin/evo/mailbox.py)
 from .mailbox import line as inbox_line, message as _message  # noqa: F401
 
 
 # --- verdicts -----------------------------------------------------------------------------
-def judge(gid: str, value: int, why: str = "", root=EVO):
-    InboxBox(root).vote(gid, int(np.sign(value)), "claude", why)
+def judge(gid: str, value: int, why: str = "", root=None):
+    InboxBox(population_root() if root is None else root).vote(gid, int(np.sign(value)), "claude", why)
 
 
 def to_inbox(root, m: tuple) -> None:
@@ -37,7 +38,8 @@ def _pre(L):
     return pre[-1] if pre else {}
 
 
-def report(root=EVO, listen: int = 2, seconds: float = 60.0) -> str:
+def report(root=None, listen: int = 2, seconds: float = 60.0) -> str:
+    root = population_root() if root is None else root
     pop = Population(root)
     lin, st = history(root), pop.state                 # the fossils too: births since the last review
     rs_path = root / "reviews" / "last.json"
