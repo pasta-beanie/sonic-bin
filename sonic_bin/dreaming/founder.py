@@ -171,18 +171,25 @@ def from_set(set_folder: Path, folder: Path = FOUNDERS, host_id: str | None = No
     stamp = re.sub(r"[^0-9]", "", set_folder.name)[4:8] or "0000"
     out = []
     for c in key["clips"]:
-        vote = votes.get(c["clip"], {}).get("vote")
-        if not vote:
+        base = f"dream_{stamp}_set{c['clip']}"
+        liked = votes.get(c["clip"], {}).get("vote") == "+"
+        taken = [p for p in Path(folder).glob(f"{base}*.toml") if re.fullmatch(base + r"(_\d+)?", p.stem)]
+        if not liked and not taken:
             continue
         d = json.loads((ROOT / c["folder"] / "dream.json").read_text())
-        if vote != "+":
-            old = Path(folder) / f"dream_{stamp}_set{c['clip']}.toml"
-            about = G.load(old).get("about", "") if old.exists() else ""     # another set of that day shares the name
-            if any(w and w in about for w in (d.get("text", "")[:110], first_words(d))):
+        words = [w for w in (d.get("text", "")[:110], first_words(d)) if w]
+        # another set of that day shares the names: this dream's own founder is the one that quotes it
+        old = next((p for p in sorted(taken) if any(w in G.load(p).get("about", "") for w in words)), None)
+        if not liked:       # voted down, or the + was cleared
+            if old:
                 set_aside(old)
             continue
+        name, n = old.stem if old else base, 1
+        while not old and Path(folder, f"{name}.toml") in taken:
+            n += 1
+            name = f"{base}_{n}"
         host_id = host_id or (best_host() if d.get("spec", {}).get("kind") == "synth" else None)
-        g = founder_for(d, f"dream_{stamp}_set{c['clip']}", votes[c["clip"]].get("comment", ""),
+        g = founder_for(d, name, votes[c["clip"]].get("comment", ""),
                         find=find, host_id=host_id)
         out.append(write(g, folder))
     return out

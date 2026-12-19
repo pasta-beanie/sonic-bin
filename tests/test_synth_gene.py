@@ -129,6 +129,23 @@ class Founders(unittest.TestCase):
                 (other / "votes.json").write_text(json.dumps(votes))
                 founder.from_set(other, root / "founders", host_id="h1", find=lambda gid: host())
                 self.assertTrue(got[0].exists(), votes)
+            (other / "votes.json").write_text(json.dumps({"01": {"vote": "+", "comment": ""}}))
+            for _ in range(2):                            # a + there takes a name of its own, the same one each time
+                new = founder.from_set(other, root / "founders", host_id="h1", find=lambda gid: host())
+                self.assertEqual([p.name for p in new], ["dream_1207_set01_2.toml"])
+            self.assertIn("a struck bar", G.load(got[0])["about"])
+            (other / "votes.json").write_text(json.dumps({"01": {"vote": "", "comment": ""}}))     # the + was cleared
+            founder.from_set(other, root / "founders", host_id="h1", find=lambda gid: host())
+            self.assertEqual([p.name for p in (root / "founders").glob("*.toml")], ["dream_1207_set01.toml"])
+            # with the first set's founder gone, the other's is still found under its own name
+            (other / "votes.json").write_text(json.dumps({"01": {"vote": "+", "comment": ""}}))
+            founder.from_set(other, root / "founders", host_id="h1", find=lambda gid: host())
+            got[0].rename(root / "kept")
+            (other / "votes.json").write_text(json.dumps({"01": {"vote": "", "comment": ""}}))
+            founder.from_set(other, root / "founders", host_id="h1", find=lambda gid: host())
+            self.assertEqual(list((root / "founders").glob("*.toml")), [])
+            (root / "kept").rename(got[0])
+            (root / "founders" / "dream_1207_set01_2.toml.off").unlink()
             (st / "votes.json").write_text(json.dumps({"01": {"vote": "−", "comment": ""}}))
             self.assertEqual(founder.from_set(st, root / "founders", host_id="h1", find=lambda gid: host()), [])
             self.assertEqual([p.name for p in (root / "founders").iterdir()], ["dream_1207_set01.toml.off"])
