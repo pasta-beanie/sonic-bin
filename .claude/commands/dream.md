@@ -50,7 +50,7 @@ the spec can't make. The levers are the ones in `.claude/commands/sound.md` (wor
 donors per component from the ten founders; gains_db; settings: mode, bright, space, throb, bell,
 ceiling, bed, stretch, swell_s, depth, chord_s; seed). Things learned in step 1:
 
-- The ambient world mutes the pad organism, so `bright` alone barely moves the sound. To change the
+- The ambient world keeps the pad low (-10 dB, in its own bowed voice), so `bright` alone barely moves the sound. To change the
   light, move the `ceiling` (a full table: `{"texture_hz": 800, "accent_hz": 1000, "shimmer": 0.3,
   "field_hz": 1200, "grain_ms": 250}` is the world's own) and the drone's level.
 - A texture organism that brings its own recording (moss: forest, basalt: office, ember: suburban)

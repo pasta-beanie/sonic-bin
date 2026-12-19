@@ -42,9 +42,9 @@ donors (drone nebula, pad lumen, texture moss, accents frost):
 - nebula: deep space, slow lydian wash, reversed clouds, far bells
 - orbit: deep space, sine pad, sparse plucks, a wide dark room
 
-Note: in `ambient` the pad organism is muted (the world sets it to -60 dB) and a stretched wash plays
-instead; to hear a pad organism there, reset the world's own level in settings:
-`"settings": {"gains_db": {"pad": 0}}` (and `"stretch": []` to drop the wash).
+Note: in `ambient` the pad organism is heard at -10 dB in the world's own bowed voice, over a quiet
+stretched wash; for more of it, raise the world's level in settings:
+`"settings": {"gains_db": {"pad": -4}}` (and `"stretch": []` to drop the wash).
 
 **gains_db**, each component's level on top of the world's, in dB (e.g. `{"accents": 3, "drone": -4}`).
 Keep moves within about ±6 dB.

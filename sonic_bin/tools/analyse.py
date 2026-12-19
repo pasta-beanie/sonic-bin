@@ -199,11 +199,11 @@ def beat_rate(x: np.ndarray, sr: int, f0: float) -> float:
     lo, hi = max(5.0, f0 - bw), min(sr / 2 * 0.98, f0 + bw)
     sos = signal.butter(4, [lo, hi], btype="bandpass", fs=sr, output="sos")
     env = np.abs(signal.hilbert(signal.sosfiltfilt(sos, x)))
-    q = 480                                    # envelope at 100 Hz
+    q = max(1, round(sr / 100))                # envelope at about 100 Hz
     env = env[: len(env) // q * q].reshape(-1, q).mean(axis=1)
     env = env[50:-50] - env[50:-50].mean()
     spec = np.abs(np.fft.rfft(env * np.hanning(len(env)), n=8 * len(env)))
-    fr = np.fft.rfftfreq(8 * len(env), 1 / 100.0)
+    fr = np.fft.rfftfreq(8 * len(env), q / sr)
     m = (fr > 0.2) & (fr < 20)
     return float(fr[m][np.argmax(spec[m])])
 

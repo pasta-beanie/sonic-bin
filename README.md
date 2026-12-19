@@ -31,10 +31,10 @@ Four components, each played by one organism from the population, all in one key
 - **Texture:** granular clouds (reversed or not, shimmering) and a field recording under them (their own, or the world's forest), kept under 1.2 kHz as if through a wall.
 - **Accents:** sparse foreground notes (bells, plucks, swells) that ring out into the echo and the room.
 
-- **The world:** one, **ambient** (`sonic_bin/styles/ambient.py`): warm, vast and low. A 12 s room with long echoes, the drone a little forward with a slow throb, a stretched wash in place of the pad, reversed clouds over a forest bed, a soft far bell now and then, big slow swells. On 6 December the four worlds (ambient, deep space, organic rain, dark void) were mixed into this one; git tag `before-merge-worlds` keeps them. It opens with the drone and the texture, then the pad, then the accents.
+- **The world:** one, **ambient** (`sonic_bin/styles/ambient.py`): warm, vast and low. A 12 s room with long echoes, the drone a little forward with a slow throb, the pad in a soft bowed voice over a quiet stretched wash, reversed clouds over a forest bed, a soft far bell now and then, big slow swells. On 6 December the four worlds (ambient, deep space, organic rain, dark void) were mixed into this one; git tag `before-merge-worlds` keeps them. It opens with the drone and the texture, then the pad, then the accents.
 - **Weather:** every component swells slowly (minutes, not seconds), each a little after the other, so the whole breathes. There is no beat: the clock (one step a second, a bar of 4 s) only decides when things change.
 - **Chords:** the chord moves every 25–90 s (the world's range); tones that the chords share hold, the rest crossfade. A new drone brings its own key, and everything follows it.
-- **Evolution:** newcomers come from the population, which the Pi breeds (see below). The evolution rate sets how long each organism lives: 0 = most of a set (~45 min), 0.5 = about 8 minutes, 1 = about 90 seconds.
+- **Evolution:** newcomers come from the population, which the Pi breeds (see below). The evolution rate sets how long each organism lives: 0 = most of a set (~45 min), 0.5 = about 13 minutes, 0.7 (the default) = about 8 minutes, 1 = about 4 minutes.
 - **Saves:** **S** saves the four with their chord (in `evo/combos/ambient/`), and gives each of the four two votes. **L** plays the newest save from the next bar line; press again for older ones.
 
 Useful variations:
