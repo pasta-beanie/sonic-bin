@@ -171,5 +171,21 @@ class TestBreedingAcrossSplits(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class TestNewestFossilMonths(unittest.TestCase):
+    def test_history_can_read_only_the_newest_months_and_nutrients_record_uses_that(self):
+        from sonic_bin.evo import nutrients as N
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            (tmp / "fossils").mkdir()
+            for month, gid in (("2026-10", "old1"), ("2026-11", "mid1"), ("2026-12", "new1")):
+                (tmp / "fossils" / f"{month}.jsonl").write_text(json.dumps({"id": gid, "parents": []}) + "\n")
+            (tmp / "lineage.json").write_text(json.dumps({"new2": {"parents": []}}))
+            self.assertEqual(set(history(tmp, 1)), {"new1", "new2"})
+            self.assertEqual(set(N.record(tmp)), {"mid1", "new1", "new2"})        # MONTHS = 2
+            self.assertEqual(set(history(tmp)), {"old1", "mid1", "new1", "new2"})
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

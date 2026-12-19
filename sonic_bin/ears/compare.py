@@ -155,17 +155,18 @@ def images(A: Path, B: Path, fa: dict, fb: dict, out: Path) -> list[Path]:
     from .plots import _style
     _style()
     paths = []
-    # spectrograms stacked
-    fig, axes = plt.subplots(2, 1, figsize=(14, 11))
-    for ax, d, tag in ((axes[0], A, "A"), (axes[1], B, "B")):
-        ax.imshow(mpimg.imread(d / "spectrogram.png"))
-        ax.set_axis_off()
-        ax.set_title(f"{tag}: {d.name}", loc="left")
-    fig.tight_layout()
-    p = out / "compare_spectrograms.png"
-    fig.savefig(p, dpi=100)
-    plt.close(fig)
-    paths.append(p)
+    # spectrograms stacked (only when both sessions drew one: a listen with --no-images has none)
+    if (A / "spectrogram.png").exists() and (B / "spectrogram.png").exists():
+        fig, axes = plt.subplots(2, 1, figsize=(14, 11))
+        for ax, d, tag in ((axes[0], A, "A"), (axes[1], B, "B")):
+            ax.imshow(mpimg.imread(d / "spectrogram.png"))
+            ax.set_axis_off()
+            ax.set_title(f"{tag}: {d.name}", loc="left")
+        fig.tight_layout()
+        p = out / "compare_spectrograms.png"
+        fig.savefig(p, dpi=100)
+        plt.close(fig)
+        paths.append(p)
     # features overlaid (A grey, B white), on each one's own time axis
     keys = [("lufs_s", "loudness LUFS-S", None), ("centroid", "brightness Hz", "log"), ("density", "onsets / s", None),
             ("flatness", "noisiness", None), ("width", "stereo width", None), ("novelty", "novelty", None)]

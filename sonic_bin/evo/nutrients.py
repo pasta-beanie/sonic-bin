@@ -34,10 +34,8 @@ Ben's taste calls (IDEAS 52).
 """
 from __future__ import annotations
 
-import json
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 
 DAY_S = 86400.0
 SOURCES = ("user", "visitor", "claude")
@@ -175,21 +173,8 @@ MONTHS = 2                  # fossil months read: with a half-life of days, olde
 def record(root, months: int = MONTHS) -> dict:
     """The family tree and votes the field needs: the newest `months` fossil files, then the record
     in play (population.history reads every month ever written)."""
-    from .population import read_json
-    out = {}
-    for p in sorted((Path(root) / "fossils").glob("*.jsonl"))[-months:]:
-        try:
-            text = p.read_text()
-        except OSError:
-            continue
-        for ln in text.splitlines():
-            try:
-                d = json.loads(ln)
-                out[d.pop("id")] = d
-            except (ValueError, KeyError, AttributeError):
-                continue
-    out.update(read_json(Path(root) / "lineage.json", {}))
-    return out
+    from .population import history
+    return history(root, months)
 
 
 def weather(pop, rules: Rules = Rules(), protect=(), now: float | None = None) -> tuple:

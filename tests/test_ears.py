@@ -294,6 +294,24 @@ class TestCaptureAndSession(unittest.TestCase):
                 shutil.rmtree(d, ignore_errors=True)
             shutil.rmtree(out, ignore_errors=True)
 
+    def test_compare_skips_the_stacked_spectrograms_when_one_side_has_none(self):
+        from sonic_bin.ears import session, compare as cmp
+        from sonic_bin.ears.capture import from_offline
+        import shutil
+        a = session.save(from_offline("test_pattern", 6), "unittest-na")
+        b = session.save(from_offline("test_pattern", 6), "unittest-nb")
+        out = None
+        try:
+            (b / "spectrogram.png").unlink()                                 # a listen made with --no-images
+            out = cmp.compare(str(a), str(b), "unittest-noimg")
+            self.assertTrue((out / "diff.json").exists())
+            self.assertFalse((out / "compare_spectrograms.png").exists())
+        finally:
+            for d in (a, b):
+                shutil.rmtree(d, ignore_errors=True)
+            if out is not None:
+                shutil.rmtree(out, ignore_errors=True)
+
 
 class TestEventChunks(unittest.TestCase):
     """IDEAS 38: a live listen fetches its events in chunks, and gets exactly what one answer gave."""

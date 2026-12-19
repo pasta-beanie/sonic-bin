@@ -74,11 +74,13 @@ def _load_state(path: Path, default):
         raise RuntimeError(f"{path} is damaged and was not overwritten; a copy is at {aside}") from None
 
 
-def history(root: Path = EVO) -> dict:
+def history(root: Path = EVO, months: int | None = None) -> dict:
     """Every organism that ever lived: the fossils (oldest month first, a later line wins), then
-    the record in play, which wins over both. For readers; the breeder keeps only what's in play."""
+    the record in play, which wins over both. For readers; the breeder keeps only what's in play.
+    `months` reads only the newest that many fossil files (nutrients.record)."""
     out = {}
-    for p in sorted((Path(root) / "fossils").glob("*.jsonl")):
+    files = sorted((Path(root) / "fossils").glob("*.jsonl"))
+    for p in (files if months is None else files[-months:]):
         try:
             text = p.read_text()
         except OSError:
@@ -402,16 +404,6 @@ class Population:
 
     def healthy_living(self) -> list[str]:
         return [g for g in self.state["living"] if g not in self.state["unhealthy"]]
-
-    def stable(self) -> list[str]:
-        """Living or bookmarked genomes that have played live without trouble."""
-        out = []
-        for gid, L in self.lineage.items():
-            if gid in self.state["unhealthy"]:
-                continue
-            if any(f["kind"] == "live" and f.get("healthy", True) for f in L["fitness"]):
-                out.append(gid)
-        return out
 
     def add_fitness(self, gid: str, kind: str, value: float, **extra) -> bool:
         """Adds one fitness entry. False when the organism is in neither lineage nor fossils (nothing kept)."""

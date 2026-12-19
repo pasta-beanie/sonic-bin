@@ -109,10 +109,10 @@ def kick(root, gid: str, role: str = "", world: str = "", why: str = "") -> dict
                           "world": str(world or "")[:32], "why": " ".join(str(why or "").split())[:MAX_TEXT]})
 
 
-def read(root) -> list:
-    """Every line, oldest first; a damaged line is skipped."""
+def _read_lines(path: Path, keep) -> list:
+    """The lines of one JSONL file that `keep` accepts, oldest first; a damaged line is skipped."""
     try:
-        lines = _path(root).read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:
         return []
     out = []
@@ -121,26 +121,19 @@ def read(root) -> list:
             d = json.loads(ln)
         except ValueError:
             continue
-        if isinstance(d, dict) and d.get("id") and d.get("kind") in ("note", "kick"):
+        if isinstance(d, dict) and d.get("id") and keep(d):
             out.append(d)
     return out
+
+
+def read(root) -> list:
+    """Every line, oldest first; a damaged line is skipped."""
+    return _read_lines(_path(root), lambda d: d.get("kind") in ("note", "kick"))
 
 
 def read_visitors(root) -> list:
     """Listeners' notes from the bnsh.io radio, oldest first; a damaged line is skipped."""
-    try:
-        lines = (Path(root) / VISITOR_FILE).read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return []
-    out = []
-    for ln in lines:
-        try:
-            d = json.loads(ln)
-        except ValueError:
-            continue
-        if isinstance(d, dict) and d.get("id") and d.get("kind") == "note" and d.get("text"):
-            out.append(d)
-    return out
+    return _read_lines(Path(root) / VISITOR_FILE, lambda d: d.get("kind") == "note" and d.get("text"))
 
 
 def for_ids(root, ids) -> dict:
