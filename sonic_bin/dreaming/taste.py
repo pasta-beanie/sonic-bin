@@ -56,11 +56,12 @@ def pi_script() -> str:
 
 
 def _mac_votes() -> list[dict]:
+    from .vote_page import load_votes
     out = []
-    for s in sorted(LISTENING.glob("*/votes.json")):
+    for s in sorted(LISTENING.glob("*/key.json")):
         try:
-            votes = json.loads(s.read_text())
-            key = json.loads((s.parent / "key.json").read_text())["clips"]
+            votes = load_votes(s.parent)
+            key = json.loads(s.read_text())["clips"]
         except (OSError, ValueError, KeyError):
             continue
         for c in key:

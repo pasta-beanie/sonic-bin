@@ -43,17 +43,20 @@ def clips(folder: Path) -> list[dict]:
 
 
 def load_votes(folder: Path) -> dict:
+    """Votes from votes.json and from the VOTES.md sheet (votes typed into it by hand count too). Where a clip is in
+    both, the file written last wins: a page save rewrites the sheet after votes.json, so a later hand edit is newer."""
     p = folder / "votes.json"
-    if p.exists():
-        return json.loads(p.read_text())
-    out = {}                                        # votes typed into VOTES.md by hand still count
+    saved = json.loads(p.read_text()) if p.exists() else {}
     sheet = folder / "VOTES.md"
-    if sheet.exists():
-        for line in sheet.read_text().splitlines():
-            m = re.match(r"\|\s*(\d+)\s*\|[^|]*\|\s*([+\-−]?)\s*\|\s*(.*?)\s*\|\s*$", line)
-            if m and (m.group(2) or m.group(3)):
-                out[m.group(1)] = {"vote": VOTE.get(m.group(2), ""), "comment": m.group(3)}
-    return out
+    if not sheet.exists():
+        return saved
+    out = {}
+    for line in sheet.read_text().splitlines():
+        m = re.match(r"\|\s*(\d+)\s*\|[^|]*\|\s*([+\-−]?)\s*\|\s*(.*?)\s*\|\s*$", line)
+        if m and (m.group(2) or m.group(3)):
+            out[m.group(1)] = {"vote": VOTE.get(m.group(2), ""), "comment": m.group(3)}
+    sheet_newer = not p.exists() or sheet.stat().st_mtime >= p.stat().st_mtime
+    return {**saved, **out} if sheet_newer else {**out, **saved}
 
 
 def save_vote(folder: Path, clip: str, vote: str | None = None, comment: str | None = None) -> dict:

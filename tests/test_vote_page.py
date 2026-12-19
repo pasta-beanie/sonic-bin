@@ -1,7 +1,9 @@
 """The blind-vote page (sonic_bin/dreaming/vote_page): votes save into the set, the key stays hidden until all are in."""
 import json
+import os
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -48,6 +50,16 @@ class Votes(unittest.TestCase):
             V.save_vote(self.f, "99", "+")
         with self.assertRaises(ValueError):
             V.save_vote(self.f, "01", "maybe")
+
+    def test_a_hand_edit_to_the_sheet_survives_a_later_page_save(self):
+        V.save_vote(self.f, "01", "-")                                    # the page makes votes.json
+        sheet = self.f / "VOTES.md"
+        sheet.write_text(sheet.read_text().replace("| 02 | 4 s | + | typed by hand |", "| 02 | 4 s | − | typed later |"))
+        later = time.time() + 60
+        os.utime(sheet, (later, later))                                   # the hand edit is the newer file
+        V.save_vote(self.f, "01", comment="kept")
+        self.assertEqual(V.load_votes(self.f)["02"], {"vote": "−", "comment": "typed later"})
+        self.assertIn("| 02 | 4 s | − | typed later |", sheet.read_text())
 
     def test_the_key_stays_shut_until_every_clip_has_a_vote(self):
         with self.assertRaises(PermissionError):

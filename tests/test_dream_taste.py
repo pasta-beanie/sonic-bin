@@ -87,6 +87,17 @@ class Gathering(unittest.TestCase):
                 got = {x["folder"]: (x["v"], x["mechanism"]) for x in taste.gather(fetch=False)}
         self.assertEqual(got, {"a": (1, "rain"), "b": (-1, "baseline"), "d": (-1, "crackle")})
 
+    def test_a_set_voted_only_on_the_sheet_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            s = root / "listening" / "set1"
+            s.mkdir(parents=True)
+            (s / "key.json").write_text(json.dumps({"clips": [{"clip": "01", "folder": "a", "what": "NEW: synth dream, rain"}]}))
+            (s / "VOTES.md").write_text("| clip | length | +/− | comment |\n|---|---|---|---|\n| 01 | 4 s | + | typed |\n")
+            with mock.patch.object(taste, "LISTENING", root / "listening"), mock.patch.object(taste, "PI_VOTES", root / "none.json"):
+                got = [(x["folder"], x["v"]) for x in taste.gather(fetch=False)]
+        self.assertEqual(got, [("a", 1)])
+
 
 class PiPage(unittest.TestCase):
     def test_the_pi_script_reads_the_desks_folder_from_config(self):

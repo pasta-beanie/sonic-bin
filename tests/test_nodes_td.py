@@ -1,6 +1,6 @@
 """The four-node mode's TouchDesigner contract (osc/sender.py, docs/td_quickstart.md): a few /sb/
-addresses for the four components of the soundscape, every value 0-1 (the style a string), never
-more than 30 a second per address."""
+addresses for the four components of the soundscape, every value 0-1 (the style a string), the
+continuous ones never more than 30 a second per address (the one-shot triggers are not capped)."""
 import socket
 import time
 import unittest
@@ -50,6 +50,15 @@ class TestNodesContract(unittest.TestCase):
         pump._deliver(("ev", (0.0, "swap", "texture", "a00817", "a01415", "life")))
         self.assertEqual(got, [("/sb/node/texture/new", [1])])
 
+    def test_every_accent_note_is_sent_even_two_close_together(self):
+        from sonic_bin.osc.sender import EventPump
+        pump = EventPump.__new__(EventPump)
+        pump.osc, pump._sb_last, pump.nodes_mode, pump.node_slots, got = None, {}, True, {"accents": [2]}, []
+        pump._send = lambda a, args: got.append((a, args))
+        pump._deliver(("ev", (0.0, "onset", 2, 0.4)))
+        pump._deliver(("ev", (0.005, "onset", 2, 0.7)))
+        self.assertEqual([x for x in got if x[0] == "/sb/accent"], [("/sb/accent", [0.4]), ("/sb/accent", [0.7])])
+
     def test_live_the_contract_is_small_0_to_1_and_capped(self):
         from pythonosc.osc_message import OscMessage
         from sonic_bin.engine.audio import Engine, NullStream
@@ -92,6 +101,8 @@ class TestNodesContract(unittest.TestCase):
             else:
                 self.assertTrue(0.0 <= args[0] <= 1.0, (a, args))
         for a in addrs:
+            if a in ("/sb/accent", "/sb/chord/change") or a.endswith("/new"):
+                continue                                 # one-shot triggers: not rate-limited
             ts = sorted(t for t, x in sent if x == a)
             self.assertTrue(all(t1 - t0 >= 1 / 30 - 1e-9 for t0, t1 in zip(ts, ts[1:])), a)
         heard = {r: max(args[0] for _, a, args in msgs if a == f"/sb/node/{r}") for r in NODES}

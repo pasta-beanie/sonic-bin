@@ -100,7 +100,7 @@ def diversity(L: dict) -> list:
 
 def report(quote: bool = False) -> str:
     L, votes, pre, notes, moments = load()
-    ben = [v for v in votes if v["by"] == "user"]
+    ben = [v for v in votes if v["by"] in (None, "user")]     # the oldest votes carry no 'by': they are Ben's
     claude = [v for v in votes if v["by"] == "claude"]
     # one event per save (its votes share a time to within a second)
     events, seen_saves = [], set()

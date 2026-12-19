@@ -1,7 +1,9 @@
 """OSC out, latency-compensated.
 
-The default is a small fixed contract for TouchDesigner, all on osc.port (7000), at most 30
-messages a second per address (docs/td_quickstart.md, "four layers of a soundscape"):
+The default is a small fixed contract for TouchDesigner, all on osc.port (7000). The continuous
+addresses send at most 30 messages a second per address (docs/td_quickstart.md, "four layers of a
+soundscape"); the one-shot triggers (/sb/accent, /sb/chord/change, /sb/node/<role>/new) are sent
+on every event and never rate-limited:
   /sb/node/drone /sb/node/pad /sb/node/texture /sb/node/accents   each component's level, 0-1
                                 (-60 dBFS -> 0, 0 dBFS -> 1; 0 while it waits to come in), from the layer meter
   /sb/node/<role>/swell         where its slow swell is, 0-1, once a bar (4 s)
@@ -216,16 +218,16 @@ class EventPump(threading.Thread):
             self.nodes_mode, self.style = True, str(ev[2])
             self._send("/sb/style", [self.style])
             return
-        if kind == "chord":
-            self._sb("/sb/chord/change", 1)
+        if kind == "chord":                             # one-shot triggers: every one is sent, never rate-limited
+            self._send("/sb/chord/change", [1])
             return
         if kind == "swap":                              # a new organism comes in (6 Dec)
-            self._sb(f"/sb/node/{ev[2]}/new", 1)
+            self._send(f"/sb/node/{ev[2]}/new", [1])
             return
         if kind == "onset":
             layer, vel = int(ev[2]), float(ev[3])
             if self.nodes_mode and layer in self.node_slots.get("accents", ()):
-                self._sb("/sb/accent", round(min(1.0, max(0.0, vel)), 3))
+                self._send("/sb/accent", [round(min(1.0, max(0.0, vel)), 3)])
             self._send("/sonicbin/onset", [layer, vel])
             if mirror:
                 self._send(f"/sonicbin/chop/onset{layer}", [vel])

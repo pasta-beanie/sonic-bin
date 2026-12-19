@@ -52,6 +52,15 @@ class TestLedger(Base):
         L.give("v2", FOUR, "drone", "a00001", "vote", -1)
         self.assertEqual(L.tallies()["a00001"], {"up": 1, "down": 1, "kicks": 0, "notes": 0})
 
+    def test_repeat_clicks_are_refused_without_using_the_hours_budget(self):
+        L = R.Ledger(self.page, self.root)
+        L.give("v1", FOUR, "drone", "a00001", "vote", 1)
+        for _ in range(R.POSTS_PER_HOUR):
+            with self.assertRaises(R.Refused) as e:
+                L.give("v1", FOUR, "drone", "a00001", "vote", 1)
+            self.assertEqual(e.exception.code, 409)
+        self.assertEqual(len(L._posts["v1"]), 1)
+
     def test_kicks_are_off(self):
         L = R.Ledger(self.page, self.root)
         with self.assertRaises(R.Refused) as e:

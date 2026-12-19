@@ -334,7 +334,6 @@ class Ledger:
             q.popleft()
         if len(q) >= POSTS_PER_HOUR:
             raise Refused(429, "that's a lot of verdicts for one hour: try again later")
-        q.append(now)
 
     def give(self, who: str, four: dict, role: str, gid: str, kind: str, v: int = 0, text: str = "") -> dict:
         """Check one verdict against the four it was heard in and the radio's rules, then give it."""
@@ -350,7 +349,7 @@ class Ledger:
         silent = four["parts"][role].get("silent") or ""
         visitor = Visitor(who, four["id"])
         with self._lock:
-            self._rate(who)
+            self._rate(who)                              # refused verdicts (409, 429) use none of the hour's budget
             mine = [r for r in self.rows if r["who"] == who and r["id"] == gid]
             if kind == "vote":
                 if v not in (1, -1):
@@ -370,6 +369,7 @@ class Ledger:
                 except ValueError:
                     raise Refused(400, "an empty note") from None
                 mid, row = "n" + uuid.uuid4().hex[:11], {"kind": "note"}
+            self._posts[who].append(time.time())         # only a verdict that is given uses the budget
             row.update(id=gid, role=role, four=four["id"], who=who, mid=mid, t=round(time.time(), 3))
             self.page.mkdir(parents=True, exist_ok=True)
             with open(self.path, "a+b") as f:         # a torn line with no newline must not swallow this row

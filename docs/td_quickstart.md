@@ -1,6 +1,6 @@
 # TouchDesigner quickstart: four layers of a soundscape
 
-sonic-bin sends a small, fixed set of OSC messages to **port 7000** (`config.toml` → `[osc]`): values 0–1, never more than 30 a second per address. Add an **OSC In CHOP** on port 7000; the channels appear as `sb/node/drone` and so on.
+sonic-bin sends a small, fixed set of OSC messages to **port 7000** (`config.toml` → `[osc]`): values 0–1. The continuous levels and swells never go above 30 a second per address; each accent, chord change and new organism is sent as it happens, never rate-limited. Add an **OSC In CHOP** on port 7000; the channels appear as `sb/node/drone` and so on.
 
 | Address | What it is |
 |---|---|
