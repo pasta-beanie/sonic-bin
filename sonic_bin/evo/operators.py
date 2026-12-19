@@ -59,8 +59,8 @@ def op_choice(g, rng):
         g[sec][k] = not old
     else:
         pool = [c for c in (spec[1] if spec[0] == "c" else _fields()) if c != old]
-        if not pool:
-            return None
+        if not pool:                                # no other recording to pick (field module absent): nudge instead
+            return op_nudge(g, copy.deepcopy(rng))  # on a copy, so the shared rng draws the same for later ops
         g[sec][k] = str(pool[int(rng.integers(len(pool)))])
         if spec[0] == "name" and g[sec][k] and g[sec]["field_level"] < 0.05:
             g[sec]["field_level"] = 0.15            # a new recording is heard
@@ -132,7 +132,7 @@ def mutate(parent: dict, rng, n_ops: int | None = None) -> tuple[dict, list[str]
 def op_source(g, rng):
     """The pad's sound source (evo/sources.py): a family's own number, now and then the family."""
     from .sources import mutate_source
-    return mutate_source(g, rng)
+    return mutate_source(g, rng) or op_nudge(g, copy.deepcopy(rng))   # a wash pad may draw no change: nudge (on a copy of rng)
 
 
 def op_synth(g, rng):

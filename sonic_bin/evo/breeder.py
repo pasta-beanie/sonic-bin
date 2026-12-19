@@ -29,7 +29,6 @@ from ..config import filled, section
 DEFAULTS = filled("evolution")      # [evolution]: Settings holds every default (sonic_bin/config.py)
 FOSSIL_EVERY = 50   # births between moves of what's out of play to the fossil record (block 5b)
 VOTE_WORD = {1: "like", -1: "dislike"}
-FAST = {"workers": 3, "duty": 0.7, "interval_s": 1.0, "prelisten_s": 70.0, "quick_s": 10.0}
 
 
 def heard_in(pop: Population, gid: str) -> str:

@@ -124,9 +124,6 @@ class PopulationView:
         return [g for g in st.get("living", []) if g not in st.get("unhealthy", []) and g not in exclude
                 and g not in out]
 
-    def has(self, gid: str) -> bool:
-        return genome_path(self.root, gid) is not None
-
     def genome(self, gid: str) -> dict | None:
         """The organism's genome, validated; None if it isn't here or doesn't validate."""
         if gid not in self._genomes:
