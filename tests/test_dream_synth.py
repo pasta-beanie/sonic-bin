@@ -122,6 +122,18 @@ class Rendering(unittest.TestCase):
         L, R = tw[:, 0], tw[:, 1]
         self.assertLess(abs(float(np.corrcoef(L, R)[0, 1])), 0.9)     # two different players, not one copied
 
+    def test_a_notes_voice_with_no_note_in_the_clip_renders_silence(self):
+        v = {"source": {"type": "impulse", "hardness_ms": 1.0}, "body": [],
+             "time": {"type": "single", "at": 5.0, "dur": 1.0}, "notes": [0, 4]}
+        y = synth.render(spec(seconds=2.0, voices=[v]))
+        self.assertTrue(np.isfinite(y).all())
+
+    def test_punctuate_renders_a_clip_of_one_second_or_more(self):
+        v = {"source": {"type": "impulse", "hardness_ms": 1.0}, "body": [], "time": {"type": "punctuate", "count": 2}}
+        for secs in (1.0, 1.2, 1.5):
+            y = synth.render(spec(seconds=secs, voices=[v]))
+            self.assertEqual(y.shape, (int(secs * synth.SR), 2))
+
 
 class TheDreamWorkflowStillWorks(unittest.TestCase):
     def test_a_dreams_file_may_carry_a_synth_spec(self):

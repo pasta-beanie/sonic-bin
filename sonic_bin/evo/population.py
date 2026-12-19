@@ -125,6 +125,19 @@ def disk_mb(root: Path = EVO) -> float:
     return total / 1e6
 
 
+def _torn_tail(path: Path) -> bool:
+    """True when the file has bytes and its last one is not a newline (an append was cut short)."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            if f.tell() == 0:
+                return False
+            f.seek(-1, os.SEEK_END)
+            return f.read(1) != b"\n"
+    except FileNotFoundError:
+        return False
+
+
 class Population:
     def __init__(self, root: Path = EVO, pop_max: int = 16):
         self.root = Path(root)
@@ -175,7 +188,10 @@ class Population:
             return 0
         path = self.root / "fossils" / f"{time.strftime('%Y-%m')}.jsonl"
         path.parent.mkdir(exist_ok=True)
+        torn = _torn_tail(path)
         with open(path, "a") as f:
+            if torn:
+                f.write("\n")                    # a cut-off record stays its own line; the new one isn't glued to it
             for g in leave:
                 f.write(json.dumps({"id": g, **self.lineage[g]}) + "\n")
             f.flush()

@@ -35,6 +35,8 @@ import time
 import unicodedata
 from pathlib import Path
 
+from .population import _torn_tail
+
 FILE = "habitat-notes.jsonl"
 VISITOR_FILE = "visitor-notes.jsonl"   # listeners' notes from the radio: never published
 REVIEWED = "habitat-notes-reviewed.json"
@@ -52,10 +54,15 @@ def _path(root) -> Path:
 def _append(root, d: dict, name: str = FILE) -> dict:
     d = {**d, "t": round(time.time(), 3)}
     line = json.dumps(d, ensure_ascii=False) + "\n"
-    with _lock, open(Path(root) / name, "a", encoding="utf-8") as f:
-        f.write(line)                           # one write per line: never half a line between two
-        f.flush()
-        os.fsync(f.fileno())
+    path = Path(root) / name
+    with _lock:
+        torn = _torn_tail(path)
+        with open(path, "a", encoding="utf-8") as f:
+            if torn:
+                f.write("\n")                   # a cut-off line stays its own; this note isn't glued to it
+            f.write(line)                       # one write per line: never half a line between two
+            f.flush()
+            os.fsync(f.fileno())
     return d
 
 

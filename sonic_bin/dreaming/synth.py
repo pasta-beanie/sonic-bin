@@ -275,7 +275,7 @@ def events(t: dict, seconds: float, rng: np.random.Generator) -> list[tuple[floa
     elif kind == "punctuate":
         n = int(t.get("count", 3))
         gap = float(t.get("gap_s", 2.0))
-        span = T - 1.0
+        span = max(T - 1.0, 0.6)                            # a clip under 1.6 s: the window stays open
         for _ in range(200):                                # irregular times, never closer than the gap
             xs = np.sort(rng.uniform(0.6, span, n))
             if n == 1 or np.diff(xs).min() >= min(gap, span / (n + 1)):
@@ -663,6 +663,8 @@ def _one_voice(v: dict, seconds: float, rng: np.random.Generator) -> np.ndarray:
             sub["gain_db"] = 0.0
             y = _voice(sub, seconds, rng)
             out = y if out is None else out + y
+        if out is None:                                     # no note lands inside the clip: silence
+            return np.zeros((int(seconds * SR), 2))
         rms = np.sqrt(np.mean(out ** 2)) + 1e-12
         return out / rms * 0.1 * 10 ** (float(v.get("gain_db", 0.0)) / 20)
     return _voice(v, seconds, rng)

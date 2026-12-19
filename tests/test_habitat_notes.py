@@ -23,6 +23,11 @@ class TestNotes(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_a_note_after_a_cut_off_line_is_still_kept(self):
+        (self.tmp / N.FILE).write_text('{"kind": "note", "id": "a01234", "text": "cut o')      # no newline: a crash
+        N.add(self.tmp, "a01234", "kept", "good")
+        self.assertEqual([n["text"] for n in N.for_ids(self.tmp, ["a01234"])["a01234"]["notes"]], ["kept"])
+
     def test_a_note_is_kept_and_read_back_by_organism(self):
         N.add(self.tmp, "a01234", "  lovely slow   swell, but the bells are harsh ", "good", "pad", "ambient")
         N.add(self.tmp, "a01234", "too bright at the top", "bad")

@@ -4,6 +4,7 @@ fossil back, and breeding carries on across splits."""
 import json
 import shutil
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -86,6 +87,23 @@ class TestSplitTheRealRecord(unittest.TestCase):
         self.assertEqual(set(history(self.tmp)), set(self.before))         # in both files, counted once
         Population(self.tmp).fossilise()                                   # the next split finishes the job
         self.assertEqual(set(history(self.tmp)), set(self.before))
+
+
+class TestATornFossilLine(unittest.TestCase):
+    def test_the_next_fossil_is_not_glued_to_a_cut_off_line(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        pop = Population(tmp)
+        for i in range(1, 4):
+            pop.lineage[f"g{i:05d}"] = {"parents": ["p"], "roots": [f"g{i:05d}"], "mutations": [], "generation": 0,
+                                        "born": 1000.0 + i, "status": "archived", "describe": "x",
+                                        "fitness": [{"t": 1.0, "kind": "prelisten", "value": 0.5}]}
+        pop.save()
+        (tmp / "fossils").mkdir()
+        (tmp / "fossils" / f"{time.strftime('%Y-%m')}.jsonl").write_text('{"id": "g00000", "parents": ["p"], "fitn')
+        with mock.patch.object(Population, "RECENT", 0):
+            self.assertEqual(pop.fossilise(), 3)
+        self.assertEqual(set(history(tmp)), {"g00001", "g00002", "g00003"})
 
 
 class TestFossilsComeBack(unittest.TestCase):
