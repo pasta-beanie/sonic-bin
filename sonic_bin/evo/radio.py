@@ -307,9 +307,22 @@ class Ledger:
 
     def _read(self) -> list:
         try:
-            return [json.loads(s) for s in self.path.read_text().splitlines() if s.strip()]
-        except (OSError, ValueError):
+            raw = self.path.read_bytes()
+        except OSError:
             return []
+        out = []
+        for s in raw.split(b"\n"):           # a damaged line (bad bytes or bad json) is skipped, the rest still count
+            try:
+                s = s.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            if not s.strip():
+                continue
+            try:
+                out.append(json.loads(s))
+            except ValueError:
+                continue
+        return out
 
     def visitor(self, address: str) -> str:
         return hashlib.sha256(self.salt + address.encode()).hexdigest()[:16]
@@ -359,8 +372,14 @@ class Ledger:
                 mid, row = "n" + uuid.uuid4().hex[:11], {"kind": "note"}
             row.update(id=gid, role=role, four=four["id"], who=who, mid=mid, t=round(time.time(), 3))
             self.page.mkdir(parents=True, exist_ok=True)
-            with open(self.path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(row) + "\n")
+            with open(self.path, "a+b") as f:         # a torn line with no newline must not swallow this row
+                f.seek(0, 2)
+                size = f.tell()
+                lead = b""
+                if size:
+                    f.seek(size - 1)
+                    lead = b"" if f.read(1) == b"\n" else b"\n"
+                f.write(lead + (json.dumps(row) + "\n").encode("utf-8"))
             self.rows.append(row)
         return {"mid": mid, "kind": kind, "id": gid, "state": "counted" if kind == "note" else "sent"}
 

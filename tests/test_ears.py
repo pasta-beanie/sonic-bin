@@ -136,6 +136,13 @@ class TestKnownSignals(unittest.TestCase):
         b = fx.analyse(stereo(change), SR)["summary"]["structure"]["boundaries"]
         self.assertTrue(any(abs(x - 6.0) <= 0.5 for x in b))
 
+    def test_silence_still_gets_its_summary_sentences(self):
+        from sonic_bin.ears import describe
+        from sonic_bin.ears.capture import Capture
+        cap = Capture(np.zeros((2 * SR, 2), np.float32), SR, "wav", "silent")
+        F = fx.analyse(cap.audio, cap.sr)
+        self.assertTrue(describe.bullets(F, cap))
+
 
 class TestS4Measures(unittest.TestCase):
     """The s4 measures in analyse()'s summary (docs/ears.md)."""
@@ -234,6 +241,39 @@ class TestCaptureAndSession(unittest.TestCase):
         clicks = [e["t"] for e in cap.events if e["kind"] == "onset" and e["layer_name"] == "clicks"]
         err = [np.min(np.abs(heard - t)) for t in clicks]
         self.assertLess(max(err), 1.5 / SR)                               # events are placed where they are heard
+
+    def test_eight_bit_unsigned_wav_reads_at_its_true_level(self):
+        from scipy.io import wavfile
+        from sonic_bin.ears.capture import from_wav
+        u8 = np.round(sine(440, 1.0, 0.5) * 127 + 128).astype(np.uint8)
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = Path(tmp) / "tone8.wav"
+            wavfile.write(wav, SR, np.column_stack([u8, u8]))
+            cap = from_wav(str(wav))
+        self.assertAlmostEqual(float(np.abs(cap.audio).max()), 0.5, delta=0.02)
+
+    def test_an_ambiguous_session_name_is_refused(self):
+        from sonic_bin.ears import session
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("20261120-120000_take", "20261121-120000_take"):
+                (root / name).mkdir()
+                (root / name / "features.json").write_text("{}")
+            with mock.patch.object(session, "SESSIONS", root):
+                with self.assertRaises(SystemExit):
+                    session.resolve("take")
+                self.assertEqual(session.resolve("20261121").name, "20261121-120000_take")
+
+    def test_a_full_session_name_resolves_to_its_own_folder_even_with_a_suffixed_twin(self):
+        from sonic_bin.ears import session
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("20261122-120000_twin", "20261122-120000_twin-2"):
+                (root / name).mkdir()
+                (root / name / "features.json").write_text("{}")
+            with mock.patch.object(session, "SESSIONS", root):
+                self.assertEqual(session.resolve("20261122-120000_twin").name, "20261122-120000_twin")
+                self.assertEqual(session.resolve("20261122-120000_twin-2").name, "20261122-120000_twin-2")
 
     def test_session_files_and_compare(self):
         from sonic_bin.ears import session, compare as cmp

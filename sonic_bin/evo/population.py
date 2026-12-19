@@ -61,6 +61,19 @@ def read_json(path: Path, default):
         return default
 
 
+def _load_state(path: Path, default):
+    """A missing file starts fresh. A damaged one is copied aside and the start stops: the next save
+    would otherwise write the default over the only record of the population."""
+    if not path.exists():
+        return default
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        aside = path.with_name(f"{path.name}.damaged-{int(time.time())}")
+        shutil.copy2(path, aside)
+        raise RuntimeError(f"{path} is damaged and was not overwritten; a copy is at {aside}") from None
+
+
 def history(root: Path = EVO) -> dict:
     """Every organism that ever lived: the fossils (oldest month first, a later line wins), then
     the record in play, which wins over both. For readers; the breeder keeps only what's in play."""
@@ -123,9 +136,9 @@ class Population:
         self.pop_max = int(pop_max)
         for d in (self.living_dir, self.archive_dir, self.bookmark_dir):
             d.mkdir(parents=True, exist_ok=True)
-        self.lineage = read_json(self.lineage_path, {})
-        self.state = read_json(self.state_path, {"counter": 0, "living": [], "bookmarks": [], "playing": None,
-                                                 "votes": {}, "unhealthy": [], "births": 0, "rejected": 0})
+        self.lineage = _load_state(self.lineage_path, {})
+        self.state = _load_state(self.state_path, {"counter": 0, "living": [], "bookmarks": [], "playing": None,
+                                                   "votes": {}, "unhealthy": [], "births": 0, "rejected": 0})
 
     # --- persistence --------------------------------------------------------------
     def save(self):
@@ -209,9 +222,14 @@ class Population:
                 G.save(G.validate(g)[0], p)
 
     def next_id(self) -> str:
-        """g00001, ... (a style's own population: its letter, e.g. c00001 for chip)."""
-        self.state["counter"] += 1
-        return f"{self.state.get('prefix', 'g')}{self.state['counter']:05d}"
+        """g00001, ... (a style's own population: its letter, e.g. c00001 for chip). An id already on
+        disk or in the lineage is skipped, so a lost counter can never hand out a live organism's id."""
+        prefix = self.state.get("prefix", "g")
+        while True:
+            self.state["counter"] += 1
+            gid = f"{prefix}{self.state['counter']:05d}"
+            if gid not in self.lineage and genome_path(self.root, gid) is None:
+                return gid
 
     # --- membership ---------------------------------------------------------------------
     def record(self, g: dict, parents, mutations, fitness: dict, status: str):
@@ -395,10 +413,13 @@ class Population:
                 out.append(gid)
         return out
 
-    def add_fitness(self, gid: str, kind: str, value: float, **extra):
+    def add_fitness(self, gid: str, kind: str, value: float, **extra) -> bool:
+        """Adds one fitness entry. False when the organism is in neither lineage nor fossils (nothing kept)."""
         L = self.lineage.get(gid) or self.revive(gid)
-        if L is not None:
-            L["fitness"].append({"t": time.time(), "kind": kind, "value": value, **extra})
+        if L is None:
+            return False
+        L["fitness"].append({"t": time.time(), "kind": kind, "value": value, **extra})
+        return True
 
     def bookmark(self, gid: str):
         try:

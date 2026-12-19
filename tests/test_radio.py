@@ -68,6 +68,31 @@ class TestLedger(Base):
         self.assertEqual(L.tallies()["a00003"]["kicks"], 1)
         self.assertEqual(L.totals()["kicks"], 1)
 
+    def test_one_damaged_verdict_line_keeps_the_others(self):
+        good = json.dumps({"kind": "vote", "value": 1, "id": "a00001", "role": "drone", "four": FID,
+                           "who": "v9", "mid": "v000000000002", "t": 1.0})
+        (self.page / "verdicts.jsonl").write_text(good + "\n" + '{"kind": "vo\n' + good.replace("v9", "v8") + "\n")
+        L = R.Ledger(self.page, self.root)
+        self.assertEqual(L.totals()["votes"], 2)
+        with self.assertRaises(R.Refused):
+            L.give("v9", FOUR, "drone", "a00001", "vote", 1)
+
+    def test_a_verdict_after_a_torn_line_with_no_newline_is_kept(self):
+        good = json.dumps({"kind": "vote", "value": 1, "id": "a00001", "role": "drone", "four": FID,
+                           "who": "v9", "mid": "v000000000002", "t": 1.0})
+        (self.page / "verdicts.jsonl").write_text(good + "\n" + '{"kind": "vo')
+        L = R.Ledger(self.page, self.root)
+        L.give("v7", FOUR, "drone", "a00001", "vote", 1)
+        self.assertEqual(R.Ledger(self.page, self.root).totals()["votes"], 2)
+
+    def test_non_utf8_bytes_in_one_line_do_not_break_the_ledger(self):
+        good = json.dumps({"kind": "vote", "value": 1, "id": "a00001", "role": "drone", "four": FID,
+                           "who": "v9", "mid": "v000000000002", "t": 1.0})
+        (self.page / "verdicts.jsonl").write_bytes(good.encode() + b"\n" + b'{"kind": "\xff\xfe"}\n'
+                                                   + good.replace("v9", "v8").encode() + b"\n")
+        L = R.Ledger(self.page, self.root)
+        self.assertEqual(L.totals()["votes"], 2)
+
     def test_a_silent_part_takes_a_note_only(self):
         L = R.Ledger(self.page, self.root)
         with self.assertRaises(R.Refused) as e:

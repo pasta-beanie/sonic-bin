@@ -297,5 +297,37 @@ class TestPopulation(unittest.TestCase):
         self.assertFalse(disk_over(self.pop, {"max_disk_mb": 10_000}))
 
 
+class TestDamagedRecord(unittest.TestCase):
+    def test_a_torn_lineage_is_kept_aside_and_never_saved_over(self):
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            (tmp / "lineage.json").write_text('{"g00001": {"parents": [], "fitn')
+            with self.assertRaises(RuntimeError):
+                Population(tmp)
+            self.assertEqual((tmp / "lineage.json").read_text(), '{"g00001": {"parents": [], "fitn')
+            self.assertEqual(len(list(tmp.glob("lineage.json.damaged-*"))), 1)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_torn_state_does_not_restart_the_id_counter(self):
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            (tmp / "state.json").write_text('{"counter": 7, "li')
+            with self.assertRaises(RuntimeError):
+                Population(tmp)
+            self.assertEqual((tmp / "state.json").read_text(), '{"counter": 7, "li')
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_next_id_skips_an_id_already_on_disk(self):
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            (tmp / "genomes").mkdir()
+            (tmp / "genomes" / "g00001.toml").write_text("")
+            self.assertEqual(Population(tmp).next_id(), "g00002")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

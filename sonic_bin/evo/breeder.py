@@ -380,7 +380,8 @@ def _handle(pop: Population, m):
         pop.state["playing"] = m[1]
     elif op == "vote":
         pop.state["votes"][m[1]] = pop.state["votes"].get(m[1], 0) + int(m[2])
-        pop.add_fitness(m[1], "vote", float(m[2]), **({"by": m[3], "why": m[4]} if len(m) > 4 else {}))
+        if not pop.add_fitness(m[1], "vote", float(m[2]), **({"by": m[3], "why": m[4]} if len(m) > 4 else {})):
+            print(f"vote for unknown organism {m[1]} counted but not scored", flush=True)
         from .taste import refresh
         refresh(pop)
     elif op == "bookmark":
